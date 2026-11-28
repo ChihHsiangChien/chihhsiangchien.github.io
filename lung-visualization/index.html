@@ -1,49 +1,117 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="zh-Hant">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>肺臟3D視覺化模型</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>擬真胸廓與肺臟 3D 解剖模型（呼吸力學 × 支氣管樹）</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="container">
-        <div id="canvas-container"></div>
-        <div class="controls">
-            <h1>肺臟3D視覺化模型</h1>
-            <div class="button-group">
-                <button id="rotateBtn" class="btn btn-active">自動旋轉</button>
-                <button id="zoomInBtn" class="btn">放大</button>
-                <button id="zoomOutBtn" class="btn">縮小</button>
-                <button id="resetBtn" class="btn">重置</button>
-            </div>
-            <div class="legend">
-                <h3>結構說明</h3>
-                <div class="legend-item">
-                    <div class="legend-color" style="background-color: #CC0000;"></div>
-                    <span>氣管 (Trachea)</span>
-                </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background-color: #E63946;"></div>
-                    <span>主支氣管 (Main Bronchi)</span>
-                </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background-color: #F77F88;"></div>
-                    <span>支氣管 (Bronchi)</span>
-                </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background-color: #FFB6D9;"></div>
-                    <span>細支氣管 (Bronchioles)</span>
-                </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background-color: #FFD4E5;"></div>
-                    <span>肺泡 (Alveoli)</span>
-                </div>
-            </div>
-        </div>
-    </div>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">3D ANATOMY</span>
+        <h1>🫁 擬真胸廓與肺臟 3D 解剖模型</h1>
+      </div>
+      <div class="top-actions">
+        <button id="breathBtn" class="btn btn-primary active" type="button">🌬️ 呼吸動畫：開</button>
+        <button id="ribBtn" class="btn btn-secondary active" type="button">🦴 胸廓骨骼：開</button>
+        <button id="lobeBtn" class="btn btn-secondary active" type="button">🫁 肺實質外膜：開</button>
+        <button id="pneumoBtn" class="btn btn-warn" type="button">⚠️ 氣胸模擬：關</button>
+        <button id="resetBtn" class="btn btn-secondary" type="button">↺ 正面視角</button>
+      </div>
+    </header>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="script.js"></script>
+    <main class="workspace">
+      <section class="stage-card">
+        <div id="canvas-container" class="canvas-box">
+          <div id="breathHud" class="breath-hud">吸氣中（肋骨上提外擴・雙穹窿橫膈下降）</div>
+          <div class="zoom-controls">
+            <button id="zoomInBtn" class="zoom-btn" type="button" aria-label="放大">＋</button>
+            <button id="zoomOutBtn" class="zoom-btn" type="button" aria-label="縮小">－</button>
+          </div>
+          <div class="drag-hint">拖曳 360° 觀察胸椎／肋弓／心切跡・滾輪或雙指縮放</div>
+          <div id="fallbackMsg" class="fallback-msg" hidden>
+            Three.js 載入失敗，請檢查網路連線後重新整理頁面。
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="card-block">
+          <h2>呼吸模式與力學控制</h2>
+          <div class="mode-row" role="group" aria-label="呼吸模式">
+            <button class="mode-btn active" data-mode="normal" type="button">⚖️ 混合呼吸</button>
+            <button class="mode-btn" data-mode="chest" type="button">🫁 胸式呼吸</button>
+            <button class="mode-btn" data-mode="abdominal" type="button">🤰 腹式呼吸</button>
+          </div>
+          <div class="phys-grid">
+            <div class="phys-box">
+              <span>肺內壓（大氣壓 760）</span>
+              <strong id="pressureVal">758.5 mmHg</strong>
+            </div>
+            <div class="phys-box">
+              <span>潮氣容積</span>
+              <strong id="volumeVal">250 mL</strong>
+            </div>
+          </div>
+          <div class="slider-row">
+            <label for="breathCycleSlider">手動控制呼吸週期：<strong id="breathCycleVal">自動播放中</strong></label>
+            <input id="breathCycleSlider" type="range" min="0" max="100" step="1" value="50">
+          </div>
+          <div class="slider-row">
+            <label for="breathRateSlider">呼吸頻率：<strong id="breathRateVal">15 次/分</strong></label>
+            <input id="breathRateSlider" type="range" min="6" max="36" step="1" value="15">
+          </div>
+          <div class="phase-compare">
+            <div id="inhaleCard" class="phase-box active">
+              <strong>吸氣 (Inhalation)</strong>
+              <span id="inhaleDesc">肋骨上提外擴＋橫膈下降 → 胸腔變大、負壓進氣</span>
+            </div>
+            <div id="exhaleCard" class="phase-box">
+              <strong>呼氣 (Exhalation)</strong>
+              <span id="exhaleDesc">肋骨回落＋橫膈拱起 → 胸腔變小、氣體排出</span>
+            </div>
+          </div>
+          <p class="hint-text" id="physNote">
+            解剖正面視角：畫面左側為<strong>右肺（三葉、較寬短）</strong>，畫面右側為<strong>左肺（二葉、具心切跡）</strong>。
+          </p>
+        </div>
+
+        <div class="card-block">
+          <h2>解剖層級（點擊可單獨開關）</h2>
+          <div class="legend" id="legendList">
+            <button class="legend-item active" data-layer="ribcage" type="button">
+              <span class="legend-color" style="background-color: #ebe4d5;"></span>
+              <span>胸廓骨骼（T1-T12・12對肋骨・胸骨・鎖骨）</span>
+            </button>
+            <button class="legend-item active" data-layer="trachea" type="button">
+              <span class="legend-color" style="background-color: #e2a898;"></span>
+              <span>喉軟骨・氣管與 C 型透明軟骨環</span>
+            </button>
+            <button class="legend-item active" data-layer="bronchi" type="button">
+              <span class="legend-color" style="background-color: #d9534f;"></span>
+              <span>左右主支氣管・葉／段／細支氣管樹</span>
+            </button>
+            <button class="legend-item active" data-layer="alveoli" type="button">
+              <span class="legend-color" style="background-color: #f9c6d3;"></span>
+              <span>終末肺泡囊團 (Alveolar Sacs)</span>
+            </button>
+            <button class="legend-item active" data-layer="lobes" type="button">
+              <span class="legend-color" style="background-color: #e87a84;"></span>
+              <span>右三葉／左二葉肺實質與胸膜</span>
+            </button>
+            <button class="legend-item active" data-layer="diaphragm" type="button">
+              <span class="legend-color" style="background-color: #b84b44;"></span>
+              <span>雙穹窿橫膈肌與中心腱 (Diaphragm)</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
