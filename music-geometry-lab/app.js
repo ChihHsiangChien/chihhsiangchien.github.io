@@ -124,14 +124,14 @@
   ];
 
   const WORLD_RHYTHMS = [
-    { id: 'sansannana', flag: '🇯🇵', country: '日本 Japan', region: '東亞', title: '三三七拍子', total: 16, bpm: 132, hits: [0, 1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14], accents: [0, 4, 8], color: '#fb7185', formula: '16 拍（3+休 · 3+休 · 7+休）', desc: '日本應援與祭典經典 16 拍拍手型。' },
-    { id: 'westafrica', flag: '🇬🇭', country: '西非 West Africa', region: '非洲', title: 'Standard Bell (7/12)', total: 12, bpm: 126, hits: [0, 2, 4, 5, 7, 9, 11], accents: [0, 5, 9], color: '#818cf8', formula: '12 拍 7 擊（2-2-1-2-2-2-1）', desc: '幾何上與「西方自然大調」完全同構！加速到音高領域就會聽到大調音色。' },
-    { id: 'bossanova', flag: '🇧🇷', country: '巴西 Brazil', region: '南美', title: 'Bossa Nova Clave', total: 16, bpm: 118, hits: [0, 3, 6, 10, 12], accents: [0, 6, 12], color: '#34d399', formula: '16 拍 5 擊（3-3-4-2-4）', desc: '巴薩諾瓦柔和切分骨幹。' },
-    { id: 'sonclave', flag: '🇨🇺', country: '古巴 Cuba', region: '拉丁美洲', title: 'Son Clave (3-2)', total: 16, bpm: 120, hits: [0, 3, 6, 10, 12], accents: [0, 10], color: '#fb923c', formula: '16 拍 3-2 Clave', desc: '拉丁騷莎與古巴頌樂的心臟。' },
-    { id: 'samba', flag: '🇧🇷', country: '巴西 Brazil', region: '南美', title: 'Samba', total: 16, bpm: 128, hits: [0, 2, 3, 5, 6, 8, 10, 11, 13, 14], accents: [0, 4, 8, 12], color: '#facc15', formula: '16 拍嘉年華律動', desc: '森巴嘉年華的高密度切分推進感。' },
-    { id: 'aksak', flag: '🇹🇷', country: '土耳其 Turkey', region: '中東／巴爾幹', title: 'Aksak (9/8)', total: 9, bpm: 144, hits: [0, 2, 4, 6, 7], accents: [0, 4, 6], color: '#22d3ee', formula: '9 拍（2+2+2+3）', desc: '標誌性奇數拍「跛行節奏」。' },
-    { id: 'bulerias', flag: '🇪🇸', country: '西班牙 Spain', region: '佛朗明哥', title: 'Flamenco Bulerías', total: 12, bpm: 150, hits: [2, 5, 7, 9, 11], accents: [2, 5, 11], color: '#f43f5e', formula: '12 拍重音（3,6,8,10,12）', desc: '佛朗明哥 12 拍張力循環。' },
-    { id: 'rupak', flag: '🇮🇳', country: '印度 India', region: '南亞', title: 'Rupak Tala (7拍)', total: 7, bpm: 116, hits: [0, 3, 5], accents: [0, 3, 5], color: '#38bdf8', formula: '7 拍（3+2+2）', desc: '印度古典音樂七拍塔拉。' },
+    { id: 'sansannana', flag: '🇯🇵', country: '日本 Japan', region: '東亞', title: '三三七拍子', total: 16, bpm: 132, hits: [0, 1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14], accents: [0, 4, 8], color: '#fb7185', defaultScaleId: 'hirajoshi', formula: '16 拍（3+休 · 3+休 · 7+休）', desc: '日本應援與祭典經典 16 拍拍手型，預設搭配日本平調子五聲音階。' },
+    { id: 'westafrica', flag: '🇬🇭', country: '西非 West Africa', region: '非洲', title: 'Standard Bell (7/12)', total: 12, bpm: 126, hits: [0, 2, 4, 5, 7, 9, 11], accents: [0, 5, 9], color: '#818cf8', defaultScaleId: 'major', formula: '12 拍 7 擊（2-2-1-2-2-2-1）', desc: '幾何上與「西方自然大調」完全同構！加速到音高領域就會聽到大調音色。' },
+    { id: 'bossanova', flag: '🇧🇷', country: '巴西 Brazil', region: '南美', title: 'Bossa Nova Clave', total: 16, bpm: 118, hits: [0, 3, 6, 10, 12], accents: [0, 6, 12], color: '#34d399', defaultScaleId: 'major', formula: '16 拍 5 擊（3-3-4-2-4）', desc: '巴薩諾瓦柔和切分骨幹，搭配大調旋律展現慵懶搖曳感。' },
+    { id: 'sonclave', flag: '🇨🇺', country: '古巴 Cuba', region: '拉丁美洲', title: 'Son Clave (3-2)', total: 16, bpm: 120, hits: [0, 3, 6, 10, 12], accents: [0, 10], color: '#fb923c', defaultScaleId: 'major', formula: '16 拍 3-2 Clave', desc: '拉丁騷莎與古巴頌樂的心臟，前半 3 擊切分、後半 2 擊穩定回歸。' },
+    { id: 'samba', flag: '🇧🇷', country: '巴西 Brazil', region: '南美', title: 'Samba', total: 16, bpm: 128, hits: [0, 2, 3, 5, 6, 8, 10, 11, 13, 14], accents: [0, 4, 8, 12], color: '#facc15', defaultScaleId: 'pentatonic', formula: '16 拍嘉年華律動', desc: '森巴嘉年華的高密度切分推進感。' },
+    { id: 'aksak', flag: '🇹🇷', country: '土耳其 Turkey', region: '中東／巴爾幹', title: 'Aksak (9/8)', total: 9, bpm: 144, hits: [0, 2, 4, 6, 7], accents: [0, 4, 6], color: '#22d3ee', defaultScaleId: 'chahargah', formula: '9 拍（2+2+2+3）', desc: '標誌性奇數拍「跛行節奏」，預設搭配中東四分音音階。' },
+    { id: 'bulerias', flag: '🇪🇸', country: '西班牙 Spain', region: '佛朗明哥', title: 'Flamenco Bulerías', total: 12, bpm: 150, hits: [2, 5, 7, 9, 11], accents: [2, 5, 11], color: '#f43f5e', defaultScaleId: 'phrygian-dom', formula: '12 拍重音（3,6,8,10,12）', desc: '佛朗明哥 12 拍張力循環，預設搭配西班牙弗里吉亞屬調式。' },
+    { id: 'rupak', flag: '🇮🇳', country: '印度 India', region: '南亞', title: 'Rupak Tala (7拍)', total: 7, bpm: 116, hits: [0, 3, 5], accents: [0, 3, 5], color: '#38bdf8', defaultScaleId: 'bhairav', formula: '7 拍（3+2+2）', desc: '印度古典音樂七拍塔拉，預設搭配印度拜拉夫拉格。' },
   ];
 
   const INTERVALS = {
@@ -179,6 +179,7 @@
   const bridgeCanvas = document.getElementById('bridgeCanvas');
   const bCtx = bridgeCanvas.getContext('2d');
   const bridgeLabel = document.getElementById('bridgeLabel');
+  const quickChordsEl = document.getElementById('quickChords');
   const notePillsEl = document.getElementById('notePills');
   const scaleListEl = document.getElementById('scaleList');
   const rootSelect = document.getElementById('rootSelect');
@@ -208,7 +209,66 @@
     if (seqTimer) { clearTimeout(seqTimer); seqTimer = null; }
     seqMode = null;
     btnPlayScale.textContent = '▶️ 演奏音階';
-    btnPlayMelody.textContent = '🎶 同旋律比較';
+    btnPlayMelody.textContent = '🎶 A/B 旋律對比（大調 vs 本音階）';
+  }
+
+  function toggleBridgeStep(step) {
+    const i = selectedBridgeSteps.indexOf(step);
+    if (i >= 0) {
+      if (selectedBridgeSteps.length > 2) {
+        selectedBridgeSteps.splice(i, 1);
+      }
+    } else {
+      if (selectedBridgeSteps.length >= 3) {
+        selectedBridgeSteps.shift();
+      }
+      selectedBridgeSteps.push(step);
+      selectedBridgeSteps.sort((a, b) => a - b);
+    }
+    const names = selectedBridgeSteps.map((s) => getNoteName(rootPc + s)).join(' + ');
+    bridgeLabel.textContent = `連動和聲利薩茹：${names}（${selectedBridgeSteps.length}音）`;
+    renderQuickChords();
+  }
+
+  function renderQuickChords() {
+    quickChordsEl.innerHTML = '';
+    const sorted = [...activeSteps].sort((a, b) => a - b);
+    if (sorted.length < 2) return;
+
+    const templates = [
+      { label: 'I 主和弦', idxs: [0, 2, 4] },
+      { label: 'ii 二級', idxs: [1, 3, 5] },
+      { label: 'IV 下屬', idxs: [3, 5, 0] },
+      { label: 'V 屬和弦', idxs: [4, 6, 1] },
+      { label: 'Sus4', idxs: [0, 3, 4] },
+      { label: '1+5 雙音', idxs: [0, 4] },
+    ];
+
+    templates.forEach((tpl) => {
+      if (tpl.idxs.some((i) => i >= sorted.length)) return;
+      const steps = [...new Set(tpl.idxs.map((i) => sorted[i]))].sort((a, b) => a - b);
+      if (steps.length < 2) return;
+      const noteStr = steps.map((s) => getNoteName(rootPc + s)).join('-');
+
+      const isMatch =
+        steps.length === selectedBridgeSteps.length &&
+        steps.every((s, idx) => s === selectedBridgeSteps[idx]);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-chord-btn';
+      if (isMatch) btn.classList.add('active');
+      btn.textContent = `🎹 ${tpl.label} (${noteStr})`;
+      btn.addEventListener('click', () => {
+        selectedBridgeSteps = [...steps];
+        const names = selectedBridgeSteps.map((s) => getNoteName(rootPc + s)).join(' + ');
+        bridgeLabel.textContent = `連動和聲利薩茹：${names}（${selectedBridgeSteps.length}音）`;
+        renderQuickChords();
+        renderScalePills();
+        selectedBridgeSteps.forEach((s, i) => setTimeout(() => playSemitone(rootPc, s, 1.1, 0.16), i * 50));
+      });
+      quickChordsEl.appendChild(btn);
+    });
   }
 
   function renderScalePills() {
@@ -222,19 +282,11 @@
       if (selectedBridgeSteps.includes(step)) btn.classList.add('selected');
       btn.style.setProperty('--pill-color', currentScale.color);
       const isMicro = Math.abs(step - Math.round(step)) > 0.1;
-      btn.textContent = `${idx + 1}. ${getNoteName(rootPc + step)}${isMicro ? ' ◇' : ''}`;
+      btn.textContent = `${selectedBridgeSteps.includes(step) ? '🎹 ' : ''}${idx + 1}. ${getNoteName(rootPc + step)}${isMicro ? ' ◇' : ''}`;
       btn.addEventListener('click', () => {
         highlightedStep = step;
         playSemitone(rootPc, step, 0.7, 0.24);
-        // Toggle in bridge chord selection (keep 2..3 notes)
-        const i = selectedBridgeSteps.indexOf(step);
-        if (i >= 0 && selectedBridgeSteps.length > 2) selectedBridgeSteps.splice(i, 1);
-        else if (i < 0) {
-          if (selectedBridgeSteps.length >= 3) selectedBridgeSteps.shift();
-          selectedBridgeSteps.push(step);
-          selectedBridgeSteps.sort((a, b) => a - b);
-        }
-        bridgeLabel.textContent = `連動和聲利薩茹（已選 ${selectedBridgeSteps.length} 音）`;
+        toggleBridgeStep(step);
         renderScalePills();
       });
       notePillsEl.appendChild(btn);
@@ -248,7 +300,9 @@
     document.getElementById('scaleInfoTitle').textContent = `${currentScale.flag} ${currentScale.zh} ${currentScale.title}`;
     document.getElementById('scaleInfoInterval').textContent = `音程：${currentScale.formula}`;
     document.getElementById('scaleInfoDesc').textContent = currentScale.desc;
-    bridgeLabel.textContent = `連動和聲利薩茹（已選 ${selectedBridgeSteps.length} 音）`;
+    const names = selectedBridgeSteps.map((s) => getNoteName(rootPc + s)).join(' + ');
+    bridgeLabel.textContent = `連動和聲利薩茹：${names}（${selectedBridgeSteps.length}音）`;
+    renderQuickChords();
     renderScalePills();
   }
 
@@ -281,26 +335,63 @@
     if (!sorted.length) return;
     seqMode = mode;
     if (mode === 'scale') btnPlayScale.textContent = '⏹️ 停止';
-    else btnPlayMelody.textContent = '⏹️ 停止';
+    else btnPlayMelody.textContent = '⏹️ 停止對比';
 
     const contour = [0, 2, 1, 3, 2, 4, 2, 0];
-    const seq = mode === 'scale' ? [...sorted, 12] : contour.map((d) => sorted[d % sorted.length]);
+
+    if (mode === 'scale') {
+      const seq = [...sorted, 12];
+      let idx = 0;
+      function tickScale() {
+        if (seqMode !== 'scale' || idx >= seq.length) {
+          stopScaleSeq();
+          highlightedStep = 0;
+          renderScalePills();
+          return;
+        }
+        const step = seq[idx];
+        highlightedStep = step % 12;
+        playSemitone(rootPc, step, 0.5, 0.22);
+        renderScalePills();
+        idx++;
+        seqTimer = setTimeout(tickScale, 260);
+      }
+      tickScale();
+      return;
+    }
+
+    // A/B comparison: Reference Scale (Major, or Minor if Major is selected) vs Current Scale
+    const refScale = currentScale.id === 'major'
+      ? WORLD_SCALES.find((s) => s.id === 'chahargah')
+      : WORLD_SCALES.find((s) => s.id === 'major');
+    const refSeq = contour.map((d) => ({ step: refScale.steps[d % refScale.steps.length], phase: 'A' }));
+    const curSeq = contour.map((d) => ({ step: sorted[d % sorted.length], phase: 'B' }));
+    const combined = [...refSeq, { pause: true }, ...curSeq];
+
     let idx = 0;
-    function tick() {
-      if (seqMode !== mode || idx >= seq.length) {
+    function tickCompare() {
+      if (seqMode !== 'melody' || idx >= combined.length) {
         stopScaleSeq();
         highlightedStep = 0;
         renderScalePills();
         return;
       }
-      const step = seq[idx];
-      highlightedStep = step % 12;
-      playSemitone(rootPc, step, 0.5, 0.22);
-      renderScalePills();
+      const item = combined[idx];
       idx++;
-      seqTimer = setTimeout(tick, 260);
+      if (item.pause) {
+        btnPlayMelody.textContent = `🔊 B：${currentScale.flag} ${currentScale.zh}`;
+        seqTimer = setTimeout(tickCompare, 420);
+        return;
+      }
+      btnPlayMelody.textContent = item.phase === 'A'
+        ? `🔊 A(基準)：${refScale.flag} ${refScale.zh}`
+        : `🔊 B(目前)：${currentScale.flag} ${currentScale.zh}`;
+      highlightedStep = item.step % 12;
+      playSemitone(rootPc, item.step, 0.45, 0.22);
+      renderScalePills();
+      seqTimer = setTimeout(tickCompare, 260);
     }
-    tick();
+    tickCompare();
   }
 
   // --- TAB 2: World Rhythms + Pitch-Time Isomorphism ---
@@ -310,11 +401,12 @@
   const rhythmListEl = document.getElementById('rhythmList');
   const btnPlayRhythm = document.getElementById('btnPlayRhythm');
   const btnRhythmMelody = document.getElementById('btnRhythmMelody');
-  const btnMorphTone = document.getElementById('btnMorphTone');
+  const rhythmScaleSelect = document.getElementById('rhythmScaleSelect');
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmVal = document.getElementById('bpmVal');
 
   let currentRhythm = WORLD_RHYTHMS[0];
+  let rhythmScale = WORLD_SCALES.find((s) => s.id === currentRhythm.defaultScaleId) || WORLD_SCALES[0];
   let rhythmHits = [...currentRhythm.hits];
   let rhythmAccents = [...currentRhythm.accents];
   let rhythmPlaying = false;
@@ -355,14 +447,26 @@
   function updateRhythmInfo() {
     document.getElementById('rhythmFlag').textContent = currentRhythm.flag;
     document.getElementById('rhythmCountry').textContent = `${currentRhythm.country} ・ ${currentRhythm.region}`;
-    document.getElementById('rhythmNameHeader').textContent = currentRhythm.title;
+    document.getElementById('rhythmNameHeader').textContent = `${currentRhythm.title} × ${rhythmScale.zh}`;
     document.getElementById('rhythmTag').textContent = `${currentRhythm.total} 拍循環`;
     document.getElementById('rhythmInfoTitle').textContent = `${currentRhythm.flag} ${currentRhythm.title}`;
-    document.getElementById('rhythmInfoFormula').textContent = `拍型：${currentRhythm.formula}`;
+    document.getElementById('rhythmInfoFormula').textContent = `拍型：${currentRhythm.formula} ｜ 音階：${rhythmScale.flag} ${rhythmScale.zh}`;
     document.getElementById('rhythmInfoDesc').textContent = currentRhythm.desc;
+    rhythmScaleSelect.value = rhythmScale.id;
     bpmSlider.value = String(rhythmBpm);
     bpmVal.textContent = String(rhythmBpm);
     renderBeatPills();
+  }
+
+  function buildRhythmScaleSelect() {
+    rhythmScaleSelect.innerHTML = '';
+    WORLD_SCALES.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = `音階：${s.flag} ${s.zh}`;
+      rhythmScaleSelect.appendChild(opt);
+    });
+    rhythmScaleSelect.value = rhythmScale.id;
   }
 
   function buildRhythmList() {
@@ -380,6 +484,7 @@
         rhythmHits = [...r.hits];
         rhythmAccents = [...r.accents];
         rhythmBpm = r.bpm;
+        rhythmScale = WORLD_SCALES.find((s) => s.id === r.defaultScaleId) || WORLD_SCALES[0];
         rhythmListEl.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         updateRhythmInfo();
@@ -395,44 +500,23 @@
     melodyIdx = 0;
     btnPlayRhythm.textContent = '⏹️ 停止節奏';
     const stepMs = (60 / rhythmBpm / 2) * 1000;
+    const motif = [0, 2, 4, 2, 3, 1, 4, 0];
     const stepFn = () => {
       currentBeat = (currentBeat + 1) % currentRhythm.total;
       const isHit = rhythmHits.includes(currentBeat);
       const isAcc = rhythmAccents.includes(currentBeat);
       playPercussion(isAcc, isHit);
       if (isHit && rhythmWithMelody) {
-        const note = currentScale.steps[melodyIdx % currentScale.steps.length];
-        playSemitone(rootPc, note, 0.25, isAcc ? 0.16 : 0.1);
+        const steps = rhythmScale.steps;
+        const deg = isAcc ? 0 : motif[melodyIdx % motif.length];
+        const note = steps[deg % steps.length];
+        playSemitone(rootPc, note, 0.28, isAcc ? 0.18 : 0.12);
         melodyIdx++;
       }
       renderBeatPills();
     };
     stepFn();
     rhythmTimer = setInterval(stepFn, stepMs);
-  }
-
-  // Morph rhythm into continuous pitch (Isomorphism demonstration!)
-  function morphRhythmToTone() {
-    stopRhythm();
-    const ctxAudio = ensureAudio();
-    if (!ctxAudio) return;
-    // Play accelerating pulses from 4 Hz -> 110 Hz then sustain the isomorphic chord!
-    let delay = 0;
-    let interval = 0.22;
-    for (let i = 0; i < 24; i++) {
-      setTimeout(() => {
-        const beatIdx = i % currentRhythm.total;
-        if (rhythmHits.includes(beatIdx)) playPercussion(true, true);
-      }, delay * 1000);
-      delay += interval;
-      interval *= 0.86;
-    }
-    setTimeout(() => {
-      rhythmHits.slice(0, 4).forEach((h, idx) => {
-        const semi = (h / currentRhythm.total) * 12;
-        setTimeout(() => playSemitone(rootPc, semi, 1.4, 0.15), idx * 45);
-      });
-    }, delay * 1000);
   }
 
   // --- TAB 3: Chord Lissajous Lab ---
@@ -641,6 +725,29 @@
       sCtx.restore();
     }
 
+    // Draw inner glowing gold chord triangle/line connecting selected 2-3 chord notes!
+    if (selectedBridgeSteps.length >= 2) {
+      sCtx.save();
+      sCtx.beginPath();
+      selectedBridgeSteps.forEach((step, idx) => {
+        const ang = -Math.PI / 2 + (step / 12) * Math.PI * 2;
+        const x = cx + Math.cos(ang) * r;
+        const y = cy + Math.sin(ang) * r;
+        if (idx === 0) sCtx.moveTo(x, y);
+        else sCtx.lineTo(x, y);
+      });
+      if (selectedBridgeSteps.length >= 3) sCtx.closePath();
+      sCtx.fillStyle = 'rgba(253, 224, 71, 0.16)';
+      if (selectedBridgeSteps.length >= 3) sCtx.fill();
+      sCtx.strokeStyle = '#fde047';
+      sCtx.shadowColor = '#fde047';
+      sCtx.shadowBlur = 10;
+      sCtx.lineWidth = 2.4;
+      sCtx.setLineDash([6, 4]);
+      sCtx.stroke();
+      sCtx.restore();
+    }
+
     sCtx.textAlign = 'center';
     sCtx.textBaseline = 'middle';
     sCtx.fillStyle = '#fff';
@@ -659,8 +766,15 @@
       const isHi = highlightedStep === step;
 
       sCtx.save();
+      if (isSel) {
+        sCtx.strokeStyle = '#fde047';
+        sCtx.lineWidth = 3;
+        sCtx.beginPath();
+        sCtx.arc(vx, vy, 15, 0, Math.PI * 2);
+        sCtx.stroke();
+      }
       sCtx.fillStyle = isHi ? '#ffffff' : currentScale.color;
-      sCtx.strokeStyle = isSel ? '#ffffff' : '#07090f';
+      sCtx.strokeStyle = isSel ? '#fde047' : '#07090f';
       sCtx.lineWidth = isSel ? 2.5 : 1.5;
       if (isMicro) {
         sCtx.translate(vx, vy);
@@ -929,7 +1043,7 @@
   document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   window.addEventListener('resize', resizeAll);
 
-  rootSelect.addEventListener('change', () => { rootPc = Number(rootSelect.value); renderScalePills(); });
+  rootSelect.addEventListener('change', () => { rootPc = Number(rootSelect.value); updateScaleInfo(); });
   btnPlayScale.addEventListener('click', () => (seqMode === 'scale' ? stopScaleSeq() : playScaleSeq('scale')));
   btnPlayMelody.addEventListener('click', () => (seqMode === 'melody' ? stopScaleSeq() : playScaleSeq('melody')));
   btnPlayBridgeChord.addEventListener('click', () => {
@@ -944,8 +1058,15 @@
   btnRhythmMelody.addEventListener('click', () => {
     rhythmWithMelody = !rhythmWithMelody;
     btnRhythmMelody.classList.toggle('active', rhythmWithMelody);
+    btnRhythmMelody.textContent = rhythmWithMelody ? '🎶 疊加旋律：開' : '🎶 疊加旋律：關';
   });
-  btnMorphTone.addEventListener('click', morphRhythmToTone);
+  rhythmScaleSelect.addEventListener('change', () => {
+    const found = WORLD_SCALES.find((s) => s.id === rhythmScaleSelect.value);
+    if (found) {
+      rhythmScale = found;
+      updateRhythmInfo();
+    }
+  });
   bpmSlider.addEventListener('input', () => {
     rhythmBpm = Number(bpmSlider.value);
     bpmVal.textContent = String(rhythmBpm);
@@ -1048,6 +1169,9 @@
       if (activeSteps.includes(best)) {
         highlightedStep = best;
         playSemitone(rootPc, best, 0.7, 0.24);
+        if (!scaleEditMode) {
+          toggleBridgeStep(best);
+        }
         renderScalePills();
       }
     }
@@ -1137,6 +1261,7 @@
   // Init
   resizeAll();
   buildScaleList();
+  buildRhythmScaleSelect();
   buildRhythmList();
   updateScaleInfo();
   updateRhythmInfo();
