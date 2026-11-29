@@ -113,8 +113,11 @@
   }
 
   function getAngleForIndex(idx) {
-    // 冬至 at bottom (PI/2), 夏至 at top (-PI/2), clockwise
-    return Math.PI / 2 + (idx / 24) * Math.PI * 2;
+    // Keep Sun azimuth fixed (+X) and rotate the dial/paper across seasons:
+    // Half 1 (0..11): pole at center, shadow casts along PI (-X), Sun at 0 (+X)
+    // Half 2 (12..23): pole at rim (0, +X), shadow casts inward toward -X, Sun at 0 (+X)
+    const targetAng = currentIdx < 12 ? Math.PI : 0;
+    return targetAng + ((idx - currentIdx) / 24) * Math.PI * 2;
   }
 
   // Exact polar radius on the Taiji S-curve for solar term i:
@@ -195,9 +198,10 @@
       tCtx.closePath();
       tCtx.fill();
 
-      // 2) Right outer shadow crescent: outer arc (-PI/2 -> PI/2) then back along rightPts[12..0]
+      // 2) Right outer shadow crescent: outer arc (夏至 -> 冬至) then back along rightPts[12..0]
       tCtx.beginPath();
-      tCtx.arc(cx, cy, maxR, -Math.PI / 2, Math.PI / 2, false);
+      const sol12Ang = getAngleForIndex(12);
+      tCtx.arc(cx, cy, maxR, sol12Ang, sol12Ang + Math.PI, false);
       for (let i = rightPts.length - 1; i >= 0; i--) {
         tCtx.lineTo(rightPts[i].x, rightPts[i].y);
       }
