@@ -105,7 +105,7 @@
     dendrite: {
       title: '樹突與樹突棘',
       sub: 'Dendrites & Dendritic Spines',
-      body: '負責接收來自其他神經元的訊號。分支上的微小球狀「樹突棘」會隨著反覆學習而增多、變大，讓神經元之間的連結更牢固。'
+      body: '負責接收來自其他神經元的訊號。分支上的微小球狀「樹突棘」會隨著反覆學習而增多、變大；而睡眠或熟練過程中，微膠細胞會進行「突觸修剪」（用進廢退），清掉多餘岔路，讓大腦把能量集中給主幹迴路。'
     },
     cone: {
       title: '軸突生長錐與絲狀偽足',
@@ -579,6 +579,63 @@
   const heroMyelinSegments = buildMyelinSegments(axonSpline, 5, 0.08, 0.92);
   const oldMyelinSegments = buildMyelinSegments(oldAxonSpline, 4, 0.1, 0.9);
 
+  // Indirect Multi-Neuron Detour Chain (3 real relay interneurons with dendrites & synapses)
+  const DETOUR_RELAYS = [
+    buildHeroNeuron(-58, 224, 17, [-2.4, -0.7, 0.9, 2.3], 4101),
+    buildHeroNeuron(118, 188, 17, [-2.1, -0.5, 1.1, 2.6], 4202),
+    buildHeroNeuron(226, 18, 17, [-1.9, -0.2, 1.3, 2.8], 4303)
+  ];
+
+  const detourSegments = [
+    buildUniformSpline([[
+      { x: NEURON_A.x + 26, y: NEURON_A.y + 34 },
+      { x: -150, y: 196 },
+      { x: -108, y: 222 },
+      { x: DETOUR_RELAYS[0].cx - 18, y: DETOUR_RELAYS[0].cy - 6 }
+    ]], 60),
+    buildUniformSpline([[
+      { x: DETOUR_RELAYS[0].cx + 16, y: DETOUR_RELAYS[0].cy - 2 },
+      { x: 4, y: 226 },
+      { x: 64, y: 212 },
+      { x: DETOUR_RELAYS[1].cx - 17, y: DETOUR_RELAYS[1].cy + 6 }
+    ]], 60),
+    buildUniformSpline([[
+      { x: DETOUR_RELAYS[1].cx + 14, y: DETOUR_RELAYS[1].cy - 12 },
+      { x: 168, y: 142 },
+      { x: 204, y: 88 },
+      { x: DETOUR_RELAYS[2].cx - 8, y: DETOUR_RELAYS[2].cy + 17 }
+    ]], 60),
+    buildUniformSpline([[
+      { x: DETOUR_RELAYS[2].cx - 2, y: DETOUR_RELAYS[2].cy - 17 },
+      { x: 238, y: -56 },
+      { x: 236, y: -118 },
+      { x: NEURON_B.x + 12, y: NEURON_B.y + 36 }
+    ]], 60)
+  ];
+
+  const detourPath = new Path2D();
+  for (const seg of detourSegments) {
+    detourPath.moveTo(seg.points[0].x, seg.points[0].y);
+    for (let i = 1; i < seg.points.length; i++) {
+      detourPath.lineTo(seg.points[i].x, seg.points[i].y);
+    }
+  }
+
+  // Exploratory side branches along the growing axon (pruned during sleep & myelination)
+  const PRUNING_BRANCHES = [
+    { u: 0.25, side: -1, len: 38, spread: 0.65 },
+    { u: 0.48, side: 1, len: 46, spread: 0.72 },
+    { u: 0.72, side: -1, len: 34, spread: 0.58 }
+  ].map((b) => {
+    const base = sampleAxon(b.u);
+    const ang = base.angle + b.side * b.spread;
+    const mx = base.x + Math.cos(ang + b.side * 0.15) * (b.len * 0.52);
+    const my = base.y + Math.sin(ang + b.side * 0.15) * (b.len * 0.52);
+    const ex = base.x + Math.cos(ang) * b.len;
+    const ey = base.y + Math.sin(ang) * b.len;
+    return { u: b.u, bx: base.x, by: base.y, mx, my, ex, ey };
+  });
+
   const FILOPODIA = [
     { relAngle: -0.92, baseLen: 21, speed: 2.3, phase: 0.2 },
     { relAngle: -0.54, baseLen: 27, speed: 2.9, phase: 1.4 },
@@ -997,6 +1054,8 @@
     targetProgress: STAGES[0].progress,
     myelinLevel: 0,
     targetMyelin: 0,
+    pruningLevel: 0,
+    spineStrength: 1.0,
     goldMix: 0,
     networkFade: 0,
     fusionAge: 0,
@@ -1213,7 +1272,8 @@
       const drop = state.stepIndex >= 3 ? 2 : 1;
       const nextStep = Math.max(0, state.stepIndex - drop);
       goToStep(nextStep, { instant: false, emitImpulse: false });
-      state.decayNoticeHtml = '中斷練習幾天，還沒連上的新路開始<span class="hl-coral">退縮修剪</span>……再練習一次救回來！';
+      state.spineStrength = 0.36;
+      state.decayNoticeHtml = '中斷練習幾天，未強化的樹突棘與新路開始<span class="hl-coral">修剪退縮</span>……再練習一次救回來！';
       state.decayNoticeUntil = now + 3400;
     } else {
       if (state.stepIndex > 7) {
@@ -1237,15 +1297,18 @@
 
     if (state.stepIndex < 6) {
       goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
-      state.decayNoticeHtml = '🌙 睡眠時大腦會<span class="hl-cyan">重播白天修的路</span>，修剪雜訊並穩固樹突棘！';
+      state.spineStrength = 1.0;
+      state.decayNoticeHtml = '🌙 睡眠時大腦重播主幹，同時<span class="hl-cyan">修剪多餘岔路</span>、穩固樹突棘！';
       state.decayNoticeUntil = now + 3200;
     } else if (state.stepIndex === 7) {
       goToStep(8, { instant: false, emitImpulse: true });
-      state.decayNoticeHtml = '🌙 深層睡眠重播並強化突觸，促進<span class="hl-gold">髓鞘生成</span>與長期記憶鞏固！';
+      state.spineStrength = 1.0;
+      state.decayNoticeHtml = '🌙 深層睡眠修剪雜訊岔路並強化突觸，促進<span class="hl-gold">髓鞘生成</span>！';
       state.decayNoticeUntil = now + 3200;
     } else {
       spawnAxonImpulse(true);
-      state.decayNoticeHtml = '🌙 睡眠慢波整理完成，突觸連結與髓鞘迴路變得更加<span class="hl-gold">穩固清晰</span>！';
+      state.spineStrength = 1.0;
+      state.decayNoticeHtml = '🌙 睡眠慢波整理完成，多餘岔路已修剪、主幹迴路更<span class="hl-gold">穩固清晰</span>！';
       state.decayNoticeUntil = now + 3200;
     }
     syncUI();
@@ -1665,9 +1728,10 @@
     ctx.stroke(neuron.trunkPath);
 
     if (goldT < 0.9) {
-      const spineAlpha = (1 - goldT * 0.78) * 0.9;
+      const spineBoost = isTargetNeuron ? 1 : state.spineStrength;
+      const spineAlpha = (1 - goldT * 0.78) * 0.9 * spineBoost;
       ctx.strokeStyle = mixRgba(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT, spineAlpha * 0.65);
-      ctx.lineWidth = 1.0;
+      ctx.lineWidth = 1.0 * (0.65 + 0.35 * spineBoost);
       ctx.stroke(neuron.spineStalksPath);
 
       ctx.fillStyle = mixRgba(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT, spineAlpha);
@@ -1700,6 +1764,84 @@
     ctx.fillStyle = mixRgba([186, 248, 255], [255, 251, 214], goldT, 0.9);
     ctx.fill();
   }
+
+  function drawDetourPathway(time) {
+    const goldT = state.goldMix;
+    const pulseFade = 1 - clamp(goldT * 1.45, 0, 1);
+    const baseAlpha = lerp(0.74, 0.58, goldT);
+
+    ctx.save();
+    ctx.globalAlpha = baseAlpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Solid multi-synaptic relay axons (cyan before connection, morphing to gold in macro network)
+    ctx.strokeStyle = mixRgba(RGB_CYAN, RGB_GOLD, goldT, 0.18);
+    ctx.lineWidth = 6.2;
+    ctx.stroke(detourPath);
+    ctx.strokeStyle = mixRgba(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT, 0.56);
+    ctx.lineWidth = 2.1;
+    ctx.stroke(detourPath);
+
+    // Compute which segment & relay the detour signal is currently traversing
+    const cycle = (time * 0.22) % 1;
+    const segFloat = cycle * 4;
+    const activeSeg = Math.min(3, Math.floor(segFloat));
+    const segLocal = segFloat - activeSeg;
+
+    // 3 real relay interneurons stay visible at all zoom levels (morphing to gold on zoom-out)
+    for (let i = 0; i < DETOUR_RELAYS.length; i++) {
+      const r = DETOUR_RELAYS[i];
+      const arriving = activeSeg === i && segLocal > 0.76;
+      const departing = activeSeg === i + 1 && segLocal < 0.24;
+      const flash = pulseFade * (arriving ? (segLocal - 0.76) / 0.24 : departing ? 1 - segLocal / 0.24 : 0);
+
+      ctx.globalAlpha = lerp(0.68 + 0.32 * flash, 0.78, goldT);
+      ctx.strokeStyle = mixRgba(RGB_CYAN, RGB_GOLD, goldT, 0.48);
+      ctx.lineWidth = 2.1;
+      ctx.stroke(r.trunkPath);
+      ctx.lineWidth = 1.25;
+      ctx.stroke(r.midPath);
+      ctx.lineWidth = 0.85;
+      ctx.stroke(r.twigPath);
+
+      const auraR = r.radius * (2.1 + flash * 0.8);
+      if (goldT < 0.98) {
+        ctx.globalAlpha = (1 - goldT) * lerp(0.75, 0.9, flash);
+        ctx.drawImage(SPRITES.somaCyan, r.cx - auraR, r.cy - auraR, auraR * 2, auraR * 2);
+      }
+      if (goldT > 0.02) {
+        ctx.globalAlpha = goldT * 0.85;
+        ctx.drawImage(SPRITES.somaGold, r.cx - auraR, r.cy - auraR, auraR * 2, auraR * 2);
+      }
+
+      ctx.globalAlpha = lerp(0.78 + 0.22 * flash, 0.88, goldT);
+      drawSmoothClosedSoma(r.soma, time, 1);
+      ctx.fillStyle = flash > 0.1
+        ? `rgba(165, 243, 252, ${(0.65 + 0.3 * flash).toFixed(2)})`
+        : mixRgba(RGB_CYAN, RGB_GOLD, goldT, 0.62);
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = mixRgba(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT, 0.86);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(r.cx + r.nucleusOffset.x, r.cy + r.nucleusOffset.y, r.nucleusOffset.r, 0, Math.PI * 2);
+      ctx.fillStyle = mixRgba([224, 247, 255], [255, 251, 214], goldT, 0.88);
+      ctx.fill();
+    }
+
+    // Detour impulse fades out once the direct golden shortcut connects
+    if (pulseFade > 0.02) {
+      const moveU = clamp((segLocal - 0.12) / 0.76, 0, 1);
+      const pos = sampleSpline(detourSegments[activeSeg], moveU);
+      ctx.globalAlpha = pulseFade * 0.92;
+      ctx.drawImage(SPRITES.sparkCyan, pos.x - 14, pos.y - 14, 28, 28);
+    }
+
+    ctx.restore();
+  }
+
 
   function drawOldHabitPathway(time) {
     if (!state.showCompare || state.networkFade > 0.55) return;
@@ -1902,6 +2044,36 @@
     ctx.strokeStyle = mixRgba(RGB_CYAN_CORE, [255, 255, 240], goldT, 0.98);
     ctx.lineWidth = 2.3 * thicknessBoost;
     ctx.stroke();
+
+    // Exploratory side branches (visible during learning, pruned cleanly on sleep or myelination)
+    const branchKeep = 1 - state.pruningLevel;
+    if (branchKeep > 0.02 && u > 0.25) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < PRUNING_BRANCHES.length; i++) {
+        const b = PRUNING_BRANCHES[i];
+        const growT = clamp((u - b.u) / 0.14, 0, 1) * branchKeep;
+        if (growT <= 0.02) continue;
+
+        const curEx = lerp(b.bx, b.ex, growT);
+        const curEy = lerp(b.by, b.ey, growT);
+        const curMx = lerp(b.bx, b.mx, growT);
+        const curMy = lerp(b.by, b.my, growT);
+
+        ctx.beginPath();
+        ctx.moveTo(b.bx, b.by);
+        ctx.quadraticCurveTo(curMx, curMy, curEx, curEy);
+        ctx.strokeStyle = mixRgba(RGB_CYAN, [251, 146, 60], state.pruningLevel, 0.55 * branchKeep);
+        ctx.lineWidth = 1.8 * growT;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(curEx, curEy, 2.2 * growT, 0, Math.PI * 2);
+        ctx.fillStyle = mixRgba(RGB_CYAN_CORE, [254, 215, 170], state.pruningLevel, 0.78 * branchKeep);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Myelin Sheath Segments & Nodes of Ranvier (Steps 9-10)
     if (state.myelinLevel > 0.02) {
@@ -2229,6 +2401,9 @@
     }
 
     state.myelinLevel = lerp(state.myelinLevel, state.targetMyelin, 1 - Math.exp(-dt * 3.2));
+    state.spineStrength = lerp(state.spineStrength, 1.0, 1 - Math.exp(-dt * 1.1));
+    const shouldPrune = state.stepIndex >= 8 || now < state.sleepReplayUntil;
+    state.pruningLevel = lerp(state.pruningLevel, shouldPrune ? 1 : 0, 1 - Math.exp(-dt * (shouldPrune ? 2.4 : 3.0)));
     state.surgePower = Math.max(0, state.surgePower - dt * 1.45);
 
     if (state.isFused) {
@@ -2341,6 +2516,7 @@
 
     drawAmbientBackdrop(timeSec);
     drawMacroNetwork(timeSec, viewMinX, viewMaxX, viewMinY, viewMaxY);
+    drawDetourPathway(timeSec);
     drawOldHabitPathway(timeSec);
     drawHeroNeuron(heroB, timeSec, state.goldMix, true);
     drawHeroNeuron(heroA, timeSec, state.goldMix, false);
