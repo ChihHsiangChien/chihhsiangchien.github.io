@@ -74,6 +74,7 @@ export class Player {
 
         document.addEventListener('keydown', onKeyDown);
         document.addEventListener('keyup', onKeyUp);
+        window.addEventListener('blur', () => this.resetInput());
 
         // Click to lock
         document.addEventListener('click', () => {
@@ -83,6 +84,15 @@ export class Player {
                 this.controls.lock();
             }
         });
+    }
+
+    resetInput() {
+        this.moveForward = false;
+        this.moveBackward = false;
+        this.moveLeft = false;
+        this.moveRight = false;
+        this.joystickVector.set(0, 0);
+        this.velocity.set(0, 0);
     }
 
     handleVirtualJoystick(x, y) {

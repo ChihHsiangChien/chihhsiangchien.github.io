@@ -42,6 +42,7 @@ def convert_md_to_html(md_path):
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>{os.path.splitext(os.path.basename(md_path))[0]}</title>
 <link rel="stylesheet" href="styles.css">
 <!-- KaTeX CSS -->
@@ -61,9 +62,17 @@ def convert_md_to_html(md_path):
 
 <!-- Mermaid JS -->
 <script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.esm.min.mjs';
-  mermaid.initialize({{}}); // Keep double braces for literal JS object
-  mermaid.run({{ nodes: document.querySelectorAll('.language-mermaid') }}); // Keep double braces
+  const mermaidNodes = document.querySelectorAll('.language-mermaid');
+  if (mermaidNodes.length > 0) {{
+    import('https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.esm.min.mjs')
+      .then(({{ default: mermaid }}) => {{
+        mermaid.initialize({{}}); // Keep double braces for literal JS object
+        mermaid.run({{ nodes: mermaidNodes }}); // Keep double braces
+      }})
+      .catch((err) => {{
+        console.warn('Mermaid CDN unavailable:', err);
+      }});
+  }}
 </script>
 
 <!-- KaTeX JS -->
@@ -71,16 +80,21 @@ def convert_md_to_html(md_path):
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous"></script>
 <!-- *** CORRECTED SCRIPT WITH ${{...}} ESCAPING *** -->
         <script>
+            document.addEventListener("dblclick", function(e) {{
+                e.preventDefault();
+            }});
             document.addEventListener("DOMContentLoaded", function() {{
-                renderMathInElement(document.body, {{
-                    delimiters: [
-                        {{ left: '$$',  right: '$$',  display: true }},
-                        {{ left: '\\\\[', right: '\\\\]', display: true }},
-                        {{ left: '\\\\(', right: '\\\\)', display: false }}
-                    ],
-                    ignoredTags: ['script','noscript','style','textarea','pre','code'],
-                    throwOnError: false
-                }});
+                if (typeof renderMathInElement === "function") {{
+                    renderMathInElement(document.body, {{
+                        delimiters: [
+                            {{ left: '$$',  right: '$$',  display: true }},
+                            {{ left: '\\\\[', right: '\\\\]', display: true }},
+                            {{ left: '\\\\(', right: '\\\\)', display: false }}
+                        ],
+                        ignoredTags: ['script','noscript','style','textarea','pre','code'],
+                        throwOnError: false
+                    }});
+                }}
             }});
         </script>
 

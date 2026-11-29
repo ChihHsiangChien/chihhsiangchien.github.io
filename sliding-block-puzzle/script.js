@@ -1,4 +1,3 @@
-const UNIT = 80; // px
 const GAP = 2; // px
 const GRID_W = 4;
 const GRID_H = 5;
@@ -8,6 +7,63 @@ let currentLevelIndex = 0;
 let blocks = []; // Array of objects: { id, type, x, y, color, w, h }
 let historyStack = [];
 let futureStack = [];
+let hasWonCurrentLevel = false;
+let winModalTimer = null;
+
+// Audio
+let audioCtx = null;
+function getAudioCtx() {
+    if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+        }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+}
+
+function unlockAudio() {
+    getAudioCtx();
+}
+['pointerdown', 'touchstart', 'keydown'].forEach(evt => {
+    document.addEventListener(evt, unlockAudio, { once: true, passive: true });
+});
+document.addEventListener('dblclick', (e) => e.preventDefault());
+
+function playTone(freq, duration, type = 'sine', volume = 0.08) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(volume, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration / 1000);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    setTimeout(() => {
+        try { osc.stop(); } catch (_) {}
+    }, duration);
+}
+
+function playSlideSound() {
+    playTone(220, 60, 'triangle', 0.08);
+}
+
+function playWinSound() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        setTimeout(() => playTone(freq, 180, 'sine', 0.1), idx * 90);
+    });
+}
+
+function getUnitSize() {
+    const unit = boardEl ? boardEl.clientWidth / GRID_W : 80;
+    return unit > 0 ? unit : 80;
+}
 
 // DOM Elements
 const boardEl = document.getElementById('board');
@@ -48,6 +104,13 @@ function init() {
 }
 
 function loadLevel(index) {
+    resetDragState();
+    if (winModalTimer) {
+        clearTimeout(winModalTimer);
+        winModalTimer = null;
+    }
+    closeModal();
+    hasWonCurrentLevel = false;
     currentLevelIndex = index;
     levelSelect.value = index;
     
@@ -81,12 +144,11 @@ function render() {
         
         div.style.width = `calc(${block.w} * var(--unit-size))`;
         div.style.height = `calc(${block.h} * var(--unit-size))`;
-        div.style.transform = `translate(${block.x * UNIT}px, ${block.y * UNIT}px)`;
+        div.style.transform = `translate(calc(${block.x} * var(--unit-size)), calc(${block.y} * var(--unit-size)))`;
         div.textContent = block.text || '';
         
-        // Drag Handling
-        div.addEventListener('mousedown', (e) => handleDragStart(e, block));
-        div.addEventListener('touchstart', (e) => handleDragStart(e, block), {passive: false});
+        // Drag Handling (Pointer Events)
+        div.addEventListener('pointerdown', (e) => handleDragStart(e, block));
 
         boardEl.appendChild(div);
     });
@@ -130,69 +192,92 @@ function updateButtons() {
 
 // Movement Logic
 let isDragging = false;
+let activePointerId = null;
+let activeElement = null;
 let startX, startY;
 let initialBlockX, initialBlockY;
 let activeBlock = null;
 
+function resetDragState() {
+    if (activeElement && activePointerId !== null && activeElement.releasePointerCapture) {
+        try {
+            if (activeElement.hasPointerCapture && activeElement.hasPointerCapture(activePointerId)) {
+                activeElement.releasePointerCapture(activePointerId);
+            }
+        } catch (_) {}
+    }
+    isDragging = false;
+    activePointerId = null;
+    activeElement = null;
+    activeBlock = null;
+    document.removeEventListener('pointermove', handleDragMove);
+    document.removeEventListener('pointerup', handleDragEnd);
+    document.removeEventListener('pointercancel', handleDragCancel);
+}
+
 function handleDragStart(e, block) {
     if (isDragging) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
     isDragging = true;
+    activePointerId = e.pointerId;
+    activeElement = e.currentTarget;
     activeBlock = block;
-    
-    const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
-    const clientY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
-    
-    startX = clientX;
-    startY = clientY;
+
+    if (activeElement && activeElement.setPointerCapture) {
+        try {
+            activeElement.setPointerCapture(e.pointerId);
+        } catch (_) {}
+    }
+
+    startX = e.clientX;
+    startY = e.clientY;
     initialBlockX = block.x;
     initialBlockY = block.y;
-    
-    document.addEventListener('mousemove', handleDragMove);
-    document.addEventListener('mouseup', handleDragEnd);
-    document.addEventListener('touchmove', handleDragMove, {passive: false});
-    document.addEventListener('touchend', handleDragEnd);
+
+    document.addEventListener('pointermove', handleDragMove);
+    document.addEventListener('pointerup', handleDragEnd);
+    document.addEventListener('pointercancel', handleDragCancel);
 }
 
 function handleDragMove(e) {
-    if (!isDragging || !activeBlock) return;
-    e.preventDefault(); // Prevent scrolling on touch
+    if (!isDragging || !activeBlock || e.pointerId !== activePointerId) return;
+    e.preventDefault();
 
-    const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
-    const clientY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
-    
-    const dx = clientX - startX;
-    const dy = clientY - startY;
-    
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const threshold = getUnitSize() / 2;
+
     // Determine primary axis of movement
     if (Math.abs(dx) > Math.abs(dy)) {
         // Horizontal
-        if (Math.abs(dx) > UNIT / 2) {
+        if (Math.abs(dx) > threshold) {
             const direction = dx > 0 ? 1 : -1;
             tryMove(activeBlock, direction, 0);
             // Reset drag origin to allow continuous movement
-            startX = clientX; 
-            startY = clientY;
+            startX = e.clientX;
+            startY = e.clientY;
         }
     } else {
         // Vertical
-        if (Math.abs(dy) > UNIT / 2) {
+        if (Math.abs(dy) > threshold) {
             const direction = dy > 0 ? 1 : -1;
             tryMove(activeBlock, 0, direction);
-            startX = clientX;
-            startY = clientY;
+            startX = e.clientX;
+            startY = e.clientY;
         }
     }
 }
 
-function handleDragEnd() {
-    isDragging = false;
-    activeBlock = null;
-    document.removeEventListener('mousemove', handleDragMove);
-    document.removeEventListener('mouseup', handleDragEnd);
-    document.removeEventListener('touchmove', handleDragMove);
-    document.removeEventListener('touchend', handleDragEnd);
-    
+function handleDragEnd(e) {
+    if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+    resetDragState();
     checkWin();
+}
+
+function handleDragCancel(e) {
+    if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+    resetDragState();
 }
 
 function tryMove(block, dx, dy) {
@@ -217,6 +302,7 @@ function tryMove(block, dx, dy) {
         saveState(); // Save before move
         block.x = newX;
         block.y = newY;
+        playSlideSound();
         render(); // Re-render to update position
     }
 }
@@ -229,16 +315,16 @@ function rectIntersect(r1, r2) {
 }
 
 function checkWin() {
-    // Standard win: The main (Red 2x2) block is at the bottom-center.
-    // In a 4x5 grid (0..3, 0..4), the exit is at x=1, y=3 for a 2x2 block to slide out?
-    // Usually the exit is at the bottom edge.
-    // For Klotski, the goal is typically to get the 2x2 block to position (1, 3).
-    // Because it occupies (1,3) and (2,3) and (1,4) and (2,4).
-    
+    if (hasWonCurrentLevel) return;
+
     const main = blocks.find(b => b.id === 'main');
     if (main && main.x === 1 && main.y === 3) {
-        setTimeout(() => {
-             modal.classList.add('visible');
+        hasWonCurrentLevel = true;
+        resetDragState();
+        playWinSound();
+        winModalTimer = setTimeout(() => {
+            winModalTimer = null;
+            modal.classList.add('visible');
         }, 200);
     }
 }
@@ -246,6 +332,10 @@ function checkWin() {
 // End of Script
 
 function closeModal() {
+    if (winModalTimer) {
+        clearTimeout(winModalTimer);
+        winModalTimer = null;
+    }
     modal.classList.remove('visible');
 }
 

@@ -2,48 +2,72 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>互動煙火效果</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <style>
+        html,
         body {
             margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
             overflow: hidden;
-            touch-action: manipulation;
+            touch-action: none;
             background-color: #000;
             transition: background-color 0.3s;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
-        
+
         canvas {
             display: block;
+            width: 100%;
+            height: 100dvh;
             cursor: pointer;
+            touch-action: none;
         }
-        
+
         .instructions {
-            position: absolute;
-            bottom: 20px;
-            left: 0;
-            right: 0;
+            position: fixed;
+            bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+            left: env(safe-area-inset-left, 0px);
+            right: env(safe-area-inset-right, 0px);
             text-align: center;
-            padding: 10px;
-            color: rgba(255, 255, 255, 0.8);
+            padding: 10px 16px;
+            color: rgba(255, 255, 255, 0.85);
             font-size: 16px;
             pointer-events: none;
             transition: color 0.3s;
         }
-        
+
+        .sound-toggle {
+            position: fixed;
+            top: calc(16px + env(safe-area-inset-top, 0px));
+            right: calc(16px + env(safe-area-inset-right, 0px));
+            min-width: 44px;
+            min-height: 44px;
+            padding: 8px 14px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            touch-action: manipulation;
+            backdrop-filter: blur(6px);
+        }
+
         .dark body {
             background-color: #000;
         }
-        
+
         .light body {
             background-color: #111;
         }
-        
+
         .dark .instructions {
             color: rgba(255, 255, 255, 0.8);
         }
-        
+
         .light .instructions {
             color: rgba(255, 255, 255, 0.9);
         }
@@ -51,71 +75,156 @@
 </head>
 <body>
     <canvas id="canvas"></canvas>
+    <button type="button" id="soundToggle" class="sound-toggle" aria-pressed="true">音效：開</button>
     <div class="instructions">點擊畫面任意位置產生煙火</div>
 
     <script>
+        // 防止雙擊誤放大
+        document.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+        });
+
         // 檢測暗/亮模式
-        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            document.documentElement.classList.add('dark');
-            document.documentElement.classList.remove('light');
-        } else {
-            document.documentElement.classList.add('light');
-            document.documentElement.classList.remove('dark');
+        const colorSchemeQuery = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+        function applyColorScheme(isDark) {
+            document.documentElement.classList.toggle('dark', isDark);
+            document.documentElement.classList.toggle('light', !isDark);
         }
-        
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', event => {
-            if (event.matches) {
-                document.documentElement.classList.add('dark');
-                document.documentElement.classList.remove('light');
-            } else {
-                document.documentElement.classList.add('light');
-                document.documentElement.classList.remove('dark');
+        applyColorScheme(colorSchemeQuery ? colorSchemeQuery.matches : true);
+        if (colorSchemeQuery) {
+            colorSchemeQuery.addEventListener('change', (event) => applyColorScheme(event.matches));
+        }
+
+        // Web Audio API 合成煙火音效與首次互動解鎖
+        let audioCtx = null;
+        let noiseBuffer = null;
+        let soundEnabled = true;
+
+        function ensureAudioUnlocked() {
+            if (!soundEnabled) return null;
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return null;
+
+            if (!audioCtx) {
+                audioCtx = new AudioCtx();
+                // 預先產生 0.35 秒白噪音緩衝區供爆裂聲使用
+                const sampleRate = audioCtx.sampleRate;
+                const length = Math.floor(sampleRate * 0.35);
+                noiseBuffer = audioCtx.createBuffer(1, length, sampleRate);
+                const data = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < length; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            return audioCtx;
+        }
+
+        function playFireworkSound() {
+            const ac = ensureAudioUnlocked();
+            if (!ac || !noiseBuffer) return;
+
+            const now = ac.currentTime;
+
+            // 低頻爆裂衝擊
+            const osc = ac.createOscillator();
+            const oscGain = ac.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(140, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+            oscGain.gain.setValueAtTime(0.22, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+            osc.connect(oscGain);
+            oscGain.connect(ac.destination);
+            osc.start(now);
+            osc.stop(now + 0.21);
+
+            // 高頻火花噪聲
+            const noise = ac.createBufferSource();
+            noise.buffer = noiseBuffer;
+            const filter = ac.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1600 + Math.random() * 800, now);
+            filter.Q.setValueAtTime(1.2, now);
+
+            const noiseGain = ac.createGain();
+            noiseGain.gain.setValueAtTime(0.18, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+
+            noise.connect(filter);
+            filter.connect(noiseGain);
+            noiseGain.connect(ac.destination);
+            noise.start(now);
+            noise.stop(now + 0.35);
+        }
+
+        const soundToggleBtn = document.getElementById('soundToggle');
+        soundToggleBtn.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+        });
+        soundToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            soundEnabled = !soundEnabled;
+            soundToggleBtn.textContent = soundEnabled ? '音效：開' : '音效：關';
+            soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
+            if (soundEnabled) {
+                ensureAudioUnlocked();
             }
         });
 
         // 煙火效果
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
-        
-        // 設置canvas尺寸為窗口大小
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-        
-        // 當窗口大小改變時，重新設置canvas尺寸
-        window.addEventListener('resize', () => {
-            canvas.width = window.innerWidth;
-            canvas.height = window.innerHeight;
-        });
-        
-        // 粒子類
+        let viewWidth = window.innerWidth;
+        let viewHeight = window.innerHeight;
+
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            viewWidth = window.innerWidth;
+            viewHeight = window.innerHeight;
+
+            canvas.width = Math.round(viewWidth * dpr);
+            canvas.height = Math.round(viewHeight * dpr);
+            canvas.style.width = `${viewWidth}px`;
+            canvas.style.height = `${viewHeight}px`;
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 粒子類（以 60fps 為基準搭配 deltaTime 縮放）
         class Particle {
             constructor(x, y, color) {
                 this.x = x;
                 this.y = y;
                 this.color = color;
-                
+
                 this.velocity = {
                     x: Math.random() * 6 - 3,
                     y: Math.random() * 6 - 3
                 };
-                
+
                 this.radius = Math.random() * 2 + 1;
                 this.alpha = 1;
                 this.decay = Math.random() * 0.015 + 0.01;
                 this.gravity = 0.08;
             }
-            
-            update() {
-                this.velocity.y += this.gravity;
-                
-                this.x += this.velocity.x;
-                this.y += this.velocity.y;
-                
-                this.alpha -= this.decay;
-                
+
+            update(dtScale) {
+                this.velocity.y += this.gravity * dtScale;
+
+                this.x += this.velocity.x * dtScale;
+                this.y += this.velocity.y * dtScale;
+
+                this.alpha = Math.max(0, this.alpha - this.decay * dtScale);
+
                 return this.alpha > 0;
             }
-            
+
             draw() {
                 ctx.globalAlpha = this.alpha;
                 ctx.beginPath();
@@ -125,7 +234,7 @@
                 ctx.globalAlpha = 1;
             }
         }
-        
+
         // 煙火類
         class Firework {
             constructor(x, y) {
@@ -134,76 +243,74 @@
                 this.particles = [];
                 this.createParticles();
             }
-            
+
             createParticles() {
-                // 隨機選擇一個主顏色
                 const colors = [
                     '#FF5252', '#FF4081', '#E040FB', '#7C4DFF', '#536DFE',
                     '#448AFF', '#40C4FF', '#18FFFF', '#64FFDA', '#69F0AE',
                     '#B2FF59', '#EEFF41', '#FFFF00', '#FFD740', '#FFAB40', '#FF6E40'
                 ];
                 const baseColor = colors[Math.floor(Math.random() * colors.length)];
-                
-                // 創建多個粒子
+
                 const particleCount = Math.floor(Math.random() * 50) + 80;
                 for (let i = 0; i < particleCount; i++) {
-                    // 有10%的機會使用白色粒子
                     const color = Math.random() < 0.1 ? '#FFFFFF' : baseColor;
                     this.particles.push(new Particle(this.x, this.y, color));
                 }
             }
-            
-            update() {
-                // 更新所有粒子並保留有效的粒子
-                this.particles = this.particles.filter(particle => particle.update());
-                
-                // 如果沒有粒子，返回false表示煙火已結束
+
+            update(dtScale) {
+                this.particles = this.particles.filter(particle => particle.update(dtScale));
                 return this.particles.length > 0;
             }
-            
+
             draw() {
                 this.particles.forEach(particle => particle.draw());
             }
         }
-        
+
         // 存儲所有活躍的煙火
         let fireworks = [];
-        
+        let lastTime = 0;
+
         // 動畫循環
-        function animate() {
+        function animate(now) {
+            const dt = lastTime === 0 ? 1 / 60 : Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+            const dtScale = dt * 60;
+
             // 使用半透明背景清除畫布，產生拖尾效果
             ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            
-            // 更新所有煙火並保留有效的煙火
+            ctx.fillRect(0, 0, viewWidth, viewHeight);
+
             fireworks = fireworks.filter(firework => {
                 firework.draw();
-                return firework.update();
+                return firework.update(dtScale);
             });
-            
+
             requestAnimationFrame(animate);
         }
-        
-        // 啟動動畫
-        animate();
-        
-        // 點擊事件處理
-        function handleClick(e) {
-            const x = e.clientX || e.touches[0].clientX;
-            const y = e.clientY || e.touches[0].clientY;
-            
-            // 創建一個新煙火
+
+        requestAnimationFrame(animate);
+
+        // 使用 pointerdown 統一處理滑鼠與觸控，避免 touchstart + click 雙重觸發
+        function handlePointerDown(e) {
+            if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') {
+                return;
+            }
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            playFireworkSound();
             fireworks.push(new Firework(x, y));
-            
-            // 如果煙火太多，移除最老的一些
+
             if (fireworks.length > 10) {
                 fireworks = fireworks.slice(-10);
             }
         }
-        
-        // 添加點擊和觸摸事件監聽器
-        canvas.addEventListener('click', handleClick);
-        canvas.addEventListener('touchstart', handleClick);
+
+        canvas.addEventListener('pointerdown', handlePointerDown);
     </script>
 </body>
 </html>

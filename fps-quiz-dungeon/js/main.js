@@ -1,5 +1,11 @@
 import { Game } from './game.js';
 
+window.__fpsDungeonLoaded = true;
+
+document.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+}, { passive: false });
+
 window.addEventListener('DOMContentLoaded', () => {
     const game = new Game();
     

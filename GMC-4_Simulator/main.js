@@ -72,6 +72,8 @@
     0x1: { mnemonic: 'SETR' },
     0x2: { mnemonic: 'RSTR' },
     0x4: { mnemonic: 'CMPL' },
+    0x5: { mnemonic: 'CHNG' },
+    0x6: { mnemonic: 'SIFT' },
     0x7: { mnemonic: 'ENDS' },
     0x8: { mnemonic: 'ERRS' },
     0x9: { mnemonic: 'SHTS' },
@@ -102,6 +104,8 @@
   let isExecuting = false; // In execution mode (run or step)
   let isLooping = false;   // In continuous run loop
   let lastKeyPressed = null; // Buffer for the last key pressed during execution
+  let executionId = 0;     // Incremented on reset to cancel pending async sleeps
+  const pendingSleeps = new Set();
 
   // --- UI Initialization ---
   function createLEDs(container, count) {
@@ -306,16 +310,39 @@
   }
 
   // --- Audio ---
-  const audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+  let audioCtx = null;
+  function getAudioCtx() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    getAudioCtx();
+  }
+  ['pointerdown', 'touchstart', 'keydown'].forEach(evt => {
+    document.addEventListener(evt, unlockAudio, { once: true, passive: true });
+  });
+  document.addEventListener('dblclick', (e) => e.preventDefault());
 
   function playSound(freq, duration, type = 'square') {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const osc = audioCtx.createOscillator();
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
     osc.frequency.value = freq;
     osc.type = type;
-    osc.connect(audioCtx.destination);
+    osc.connect(ctx.destination);
     osc.start();
-    setTimeout(() => osc.stop(), duration);
+    setTimeout(() => {
+      try { osc.stop(); } catch (_) {}
+    }, duration);
   }
 
   function playShortPi() { playSound(1000, 100); }
@@ -457,6 +484,7 @@
     // writtenAddresses is intentionally not cleared on soft reset.    
     isExecuting = false;
     isLooping = false;
+    cancelPendingSleeps();
     // On hardware, RESET would show 'F' to indicate readiness.
     updateDisplay(NIBBLE_MASK);
     updateAddressLEDs(addrPtr);
@@ -657,16 +685,18 @@
               case 0x0: // CAL RSTO: Reset 7-seg display
                 updateDisplay(0);
                 break;
-              case 0xE5: // CAL CHNG: Swap A/B/Y/Z with A'/B'/Y'/Z' (Auxiliary registers)
+              case 0x5: // CAL CHNG: Swap A/B/Y/Z with A'/B'/Y'/Z' (Auxiliary registers)
                   [regA, regA_aux] = [regA_aux, regA];
                   [regB, regB_aux] = [regB_aux, regB];
                   [regY, regY_aux] = [regY_aux, regY];
                   [regZ, regZ_aux] = [regZ_aux, regZ];
                   break;
-              case 0xE6: // CAL SIFT: Shift A register right 1 bit. Flag=1 if LSB was 0.
+              case 0x6: // CAL SIFT: Shift A register right 1 bit. Flag=1 if LSB was 0.
+                {
                   const lsb = regA & 0x1; // Get the least significant bit
                   regA = regA >> 1;       // Right shift A
                   flag = (lsb === 0) ? 1 : 0; // Set flag based on original LSB
+                }
                   break;
               case 0x1: // CAL SETR: Turn on 2-pin LED at index Y
                 clear2PinLEDs();
@@ -695,7 +725,11 @@
                 playNote(regA);
                 break;
               case 0xC: // CAL TIMR: Pause for (A+1)*0.1 seconds
-                await sleep((regA + 1) * 100);
+                {
+                  const runId = executionId;
+                  await sleep((regA + 1) * 100);
+                  if (runId !== executionId || !isExecuting) return;
+                }
                 break;
               case 0xD: // CAL DSPR: Set 2-pin LEDs from memory 5F(hi 3), 5E(lo 4)
                 {
@@ -741,7 +775,7 @@
                 break;
             }
             // All CAL instructions set flag to 1, unless specifically overridden by the subcode (e.g., E6)
-            if (subCode !== 0xE6) {
+            if (subCode !== 0x6) {
                 flag = 1;
             }
           }
@@ -769,11 +803,14 @@
   }
 
   async function executeProgramLoop() {
-    while (isLooping) {
+    const runId = executionId;
+    while (isLooping && runId === executionId) {
       await executeSingleInstruction();
-      if (!isLooping) break; // Instruction might have stopped the loop
+      if (!isLooping || runId !== executionId) break; // Instruction or reset might have stopped the loop
       await sleep(50);
+      if (runId !== executionId) break;
     }    
+    if (runId !== executionId) return;
     // The loop has ended. The state (isLooping, isExecuting) has already been set 
     // by the trigger that stopped the loop (e.g., pause handler or an instruction).
     updateProgramView(); // Final update to remove highlight if execution fully stopped.
@@ -788,7 +825,23 @@
   }
 
   function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise(resolve => {
+      const entry = { timer: null, resolve };
+      entry.timer = setTimeout(() => {
+        pendingSleeps.delete(entry);
+        resolve();
+      }, ms);
+      pendingSleeps.add(entry);
+    });
+  }
+
+  function cancelPendingSleeps() {
+    executionId++;
+    for (const entry of pendingSleeps) {
+      clearTimeout(entry.timer);
+      entry.resolve();
+    }
+    pendingSleeps.clear();
   }
 
   function setupInfoModal() {

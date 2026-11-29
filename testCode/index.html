@@ -2,13 +2,29 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>讀卡代碼雙向轉譯</title>
     <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+        html,
         body {
-            font-family: Arial, sans-serif;
-            margin: 20px;
+            margin: 0;
+            padding: 0;
+            min-height: 100dvh;
+            font-family: Arial, "Noto Sans TC", sans-serif;
             background-color: #f4f4f4;
+            touch-action: pan-y;
+        }
+        body {
+            padding:
+                calc(20px + env(safe-area-inset-top, 0px))
+                calc(16px + env(safe-area-inset-right, 0px))
+                calc(20px + env(safe-area-inset-bottom, 0px))
+                calc(16px + env(safe-area-inset-left, 0px));
         }
         .container {
             max-width: 600px;
@@ -21,38 +37,68 @@
         h2 {
             text-align: center;
             color: #333;
+            margin-top: 0;
         }
         .section {
-            margin-bottom: 20px;
+            margin-bottom: 24px;
+        }
+        .section:last-child {
+            margin-bottom: 0;
         }
         label {
             display: block;
-            margin-bottom: 5px;
+            margin-bottom: 6px;
             font-weight: bold;
         }
         input[type="text"] {
             width: 100%;
-            padding: 8px;
+            min-height: 44px;
+            padding: 10px 12px;
             margin-bottom: 10px;
             border: 1px solid #ccc;
-            border-radius: 4px;
+            border-radius: 6px;
+            font-size: 16px;
+            touch-action: manipulation;
         }
         button {
+            min-height: 44px;
+            min-width: 100px;
             padding: 10px 20px;
             background-color: #007BFF;
             color: white;
             border: none;
-            border-radius: 4px;
+            border-radius: 6px;
+            font-size: 16px;
             cursor: pointer;
+            touch-action: manipulation;
         }
         button:hover {
             background-color: #0056b3;
         }
-        #result1, #result2 {
-            margin-top: 10px;
-            padding: 10px;
+        button:active {
+            background-color: #004494;
+        }
+        .result-box {
+            margin-top: 12px;
+            padding: 12px;
             background-color: #e9ecef;
-            border-radius: 4px;
+            color: #212529;
+            border-radius: 6px;
+            border-left: 4px solid #adb5bd;
+            line-height: 1.5;
+        }
+        .result-box.success {
+            background-color: #e7f5ff;
+            border-left-color: #007BFF;
+        }
+        .result-box.warning {
+            background-color: #fff3cd;
+            border-left-color: #ffc107;
+        }
+        .result-box.error {
+            background-color: #f8d7da;
+            border-left-color: #dc3545;
+            color: #842029;
         }
     </style>
 </head>
@@ -63,23 +109,28 @@
         <!-- 代碼轉選項 -->
         <div class="section">
             <h3>代碼轉選項</h3>
-            <label for="codeInput">輸入代碼（例如 K 或 %）：</label>
-            <input type="text" id="codeInput" placeholder="輸入代碼">
-            <button onclick="codeToOptions()">轉譯</button>
-            <div id="result1">結果將顯示在這裡</div>
+            <label for="codeInput">輸入代碼（例如 K、% 或 =，半形空白代表與標準答案相同）：</label>
+            <input type="text" id="codeInput" placeholder="輸入代碼後按 Enter 或點擊轉譯">
+            <button type="button" id="btnCodeToOptions">轉譯</button>
+            <div id="result1" class="result-box" role="status" aria-live="polite">結果將顯示在這裡</div>
         </div>
 
         <!-- 選項轉代碼 -->
         <div class="section">
             <h3>選項轉代碼</h3>
             <label for="optionsInput">輸入選項（例如 BD 或 ACDE）：</label>
-            <input type="text" id="optionsInput" placeholder="輸入選項">
-            <button onclick="optionsToCode()">轉譯</button>
-            <div id="result2">結果將顯示在這裡</div>
+            <input type="text" id="optionsInput" placeholder="輸入選項後按 Enter 或點擊轉譯">
+            <button type="button" id="btnOptionsToCode">轉譯</button>
+            <div id="result2" class="result-box" role="status" aria-live="polite">結果將顯示在這裡</div>
         </div>
     </div>
 
     <script>
+        // 防止雙擊誤放大
+        document.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+        });
+
         // 定義代碼與選項的映射
         const codeMap = {
             // 選 2 個
@@ -102,31 +153,41 @@
 
         // 反向映射（選項到代碼）
         const optionsMap = {};
-        for (let code in codeMap) {
+        for (const code in codeMap) {
             optionsMap[codeMap[code]] = code;
+        }
+
+        function setResult(element, text, stateClass) {
+            element.textContent = text;
+            element.className = stateClass ? `result-box ${stateClass}` : 'result-box';
         }
 
         // 代碼轉選項
         function codeToOptions() {
-            const codeInput = document.getElementById('codeInput').value.trim().toUpperCase();
+            const rawInput = document.getElementById('codeInput').value;
             const resultDiv = document.getElementById('result1');
 
-            if (codeInput === '') {
-                resultDiv.textContent = '請輸入代碼！';
+            // 讀卡機中單一半形空白代表與標準答案相同（需在 trim 之前判斷）
+            if (rawInput === ' ') {
+                setResult(resultDiv, '結果：學生答案與標準答案相同（請確認是否計分）', 'warning');
                 return;
             }
 
-            if (codeInput in codeMap) {
+            const codeInput = rawInput.trim().toUpperCase();
+            if (codeInput === '') {
+                setResult(resultDiv, '請輸入代碼！', 'error');
+                return;
+            }
+
+            if (Object.prototype.hasOwnProperty.call(codeMap, codeInput)) {
                 const options = codeMap[codeInput];
                 if (options === '') {
-                    resultDiv.textContent = '結果：空白（未選擇任何選項）';
+                    setResult(resultDiv, '結果：空白（未選擇任何選項）', 'success');
                 } else {
-                    resultDiv.textContent = `結果：${options}`;
+                    setResult(resultDiv, `結果：${options}`, 'success');
                 }
-            } else if (codeInput === ' ') {
-                resultDiv.textContent = '結果：學生答案與標準答案相同（請確認是否計分）';
             } else {
-                resultDiv.textContent = '無效的代碼！請輸入有效的代碼（例如 K、% 或 =）。';
+                setResult(resultDiv, '無效的代碼！請輸入有效的代碼（例如 K、% 或 =）。', 'error');
             }
         }
 
@@ -136,39 +197,54 @@
             const resultDiv = document.getElementById('result2');
 
             if (optionsInput === '') {
-                resultDiv.textContent = '請輸入選項！';
+                setResult(resultDiv, '請輸入選項！（若要轉譯空白請輸入 = 或至少兩個選項 A–E）', 'error');
                 return;
             }
 
             // 檢查選項是否有效（只包含 A 到 E，且無重複）
             const validOptions = ['A', 'B', 'C', 'D', 'E'];
-            let sortedOptions = optionsInput.split('').sort().join('');
+            const sortedOptions = optionsInput.split('').sort().join('');
             let isValid = true;
 
-            for (let char of sortedOptions) {
+            for (const char of sortedOptions) {
                 if (!validOptions.includes(char)) {
                     isValid = false;
                     break;
                 }
             }
             if (new Set(sortedOptions).size !== sortedOptions.length) {
-                isValid = false; // 檢查是否有重複字母
+                isValid = false;
             }
 
             if (!isValid) {
-                resultDiv.textContent = '無效的選項！請輸入有效的選項（例如 BD 或 ACDE）。';
+                setResult(resultDiv, '無效的選項！請輸入不重複的 A–E 選項（例如 BD 或 ACDE）。', 'error');
                 return;
             }
 
-            if (sortedOptions in optionsMap) {
+            if (Object.prototype.hasOwnProperty.call(optionsMap, sortedOptions)) {
                 const code = optionsMap[sortedOptions];
-                resultDiv.textContent = `結果：${code}`;
-            } else if (sortedOptions === '') {
-                resultDiv.textContent = '結果：=（空白）';
+                setResult(resultDiv, `結果：${code}`, 'success');
             } else {
-                resultDiv.textContent = '無效的選項組合！請輸入有效的選項（例如 BD 或 ACDE）。';
+                setResult(resultDiv, '無效的選項組合！讀卡代碼僅支援 2 至 5 個選項（例如 BD 或 ACDE）。', 'error');
             }
         }
+
+        document.getElementById('btnCodeToOptions').addEventListener('click', codeToOptions);
+        document.getElementById('btnOptionsToCode').addEventListener('click', optionsToCode);
+
+        document.getElementById('codeInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                codeToOptions();
+            }
+        });
+
+        document.getElementById('optionsInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                optionsToCode();
+            }
+        });
     </script>
 </body>
 </html>

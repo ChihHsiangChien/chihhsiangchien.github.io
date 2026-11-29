@@ -83,15 +83,15 @@ class Ball {
         return this._y;
     }
 
-    update(windEffect, bucket = null) {
+    update(windEffect, bucket = null, step = 1) {
         if (this.isFlying) {
-            this.vy += GRAVITY;
-            this.vx += windEffect;
+            this.vy += GRAVITY * step;
+            this.vx += windEffect * step;
 
             let oldX = this.x;
             let oldY = this.y;
-            this.x += this.vx;
-            this.y += this.vy;
+            this.x += this.vx * step;
+            this.y += this.vy * step;
 
             // 優先處理左右外壁碰撞，確保球不會進入 bucket
             if (bucket) {
@@ -103,32 +103,10 @@ class Ball {
                 const innerLeft = left + thick;
                 const innerRight = right - thick;
                 
-                // DEBUG: 追蹤球的位置相對於 bucket
                 const ballLeftEdge = this.x - this.radius;
                 const ballRightEdge = this.x + this.radius;
                 const ballTopEdge = this.y - this.radius;
                 const ballBottomEdge = this.y + this.radius;
-                
-                // DEBUG: 檢查是否在 bucket 範圍內
-                const isInBucketX = ballLeftEdge > left && ballRightEdge < right;
-                const isInBucketY = ballTopEdge > top && ballBottomEdge < bottom;
-                
-                if (isInBucketX && isInBucketY) {
-                    console.warn('⚠️ 球穿越進入 bucket 內部！', {
-                        ballX: this.x,
-                        ballY: this.y,
-                        ballLeftEdge,
-                        ballRightEdge,
-                        bucketLeft: left,
-                        bucketRight: right,
-                        bucketTop: top,
-                        bucketBottom: bottom,
-                        vx: this.vx,
-                        vy: this.vy,
-                        oldX,
-                        oldY
-                    });
-                }
                 
                 // 左右牆碰撞檢測：只要穿越牆面就立即在外側反彈
                 const oldBallLeftEdge = oldX - this.radius;
@@ -139,55 +117,23 @@ class Ball {
                 const crossedRightWall = overlapsWallHeight && oldBallLeftEdge >= right && ballLeftEdge <= right && this.vx < 0;
 
                 if (crossedLeftWall) {
-                    console.log('🔴 Left wall collision detected', {
-                        oldX,
-                        newX: this.x,
-                        oldRightEdge: oldBallRightEdge,
-                        newRightEdge: ballRightEdge,
-                        wallLeft: left,
-                        vx: this.vx,
-                        reason: 'crossing from outside'
-                    });
                     this.x = left - this.radius - 2; // 直接放在外側
                     this.vx = -Math.abs(this.vx) * 0.8;
                     this.vy *= 0.95;
-                    console.log('   → Corrected to:', { x: this.x, vx: this.vx });
                 } else if (crossedRightWall) {
-                    console.log('🔵 Right wall collision detected', {
-                        oldX,
-                        newX: this.x,
-                        oldLeftEdge: oldBallLeftEdge,
-                        newLeftEdge: ballLeftEdge,
-                        wallRight: right,
-                        vx: this.vx,
-                        reason: 'crossing from outside'
-                    });
                     this.x = right + this.radius + 2;
                     this.vx = Math.abs(this.vx) * 0.8;
                     this.vy *= 0.95;
-                    console.log('   → Corrected to:', { x: this.x, vx: this.vx });
                 } else if (insideInteriorZone) {
                     if (ballLeftEdge < innerLeft) {
                         this.x = innerLeft + this.radius;
                         this.vx = Math.abs(this.vx) * 0.7;
                         this.vy *= 0.98;
-                        console.log('↩️ Bounce inside left wall');
                     } else if (ballRightEdge > innerRight) {
                         this.x = innerRight - this.radius;
                         this.vx = -Math.abs(this.vx) * 0.7;
                         this.vy *= 0.98;
-                        console.log('↪️ Bounce inside right wall');
                     }
-                }
-                
-                // DEBUG: 每幀顯示球相對於牆的位置
-                if (Math.abs(this.x - left) < 50 || Math.abs(this.x - right) < 50) {
-                    console.log('📍 Ball near wall:', {
-                        ballX: this.x,
-                        distToLeftWall: ballLeftEdge - left,
-                        distToRightWall: right - ballRightEdge,
-                        vx: this.vx
-                    });
                 }
                 
                 // 其他 bucket 碰撞（頂部、底部等）
@@ -304,7 +250,6 @@ class Ball {
         this.isFlying = false;
         this.isStopped = false;
         this.trail = [];
-        console.log('Ball reset:', x, y);
     }
 
     shoot(power, angle) {
@@ -380,8 +325,15 @@ class Game {
     constructor(canvas) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.canvas.width = CANVAS_WIDTH * this.dpr;
+        this.canvas.height = CANVAS_HEIGHT * this.dpr;
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
         this.isRunning = false;
         this.difficulty = 'medium';
+        this.lastFrameTime = null;
+        this.rafId = null;
 
         // 球的起點設在左下角地面上
         this.ballStartX = 50;
@@ -392,6 +344,7 @@ class Game {
         this.scoredBalls = [];
 
         this.isDragging = false;
+        this.activePointerId = null;
         this.dragStartX = 0;
         this.dragStartY = 0;
         this.dragEndX = 0;
@@ -400,68 +353,72 @@ class Game {
         this.setupEventListeners();
     }
 
-    setupEventListeners() {
-        // 滑鼠事件
-        this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
-        this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-        this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
-
-        // 觸控事件
-        this.canvas.addEventListener('touchstart', (e) => {
-            if (e.touches.length === 1) {
-                const touch = e.touches[0];
-                const rect = this.canvas.getBoundingClientRect();
-                // 模擬滑鼠按下
-                this.handleMouseDown({
-                    clientX: touch.clientX,
-                    clientY: touch.clientY,
-                    preventDefault: () => e.preventDefault()
-                });
-            }
-        });
-        this.canvas.addEventListener('touchmove', (e) => {
-            if (e.touches.length === 1) {
-                const touch = e.touches[0];
-                const rect = this.canvas.getBoundingClientRect();
-                // 模擬滑鼠移動
-                this.handleMouseMove({
-                    clientX: touch.clientX,
-                    clientY: touch.clientY,
-                    preventDefault: () => e.preventDefault()
-                });
-            }
-        });
-        this.canvas.addEventListener('touchend', (e) => {
-            // 模擬滑鼠放開
-            this.handleMouseUp({ preventDefault: () => e.preventDefault() });
-        });
+    getCanvasCoords(clientX, clientY) {
+        const rect = this.canvas.getBoundingClientRect();
+        const scaleX = rect.width > 0 ? CANVAS_WIDTH / rect.width : 1;
+        const scaleY = rect.height > 0 ? CANVAS_HEIGHT / rect.height : 1;
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
     }
 
-    handleMouseDown(e) {
-        console.log('mousedown at', this.ball.x, this.ball.y, this.isRunning, this.ball.isFlying);
-        if (!this.isRunning || this.ball.isFlying) return;
-        
-        const rect = this.canvas.getBoundingClientRect();
+    clearDragState() {
+        if (this.activePointerId !== null && this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(this.activePointerId)) {
+            try {
+                this.canvas.releasePointerCapture(this.activePointerId);
+            } catch (_) {}
+        }
+        this.isDragging = false;
+        this.activePointerId = null;
+    }
+
+    setupEventListeners() {
+        this.canvas.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
+        this.canvas.addEventListener('pointermove', (e) => this.handlePointerMove(e));
+        this.canvas.addEventListener('pointerup', (e) => this.handlePointerUp(e));
+        this.canvas.addEventListener('pointercancel', (e) => this.handlePointerCancel(e));
+        window.addEventListener('blur', () => this.clearDragState());
+    }
+
+    handlePointerDown(e) {
+        if (!this.isRunning || this.ball.isFlying || this.activePointerId !== null) return;
+        e.preventDefault();
+
+        const coords = this.getCanvasCoords(e.clientX, e.clientY);
+        this.activePointerId = e.pointerId;
+        if (this.canvas.setPointerCapture) {
+            try {
+                this.canvas.setPointerCapture(e.pointerId);
+            } catch (_) {}
+        }
         this.isDragging = true;
         // 將起點固定在籃球中心，方便力量/角度線對齊球
         this.dragStartX = this.ball.x;
         this.dragStartY = this.ball.y;
-        this.dragEndX = e.clientX - rect.left;
-        this.dragEndY = e.clientY - rect.top;
+        this.dragEndX = coords.x;
+        this.dragEndY = coords.y;
     }
 
-    handleMouseMove(e) {
-        if (!this.isDragging) return;
-        
-        const rect = this.canvas.getBoundingClientRect();
-        this.dragEndX = e.clientX - rect.left;
-        this.dragEndY = e.clientY - rect.top;
+    handlePointerMove(e) {
+        if (!this.isDragging || e.pointerId !== this.activePointerId) return;
+        e.preventDefault();
+
+        const coords = this.getCanvasCoords(e.clientX, e.clientY);
+        this.dragEndX = coords.x;
+        this.dragEndY = coords.y;
     }
 
-    handleMouseUp(e) {
-        if (!this.isDragging || !this.isRunning) return;
+    handlePointerUp(e) {
+        if (!this.isDragging || e.pointerId !== this.activePointerId) return;
+        e.preventDefault();
 
-        this.isDragging = false;
+        const coords = this.getCanvasCoords(e.clientX, e.clientY);
+        this.dragEndX = coords.x;
+        this.dragEndY = coords.y;
+
+        this.clearDragState();
+        if (!this.isRunning) return;
 
         const dx = this.dragEndX - this.dragStartX;
         const dy = this.dragEndY - this.dragStartY;
@@ -469,36 +426,51 @@ class Game {
         const power = Math.min(rawPower, 900); // 上限避免拖到畫面外
         const angle = Math.atan2(dy, dx);
 
-        console.log('handleMouseUp:', {dx, dy, rawPower, power, angle, dragStartX: this.dragStartX, dragStartY: this.dragStartY, dragEndX: this.dragEndX, dragEndY: this.dragEndY});
-
         const settings = DIFFICULTY_SETTINGS[this.difficulty];
         this.ball.shoot(power * settings.powerMultiplier, angle);
     }
 
+    handlePointerCancel(e) {
+        if (e.pointerId === this.activePointerId) {
+            this.clearDragState();
+        }
+    }
+
     start() {
+        if (this.isRunning) return;
         this.isRunning = true;
-        this.gameLoop();
+        this.lastFrameTime = null;
+        this.rafId = requestAnimationFrame((ts) => this.gameLoop(ts));
     }
 
     reset() {
+        this.isRunning = false;
+        if (this.rafId !== null) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
+        this.lastFrameTime = null;
+        this.clearDragState();
         this.scoring.reset();
         // 球重設到左下角地面上
         this.ball.reset(this.ballStartX, this.ballStartY);
         this.scoredBalls = [];
         this.updateUI();
+        this.draw();
     }
 
     setDifficulty(difficulty) {
         this.difficulty = difficulty;
         this.basket.updateDifficulty(difficulty);
+        this.draw();
     }
 
-    update() {
+    update(step = 1) {
         if (!this.isRunning) return;
 
         const settings = DIFFICULTY_SETTINGS[this.difficulty];
-        this.ball.update(settings.windEffect, this.basket);
-        this.updateScoredBalls();
+        this.ball.update(settings.windEffect, this.basket, step);
+        this.updateScoredBalls(step);
 
         // 檢查得分
         if (this.ball.isFlying && this.basket.checkScore(this.ball)) {
@@ -533,7 +505,7 @@ class Game {
         }
     }
 
-    updateScoredBalls() {
+    updateScoredBalls(step = 1) {
         if (this.scoredBalls.length === 0) {
             return;
         }
@@ -548,9 +520,9 @@ class Game {
                 return;
             }
 
-            ball.vy += GRAVITY;
-            ball.x += ball.vx;
-            ball.y += ball.vy;
+            ball.vy += GRAVITY * step;
+            ball.x += ball.vx * step;
+            ball.y += ball.vy * step;
 
             if (ball.x - ball.radius < innerLeft) {
                 ball.x = innerLeft + ball.radius;
@@ -647,14 +619,24 @@ class Game {
         document.getElementById('highScoreInfo').textContent = this.scoring.highScore;
     }
 
-    gameLoop() {
+    gameLoop(timestamp) {
         if (!this.isRunning) return;
-        
-        this.update();
+
+        if (this.lastFrameTime === null) {
+            this.lastFrameTime = timestamp;
+        }
+        const deltaTime = Math.min(0.05, Math.max(0, (timestamp - this.lastFrameTime) / 1000));
+        this.lastFrameTime = timestamp;
+
+        this.update(deltaTime * 60);
         this.draw();
-        requestAnimationFrame(() => this.gameLoop());
+        this.rafId = requestAnimationFrame((ts) => this.gameLoop(ts));
     }
 }
+
+document.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+}, { passive: false });
 
 // 初始化遊戲
 const canvas = document.getElementById('gameCanvas');
@@ -671,7 +653,6 @@ document.getElementById('resetGame').addEventListener('click', () => {
     game.reset();
     document.getElementById('startGame').textContent = '開始遊戲';
     document.getElementById('startGame').disabled = false;
-    game.isRunning = false;
 });
 
 document.getElementById('difficultySelect').addEventListener('change', (e) => {
@@ -680,3 +661,4 @@ document.getElementById('difficultySelect').addEventListener('change', (e) => {
 
 // 初始化 UI
 game.updateUI();
+game.draw();

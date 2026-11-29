@@ -14,11 +14,12 @@ class Oscilloscope {
     }
 
     resize() {
-        this.canvas.width = this.canvas.offsetWidth * window.devicePixelRatio;
-        this.canvas.height = this.canvas.offsetHeight * window.devicePixelRatio;
-        this.ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         this.width = this.canvas.offsetWidth;
         this.height = this.canvas.offsetHeight;
+        this.canvas.width = this.width * dpr;
+        this.canvas.height = this.height * dpr;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     draw(time, valueFn) {
@@ -141,20 +142,61 @@ const APP = {
             this.updateAudioParams();
         });
 
-        // Temporary audio routing for listening
-        this.btnAudioData.addEventListener('mousedown', () => this.hearSignal('data'));
-        this.btnAudioData.addEventListener('mouseup', () => this.stopHear());
-        this.btnAudioCarrier.addEventListener('mousedown', () => this.hearSignal('carrier'));
-        this.btnAudioCarrier.addEventListener('mouseup', () => this.stopHear());
-        this.btnAudioMod.addEventListener('mousedown', () => this.hearSignal('mod'));
-        this.btnAudioMod.addEventListener('mouseup', () => this.stopHear());
+        // Temporary audio routing for listening (Pointer Events)
+        this.activeAudioPointerId = null;
+        this.bindListenButton(this.btnAudioData, 'data');
+        this.bindListenButton(this.btnAudioCarrier, 'carrier');
+        this.bindListenButton(this.btnAudioMod, 'mod');
+        window.addEventListener('blur', () => {
+            this.activeAudioPointerId = null;
+            this.stopHear();
+        });
+    },
+
+    bindListenButton(btn, type) {
+        if (!btn) return;
+        btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            if (this.activeAudioPointerId !== null) {
+                this.stopHear();
+            }
+            this.activeAudioPointerId = e.pointerId;
+            if (btn.setPointerCapture) {
+                try {
+                    btn.setPointerCapture(e.pointerId);
+                } catch (_) {}
+            }
+            this.hearSignal(type);
+        });
+
+        const stopHandler = (e) => {
+            if (this.activeAudioPointerId === null) return;
+            if (e.pointerId !== undefined && e.pointerId !== this.activeAudioPointerId) return;
+            if (btn.hasPointerCapture && btn.hasPointerCapture(this.activeAudioPointerId)) {
+                try {
+                    btn.releasePointerCapture(this.activeAudioPointerId);
+                } catch (_) {}
+            }
+            this.activeAudioPointerId = null;
+            this.stopHear();
+        };
+
+        btn.addEventListener('pointerup', stopHandler);
+        btn.addEventListener('pointercancel', stopHandler);
+        btn.addEventListener('pointerleave', stopHandler);
+        btn.addEventListener('lostpointercapture', stopHandler);
     },
 
     startAudio() {
-        if (this.audioCtx) return;
         const AudioContext = window.AudioContext || window.webkitAudioContext;
-        this.audioCtx = new AudioContext();
-        this.startTime = this.audioCtx.currentTime;
+        if (!AudioContext) return;
+        if (!this.audioCtx) {
+            this.audioCtx = new AudioContext();
+            this.startTime = this.audioCtx.currentTime;
+        }
+        if (this.audioCtx.state === 'suspended') {
+            this.audioCtx.resume().catch(() => {});
+        }
         
         // We actually won't use real Web Audio oscillators for the *core logic* 
         // because we want precise control over the visual vs audio mapping 
@@ -170,6 +212,10 @@ const APP = {
 
     hearSignal(type) {
         if (!this.audioCtx) return;
+        if (this.audioCtx.state === 'suspended') {
+            this.audioCtx.resume().catch(() => {});
+        }
+        this.stopHear();
         
         // Create nodes for temporary playback
         const osc = this.audioCtx.createOscillator();
@@ -353,6 +399,10 @@ const APP = {
 
     }
 };
+
+document.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+}, { passive: false });
 
 window.onload = () => {
     APP.init();

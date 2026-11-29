@@ -2,93 +2,266 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>CSV 編碼轉換</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/encoding-japanese/2.0.0/encoding.min.js"></script>
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100dvh;
+            font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            touch-action: pan-y;
+        }
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding:
+                calc(20px + env(safe-area-inset-top, 0px))
+                calc(16px + env(safe-area-inset-right, 0px))
+                calc(20px + env(safe-area-inset-bottom, 0px))
+                calc(16px + env(safe-area-inset-left, 0px));
+        }
+        .card {
+            width: 100%;
+            max-width: 480px;
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+        }
+        h2 {
+            margin: 0 0 20px;
+            font-size: 22px;
+            text-align: center;
+        }
+        .field {
+            margin-bottom: 16px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            font-size: 15px;
+        }
+        input[type="file"],
+        select,
+        button {
+            width: 100%;
+            min-height: 44px;
+            font-size: 16px;
+            border-radius: 8px;
+            touch-action: manipulation;
+        }
+        input[type="file"] {
+            padding: 8px;
+            border: 1px dashed #94a3b8;
+            background-color: #f8fafc;
+        }
+        select {
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            background-color: #ffffff;
+        }
+        button {
+            margin-top: 8px;
+            padding: 12px 16px;
+            border: none;
+            background-color: #2563eb;
+            color: #ffffff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+        button:active {
+            background-color: #1e40af;
+        }
+        .status {
+            margin-top: 16px;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            line-height: 1.5;
+            background-color: #e2e8f0;
+            color: #334155;
+            display: none;
+        }
+        .status.visible {
+            display: block;
+        }
+        .status.success {
+            background-color: #dcfce7;
+            color: #166534;
+        }
+        .status.warning {
+            background-color: #fef9c3;
+            color: #854d0e;
+        }
+        .status.error {
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+    </style>
+    <script
+        src="https://cdnjs.cloudflare.com/ajax/libs/encoding-japanese/2.0.0/encoding.min.js"
+        onerror="window.__encodingLoadFailed = true;"
+    ></script>
 </head>
 <body>
-    <h2>CSV 編碼轉換 (Big5 ⇄ UTF-8)</h2>
-    <input type="file" id="fileInput" accept=".csv"><br><br>
-    <label>選擇輸出編碼：</label>
-    <select id="encodingSelect">
-        <option value="utf-8">UTF-8</option>
-        <option value="big5">Big5</option>
-    </select>
-    <button onclick="convertCSV()">轉換並下載</button>
+    <main class="card">
+        <h2>CSV 編碼轉換 (Big5 ⇄ UTF-8)</h2>
+        <div class="field">
+            <label for="fileInput">選擇 CSV 檔案</label>
+            <input type="file" id="fileInput" accept=".csv,text/csv">
+        </div>
+        <div class="field">
+            <label for="encodingSelect">選擇輸出編碼</label>
+            <select id="encodingSelect">
+                <option value="utf-8">UTF-8</option>
+                <option value="big5">Big5</option>
+            </select>
+        </div>
+        <button type="button" id="convertBtn">轉換並下載</button>
+        <div id="statusMsg" class="status" role="status" aria-live="polite"></div>
+    </main>
+
     <script>
+        // 防止雙擊誤放大
+        document.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+        });
+
+        const statusEl = document.getElementById('statusMsg');
+        const encodingSelect = document.getElementById('encodingSelect');
+
+        function showStatus(message, type) {
+            statusEl.textContent = message;
+            statusEl.className = `status visible ${type}`;
+        }
+
+        if (window.__encodingLoadFailed || typeof Encoding === 'undefined') {
+            showStatus('離線或 CDN 載入失敗：目前僅支援轉換為 UTF-8，無法輸出 Big5 編碼。', 'warning');
+        }
+
+        /**
+         * 使用 fatal: true 依序偵測 UTF-8（含 BOM）與 Big5
+         */
+        function decodeCsvBytes(uint8Array) {
+            // 檢查 UTF-8 BOM (EF BB BF)
+            if (
+                uint8Array.length >= 3 &&
+                uint8Array[0] === 0xEF &&
+                uint8Array[1] === 0xBB &&
+                uint8Array[2] === 0xBF
+            ) {
+                return {
+                    text: new TextDecoder('utf-8', { fatal: true }).decode(uint8Array),
+                    detected: 'UTF-8 (BOM)'
+                };
+            }
+
+            // 先以嚴格模式嘗試 UTF-8（UTF-8 位元組結構嚴謹，Big5 極少誤判）
+            try {
+                return {
+                    text: new TextDecoder('utf-8', { fatal: true }).decode(uint8Array),
+                    detected: 'UTF-8'
+                };
+            } catch (_) {
+                // 非有效 UTF-8，改以嚴格模式嘗試 Big5
+            }
+
+            try {
+                return {
+                    text: new TextDecoder('big5', { fatal: true }).decode(uint8Array),
+                    detected: 'Big5'
+                };
+            } catch (_) {
+                throw new Error('無法以 UTF-8 或 Big5 嚴格解碼此檔案');
+            }
+        }
+
         function convertCSV() {
-            const fileInput = document.getElementById("fileInput");
-            const selectedEncoding = document.getElementById("encodingSelect").value;
+            const fileInput = document.getElementById('fileInput');
+            const selectedEncoding = encodingSelect.value;
+
             if (!fileInput.files.length) {
-                alert("請選擇 CSV 檔案");
+                showStatus('請先選擇 CSV 檔案。', 'error');
                 return;
             }
+
+            if (selectedEncoding === 'big5' && (window.__encodingLoadFailed || typeof Encoding === 'undefined')) {
+                showStatus('無法轉換為 Big5：encoding-japanese 套件未載入（請檢查網路連線或改選 UTF-8）。', 'error');
+                return;
+            }
+
             const file = fileInput.files[0];
             const reader = new FileReader();
-            reader.readAsArrayBuffer(file);
+
             reader.onload = function(event) {
-                const arrayBuffer = event.target.result;
-                const uint8Array = new Uint8Array(arrayBuffer);
-                
-                // 更準確的編碼偵測和轉換邏輯
-                let decodedText;
+                const uint8Array = new Uint8Array(event.target.result);
+
+                let decoded;
                 try {
-                    // 嘗試使用 Big5 解碼
-                    decodedText = new TextDecoder('big5').decode(uint8Array);
-                    
-                    // 檢查解碼是否成功（通過檢查是否包含有效的中文字）
-                    if (!/[\u4e00-\u9fff]/.test(decodedText)) {
-                        // 若不包含中文，嘗試 UTF-8 解碼
-                        decodedText = new TextDecoder('utf-8').decode(uint8Array);
-                    }
+                    decoded = decodeCsvBytes(uint8Array);
                 } catch (error) {
-                    alert("無法解碼檔案，請確認檔案編碼是否為 Big5 或 UTF-8");
+                    showStatus('無法解碼檔案，請確認檔案編碼是否為有效的 Big5 或 UTF-8。', 'error');
                     return;
                 }
 
-                // 轉換為目標編碼
-                if (selectedEncoding === "utf-8") {
-                    // 如果已經是 UTF-8，直接下載
-                    downloadCSV(decodedText, file.name, "utf-8");
-                } else if (selectedEncoding === "big5") {
-                    // 轉換為 Big5
+                if (selectedEncoding === 'utf-8') {
+                    downloadCSV(decoded.text, file.name, 'utf-8');
+                    showStatus(`已從 ${decoded.detected} 轉換為 UTF-8 並開始下載。`, 'success');
+                } else if (selectedEncoding === 'big5') {
                     try {
-                        const big5Array = Encoding.convert(decodedText, {
-                            to: 'BIG5', 
+                        const big5Array = Encoding.convert(decoded.text, {
+                            to: 'BIG5',
                             from: 'UNICODE',
                             type: 'array'
                         });
                         const big5Uint8Array = new Uint8Array(big5Array);
-                        downloadCSV(big5Uint8Array, file.name, "big5");
+                        downloadCSV(big5Uint8Array, file.name, 'big5');
+                        showStatus(`已從 ${decoded.detected} 轉換為 Big5 並開始下載。`, 'success');
                     } catch (error) {
-                        alert("轉換 Big5 編碼時發生錯誤");
+                        showStatus('轉換 Big5 編碼時發生錯誤。', 'error');
                         console.error(error);
                     }
                 }
             };
+
             reader.onerror = function() {
-                alert("檔案讀取失敗，請確認檔案是否為 Big5 或 UTF-8");
+                showStatus('檔案讀取失敗，請重試。', 'error');
             };
+
+            reader.readAsArrayBuffer(file);
         }
 
         function downloadCSV(data, filename, encoding) {
-            let blob;
-            if (encoding === "utf-8") {
-                // 對於 UTF-8，使用文字數據
-                blob = new Blob([data], { type: "text/csv;charset=utf-8" });
-            } else if (encoding === "big5") {
-                // 對於 Big5，使用二進制數據
-                blob = new Blob([data], { type: "text/csv;charset=big5" });
-            }
-            
-            const a = document.createElement("a");
+            const mimeType = encoding === 'utf-8'
+                ? 'text/csv;charset=utf-8'
+                : 'text/csv;charset=big5';
+            const blob = new Blob([data], { type: mimeType });
+
+            const baseName = filename.replace(/\.csv$/i, '');
+            const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = filename.replace(".csv", `_${encoding}.csv`);
+            a.download = `${baseName}_${encoding}.csv`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            URL.revokeObjectURL(a.href);  // 釋放記憶體
+            URL.revokeObjectURL(a.href);
         }
+
+        document.getElementById('convertBtn').addEventListener('click', convertCSV);
     </script>
 </body>
 </html>

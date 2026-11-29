@@ -17,7 +17,7 @@ export class Game {
 
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(window.devicePixelRatio);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         this.container.appendChild(this.renderer.domElement);
 
         this.player = new Player(this.camera, this.renderer.domElement);
@@ -33,8 +33,11 @@ export class Game {
 
         this.walls = [];
         this.enemies = []; 
+        this.pendingTimers = new Set();
+        this.lookTouchId = null;
 
         this.init();
+        this.setupAudioUnlock();
         
         window.addEventListener('resize', this.onWindowResize.bind(this));
     }
@@ -59,7 +62,24 @@ export class Game {
         }
     }
 
+    scheduleTimeout(fn, delay) {
+        const id = setTimeout(() => {
+            this.pendingTimers.delete(id);
+            fn();
+        }, delay);
+        this.pendingTimers.add(id);
+        return id;
+    }
+
+    clearTimers() {
+        this.pendingTimers.forEach(id => clearTimeout(id));
+        this.pendingTimers.clear();
+    }
+
     reset() {
+        this.clearTimers();
+        this.player.resetInput();
+        this.lookTouchId = null;
         this.score = 0;
         this.hp = 100;
         this.timeElapsed = 0;
@@ -86,7 +106,7 @@ export class Game {
         if (index >= levels.length) {
             // All levels done
             this.spawnMessage("ALL LEVELS CLEARED!", "gold");
-            setTimeout(() => this.endGame(), 2000);
+            this.scheduleTimeout(() => this.endGame(), 2000);
             return;
         }
 
@@ -233,7 +253,7 @@ export class Game {
                         // Check Level Clear
                         if (this.enemies.length === 0) {
                             this.spawnMessage("Level Clear!", "gold");
-                            setTimeout(() => {
+                            this.scheduleTimeout(() => {
                                 this.currentLevelIndex++;
                                 this.loadLevel(this.currentLevelIndex);
                             }, 2000);
@@ -288,8 +308,12 @@ export class Game {
             this.player.handleVirtualJoystick(0, 0);
         });
 
+        joystick.addEventListener('touchcancel', (e) => {
+            e.preventDefault();
+            this.player.handleVirtualJoystick(0, 0);
+        });
+
         // Touch Look
-        let lookTouchId = null;
         let lastLookX, lastLookY;
 
         document.addEventListener('touchstart', (e) => {
@@ -297,7 +321,7 @@ export class Game {
                 const t = e.changedTouches[i];
                 // Right half of screen for look
                 if (t.clientX > window.innerWidth / 2 && t.target !== shootBtn) {
-                    lookTouchId = t.identifier;
+                    this.lookTouchId = t.identifier;
                     lastLookX = t.clientX;
                     lastLookY = t.clientY;
                 }
@@ -307,7 +331,7 @@ export class Game {
         document.addEventListener('touchmove', (e) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                if (t.identifier === lookTouchId) {
+                if (t.identifier === this.lookTouchId) {
                     const dx = t.clientX - lastLookX;
                     const dy = t.clientY - lastLookY;
                     this.player.handleTouchLook(dx, dy);
@@ -318,13 +342,15 @@ export class Game {
             }
         }, {passive: false});
 
-        document.addEventListener('touchend', (e) => {
+        const clearLookTouch = (e) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
-                if (e.changedTouches[i].identifier === lookTouchId) {
-                    lookTouchId = null;
+                if (e.changedTouches[i].identifier === this.lookTouchId) {
+                    this.lookTouchId = null;
                 }
             }
-        });
+        };
+        document.addEventListener('touchend', clearLookTouch);
+        document.addEventListener('touchcancel', clearLookTouch);
         
         shootBtn.addEventListener('touchstart', (e) => {
              e.preventDefault(); // Prevent click emulation
@@ -343,6 +369,7 @@ export class Game {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     }
 
     spawnMessage(text, color) {
@@ -350,11 +377,25 @@ export class Game {
         if (msg) {
             msg.innerText = text;
             msg.style.color = color;
-            setTimeout(() => {
+            this.scheduleTimeout(() => {
                 msg.innerText = "任務目標: 找出正確答案並射擊敵人弱點!";
                 msg.style.color = "white";
             }, 2000);
         }
+    }
+
+    setupAudioUnlock() {
+        const unlock = () => {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            if (!this.audioCtx) this.audioCtx = new AudioContext();
+            if (this.audioCtx.state === 'suspended') {
+                this.audioCtx.resume().catch(() => {});
+            }
+        };
+        ['pointerdown', 'touchstart', 'keydown'].forEach(evt => {
+            document.addEventListener(evt, unlock, { once: true, passive: true });
+        });
     }
     
     playSound(type) {
@@ -362,6 +403,9 @@ export class Game {
         if (!AudioContext) return;
         
         if (!this.audioCtx) this.audioCtx = new AudioContext();
+        if (this.audioCtx.state === 'suspended') {
+            this.audioCtx.resume().catch(() => {});
+        }
         
         const osc = this.audioCtx.createOscillator();
         const gain = this.audioCtx.createGain();
@@ -369,7 +413,7 @@ export class Game {
         gain.connect(this.audioCtx.destination);
 
         if (type === 'shoot') {
-            osc.index = 'square';
+            osc.type = 'square';
             osc.frequency.setValueAtTime(400, this.audioCtx.currentTime);
             osc.frequency.exponentialRampToValueAtTime(100, this.audioCtx.currentTime + 0.1);
             gain.gain.setValueAtTime(0.1, this.audioCtx.currentTime);
@@ -397,9 +441,14 @@ export class Game {
 
     endGame() {
         this.isRunning = false;
+        this.clearTimers();
+        this.player.resetInput();
+        this.lookTouchId = null;
         document.getElementById('game-over-screen').style.display = 'flex';
         document.getElementById('final-score').innerText = `得分: ${this.score}`;
-        document.exitPointerLock();
+        if (document.pointerLockElement) {
+            document.exitPointerLock();
+        }
     }
     animate() {
         if (!this.isRunning) {
@@ -407,7 +456,7 @@ export class Game {
             return;
         }
 
-        const delta = this.clock.getDelta();
+        const delta = Math.min(0.05, this.clock.getDelta());
         this.timeElapsed += delta;
         
         let min = Math.floor(this.timeElapsed / 60);
