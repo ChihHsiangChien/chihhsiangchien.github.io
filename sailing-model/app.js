@@ -144,6 +144,7 @@ const soundFX = {
 };
 
 window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('touchstart', unlockAudio, { passive: true });
 window.addEventListener('keydown', unlockAudio, { passive: true });
 
 // Prevent accidental double-tap / double-click browser zoom on cockpit controls
@@ -415,7 +416,7 @@ $('aboutModel').onclick = () => {
   const dlg = $('aboutDialog');
   if (!dlg.open) dlg.showModal();
 };
-document.querySelector('.dialog-close').onclick = () => $('aboutDialog').close();
+document.querySelector('#aboutDialog .dialog-close').onclick = () => $('aboutDialog').close();
 $('aboutDialog').addEventListener('click', (e) => {
   if (e.target === $('aboutDialog')) $('aboutDialog').close();
 });
@@ -446,8 +447,7 @@ function resetTransientInput() {
   activeDialPointerId = null;
   helmSteerDir = 0;
   activeHelmPointerId = null;
-  $('steerPort')?.classList.remove('active');
-  $('steerStbd')?.classList.remove('active');
+  document.querySelectorAll('.steer-btn').forEach((btn) => btn.classList.remove('active'));
 }
 
 window.addEventListener('blur', resetTransientInput);
@@ -2844,7 +2844,12 @@ function handleResize() {
 
 const resizeObserver = new ResizeObserver(handleResize);
 resizeObserver.observe(wrap);
-window.addEventListener('orientationchange', handleResize);
+let orientResizeTimer = null;
+window.addEventListener('orientationchange', () => {
+  handleResize();
+  clearTimeout(orientResizeTimer);
+  orientResizeTimer = setTimeout(handleResize, 120);
+});
 
 document.addEventListener('visibilitychange', () => {
   resetTransientInput();
@@ -3313,21 +3318,33 @@ document.querySelectorAll('#voyageHud .warp-btn').forEach((btn) => {
 });
 
 function bindHelmButton(el, dir) {
+  if (!el) return;
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
     if (activeHelmPointerId !== null) return;
     cancelManeuver();
     activeHelmPointerId = e.pointerId;
     helmSteerDir = dir;
     el.classList.add('active');
-    el.setPointerCapture(e.pointerId);
+    if (el.setPointerCapture) {
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture is unsupported
+      }
+    }
   });
   const release = (e) => {
     if (e.pointerId === activeHelmPointerId) resetTransientInput();
   };
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
 }
 
+bindHelmButton($('freeSteerPort'), -1);
+bindHelmButton($('freeSteerStbd'), 1);
 bindHelmButton($('steerPort'), -1);
 bindHelmButton($('steerStbd'), 1);
 
@@ -3345,11 +3362,13 @@ window.addEventListener('keydown', (e) => {
     cancelManeuver();
     helmSteerDir = -1;
     $('steerPort')?.classList.add('active');
+    $('freeSteerPort')?.classList.add('active');
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     cancelManeuver();
     helmSteerDir = 1;
     $('steerStbd')?.classList.add('active');
+    $('freeSteerStbd')?.classList.add('active');
   }
 });
 
@@ -3357,9 +3376,11 @@ window.addEventListener('keyup', (e) => {
   if (e.key === 'ArrowLeft' && helmSteerDir === -1) {
     helmSteerDir = 0;
     $('steerPort')?.classList.remove('active');
+    $('freeSteerPort')?.classList.remove('active');
   } else if (e.key === 'ArrowRight' && helmSteerDir === 1) {
     helmSteerDir = 0;
     $('steerStbd')?.classList.remove('active');
+    $('freeSteerStbd')?.classList.remove('active');
   }
 });
 
