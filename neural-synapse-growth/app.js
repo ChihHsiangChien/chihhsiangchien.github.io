@@ -909,6 +909,25 @@
         osc.stop(now + idx * 0.055 + 1.55);
       });
     }
+
+    playSleepChord() {
+      if (!this.enabled || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const freqs = [220.0, 277.18, 329.63, 440.0];
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + idx * 0.12);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.12);
+        gain.gain.linearRampToValueAtTime(0.045, now + idx * 0.12 + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 1.8);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.12);
+        osc.stop(now + idx * 0.12 + 1.85);
+      });
+    }
   }
 
   const audio = new BioAudio();
@@ -941,6 +960,7 @@
   const kcCloseBtn = document.getElementById('kcCloseBtn');
 
   const audioToggleBtn = document.getElementById('audioToggle');
+  const moodToggleBtn = document.getElementById('moodToggle');
   const compareToggleBtn = document.getElementById('compareToggle');
   const labelToggleBtn = document.getElementById('labelToggle');
   const presentToggleBtn = document.getElementById('presentToggle');
@@ -952,6 +972,7 @@
 
   const modeAutoBtn = document.getElementById('modeAutoBtn');
   const modeInteractiveBtn = document.getElementById('modeInteractiveBtn');
+  const sleepBtn = document.getElementById('sleepBtn');
   const decayBtn = document.getElementById('decayBtn');
   const practiceBtn = document.getElementById('practiceBtn');
   const resetBtn = document.getElementById('resetBtn');
@@ -969,6 +990,7 @@
     isPaused: false,
     showLabels: false,
     showCompare: false,
+    isAnxious: false,
     isPresenting: false,
     activeTopic: null,
     displayProgress: STAGES[0].progress,
@@ -981,6 +1003,7 @@
     isFused: false,
     stepTimerMs: 0,
     lastPracticeTs: performance.now(),
+    sleepReplayUntil: 0,
     decayNoticeUntil: 0,
     decayNoticeHtml: '',
     surgePower: 0,
@@ -1183,6 +1206,7 @@
     const now = performance.now();
     clearInputState();
     state.lastPracticeTs = now;
+    state.sleepReplayUntil = 0;
     audio.playDecayTone();
 
     if (state.stepIndex < 7) {
@@ -1201,6 +1225,43 @@
     syncUI();
   }
 
+  function triggerSleep() {
+    const now = performance.now();
+    clearInputState();
+    state.lastPracticeTs = now;
+    if (state.isAnxious) {
+      setAnxiousMode(false);
+    }
+    state.sleepReplayUntil = now + 2900;
+    audio.playSleepChord();
+
+    if (state.stepIndex < 6) {
+      goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
+      state.decayNoticeHtml = '🌙 睡眠時大腦會<span class="hl-cyan">重播白天修的路</span>，修剪雜訊並穩固樹突棘！';
+      state.decayNoticeUntil = now + 3200;
+    } else if (state.stepIndex === 7) {
+      goToStep(8, { instant: false, emitImpulse: true });
+      state.decayNoticeHtml = '🌙 深層睡眠重播並強化突觸，促進<span class="hl-gold">髓鞘生成</span>與長期記憶鞏固！';
+      state.decayNoticeUntil = now + 3200;
+    } else {
+      spawnAxonImpulse(true);
+      state.decayNoticeHtml = '🌙 睡眠慢波整理完成，突觸連結與髓鞘迴路變得更加<span class="hl-gold">穩固清晰</span>！';
+      state.decayNoticeUntil = now + 3200;
+    }
+    syncUI();
+  }
+
+  function setAnxiousMode(enabled) {
+    state.isAnxious = enabled;
+    state.decayNoticeUntil = 0;
+    moodToggleBtn.classList.toggle('is-active', enabled);
+    moodToggleBtn.setAttribute('aria-pressed', String(enabled));
+    if (!enabled) {
+      audio.playImpulse(0.45);
+    }
+    syncUI();
+  }
+
   function syncUI() {
     const stage = STAGES[state.stepIndex];
     const now = performance.now();
@@ -1208,6 +1269,8 @@
 
     if (now < state.decayNoticeUntil && state.decayNoticeHtml) {
       bottomCaptionEl.innerHTML = state.decayNoticeHtml;
+    } else if (state.isAnxious && state.stepIndex < 7) {
+      bottomCaptionEl.innerHTML = '高壓焦慮（皮質醇干擾）：訊號雜訊增加，生長錐變得<span class="hl-coral">猶豫不穩</span>；試著切換回專注！';
     } else {
       bottomCaptionEl.innerHTML = stage.captionHtml;
     }
@@ -1234,6 +1297,7 @@
     modeInteractiveBtn.classList.toggle('is-active', state.mode === 'interactive');
     modeInteractiveBtn.setAttribute('aria-pressed', String(state.mode === 'interactive'));
 
+    sleepBtn.hidden = state.mode !== 'interactive';
     decayBtn.hidden = state.mode !== 'interactive' || state.stepIndex === 0;
 
     practiceBtn.classList.remove('is-pulse', 'is-complete');
@@ -1435,6 +1499,7 @@
     audioToggleBtn.querySelector('.btn-glyph').textContent = on ? '🔊' : '🔇';
   });
 
+  moodToggleBtn.addEventListener('click', () => setAnxiousMode(!state.isAnxious));
   compareToggleBtn.addEventListener('click', () => setCompareMode(!state.showCompare));
   labelToggleBtn.addEventListener('click', () => setLabelsMode(!state.showLabels));
   presentToggleBtn.addEventListener('click', () => setPresenterMode(!state.isPresenting));
@@ -1471,6 +1536,7 @@
     syncUI();
   });
 
+  sleepBtn.addEventListener('click', triggerSleep);
   decayBtn.addEventListener('click', triggerDecay);
   practiceBtn.addEventListener('click', triggerPrimaryCanvasTap);
 
@@ -1888,7 +1954,8 @@
       const surge = 1 + state.surgePower * 0.42;
       const idleSeconds = (performance.now() - state.lastPracticeTs) / 1000;
       const isHesitating = state.mode === 'interactive' && state.stepIndex > 0 && state.stepIndex < 7 && idleSeconds > 2.4;
-      const tremor = isHesitating ? Math.sin(time * 18) * 1.6 : 0;
+      const anxiousJitter = state.isAnxious ? Math.sin(time * 22) * 2.4 : 0;
+      const tremor = (isHesitating ? Math.sin(time * 18) * 1.6 : 0) + anxiousJitter;
 
       const glowR = 24 * surge;
       ctx.drawImage(SPRITES.sparkCyan, 8 - glowR, -glowR, glowR * 2, glowR * 2);
@@ -2153,7 +2220,9 @@
     }
 
     const prevDisplayPct = Math.round(state.displayProgress * 100);
-    state.displayProgress = lerp(state.displayProgress, goalProgress, 1 - Math.exp(-dt * 4.6));
+    const progressRate = state.isAnxious ? 2.1 : 4.6;
+    const anxiousWobble = state.isAnxious && state.stepIndex < 7 ? Math.sin(timeSec * 9.5) * 0.008 : 0;
+    state.displayProgress = lerp(state.displayProgress, goalProgress + anxiousWobble, 1 - Math.exp(-dt * progressRate));
     const curDisplayPct = Math.round(state.displayProgress * 100);
     if (curDisplayPct !== prevDisplayPct) {
       progressValueEl.textContent = `${curDisplayPct}%`;
@@ -2232,6 +2301,30 @@
       ctx.globalAlpha = 1;
     }
 
+    // Sleep Consolidation Deep-Indigo Night Overlay + Slow-Wave Ripples
+    const isSleeping = now < state.sleepReplayUntil;
+    if (isSleeping) {
+      const remain = clamp((state.sleepReplayUntil - now) / 2900, 0, 1);
+      const sleepAlpha = Math.sin(remain * Math.PI);
+      ctx.fillStyle = `rgba(15, 23, 66, ${(0.42 * sleepAlpha).toFixed(3)})`;
+      ctx.fillRect(0, 0, state.viewW, state.viewH);
+
+      const waveT = (now * 0.0007) % 1;
+      const maxR = Math.min(state.viewW, state.viewH) * 0.48;
+      ctx.strokeStyle = `rgba(129, 140, 248, ${(0.32 * sleepAlpha * (1 - waveT)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(state.viewW * 0.5, state.stageCenterY, 40 + waveT * maxR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Anxiety Cortisol Stress Interference Tint
+    if (state.isAnxious && !isSleeping) {
+      const pulse = 0.08 + 0.04 * Math.sin(timeSec * 6.5);
+      ctx.fillStyle = `rgba(159, 18, 57, ${pulse.toFixed(3)})`;
+      ctx.fillRect(0, 0, state.viewW, state.viewH);
+    }
+
     const totalScale = getBaseScale() * state.camZoom;
     const halfWorldW = (state.viewW * 0.5) / totalScale;
     const topWorldSpan = state.stageCenterY / totalScale;
@@ -2274,6 +2367,9 @@
     }
     if (params.get('compare') === '1') {
       setCompareMode(true);
+    }
+    if (params.get('mood') === 'anxious') {
+      setAnxiousMode(true);
     }
     if (params.get('present') === '1') {
       setPresenterMode(true);
