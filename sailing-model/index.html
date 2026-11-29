@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ZEPHYR 45 — 深海互動 3D 航海儀表台</title>
+  <meta name="description" content="全螢幕深海航海儀表台風格 3D 龍骨帆船模擬器：探索真風、視風向量、帆力分解、風向線診斷、換舷與不對稱球帆內外繞。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23081622'/%3E%3Cpath d='M31 10v34H12zm4 7 18 27H35zM10 48h45l-9 8H19z' fill='%2338d6f5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../microscope-3d-sim/lib/three.module.js",
+        "three/addons/controls/OrbitControls.js": "../microscope-3d-sim/lib/OrbitControls.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="cockpit" id="cockpit">
+    <!-- Full-Bleed 3D Ocean Stage -->
+    <div class="scene-stage" id="sceneWrap">
+      <canvas id="scene" aria-label="3D 帆船場景，拖曳旋轉視角，滾輪縮放" tabindex="0"></canvas>
+      <div id="labels" class="labels" aria-hidden="true"></div>
+      <div id="spinFloating" class="spin-note-floating" hidden></div>
+
+      <div class="maneuver-overlay" id="maneuverOverlay" hidden>
+        <span id="maneuverTitle">TACK · 迎風換舷</span>
+        <strong id="maneuverPhase">準備換舷</strong>
+        <div class="maneuver-progress"><i id="maneuverProgress"></i></div>
+        <p id="maneuverAngles">主帆 0° · 前帆 0°</p>
+      </div>
+
+      <!-- Compact Top-Center Voyage Race Strip (visible in Voyage Mode) -->
+      <div class="voyage-hud" id="voyageHud" hidden aria-label="遠航挑戰導航條">
+        <div class="voyage-hud-main">
+          <div class="voyage-wp-group">
+            <span id="voyageRouteBadge" class="voyage-badge">ROUTE 01</span>
+            <strong id="voyageWpLabel">WP1 · 東側導航浮標</strong>
+          </div>
+          <div class="voyage-metrics">
+            <span><small>距離</small><b id="voyageDist">0.00</b><em>NM</em></span>
+            <span><small>方位</small><b id="voyageBrg">000°</b></span>
+            <span><small>用時</small><b id="voyageTime">00:00</b></span>
+            <span><small>觸礁</small><b id="voyageGroundings">0</b></span>
+          </div>
+          <div class="voyage-controls">
+            <div class="voyage-warp" role="group" aria-label="航行時間倍率">
+              <button class="warp-btn active" data-warp="1" type="button">1×</button>
+              <button class="warp-btn" data-warp="2" type="button">2×</button>
+              <button class="warp-btn" data-warp="4" type="button">4×</button>
+            </div>
+            <button id="voyageRestartBtn" class="voyage-icon-btn" type="button" title="重新航行本路線">↺</button>
+            <button id="voyageExitBtn" class="voyage-exit-btn" type="button">結束</button>
+          </div>
+        </div>
+        <div id="voyageAlert" class="voyage-alert" hidden aria-live="polite"></div>
+      </div>
+
+      <div class="load-message" id="loadMessage"><span></span> 正在初始化航海儀表與 3D 船體</div>
+    </div>
+
+    <!-- Top Floating Command Bar -->
+    <header class="hud-topbar">
+      <div class="top-left">
+        <a class="brand" href="./" aria-label="ZEPHYR 45 重新整理">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36">
+              <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="1.2"/>
+              <path d="M18 5v20H7zm3 6 9 14H21zM6 27h24l-4.5 4.5h-15z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>ZEPHYR 45</strong>
+            <small>REGATTA COCKPIT SIM</small>
+          </span>
+        </a>
+
+        <div class="pos-pill" aria-live="polite">
+          <div class="pos-meta">
+            <span id="pointEnglish">BEAM REACH</span>
+            <strong id="pointName">橫風航行</strong>
+          </div>
+          <div class="pos-twa"><b id="twaValue">90</b><span>° TWA</span></div>
+        </div>
+      </div>
+
+      <div class="top-center">
+        <div class="pill-group" aria-label="3D 視圖選項">
+          <button id="viewOrbit" class="active" type="button" title="立體視角">立體</button>
+          <button id="viewTop" type="button" title="俯視角度">俯視</button>
+          <button id="viewHull" type="button" title="水下龍骨視角">龍骨</button>
+          <button id="toggleLabels" aria-pressed="false" type="button">構造</button>
+          <button id="toggleSeaMarks" class="active" aria-pressed="true" type="button" title="顯示／隱藏一般模式海面參照浮標">浮標</button>
+        </div>
+        <div class="pill-group vector-group" aria-label="3D 向量圖層">
+          <button id="windVector" class="active" type="button"><i class="swatch wind"></i>真風</button>
+          <button id="apparentVector" type="button"><i class="swatch apparent"></i>視風</button>
+          <button id="forceVector" type="button"><i class="swatch force"></i>帆力</button>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <button id="openVoyage" class="top-action voyage-btn" type="button">遠航挑戰 <span>3 航線</span></button>
+        <button id="openLessons" class="top-action" type="button">航行筆記 <span>09</span></button>
+        <button id="openAcademy" class="top-action accent" type="button">ASA 101/103 <span>課程測驗</span></button>
+        <button id="toggleSound" class="top-action" type="button" aria-pressed="true" title="開啟／靜音互動音效">🔊 音效</button>
+        <button id="aboutModel" class="top-action" type="button" title="模型說明與教學依據">模型說明</button>
+        <button id="toggleConsole" class="top-action" type="button" aria-expanded="true" title="收合／展開右側控制艙">收合面板 ⟩</button>
+        <a class="top-action home-link" href="../index.html">← 首頁</a>
+      </div>
+    </header>
+
+    <!-- Left Floating Tactical Radar & Telemetry Pod -->
+    <aside class="hud-left" aria-label="戰術風向雷達與航行儀表">
+      <div class="radar-block">
+        <div class="block-header">
+          <span class="block-label">WIND RADAR</span>
+          <span id="tackLabel" class="tack-badge starboard">右舷受風</span>
+        </div>
+
+        <div class="compass-modes" aria-label="風向圖參考模式">
+          <button id="compassBoatFixed" class="active" aria-pressed="true" type="button">船首固定</button>
+          <button id="compassWindFixed" aria-pressed="false" type="button">風向固定</button>
+        </div>
+
+        <svg id="compass" viewBox="0 0 200 200" role="slider" tabindex="0" aria-label="相對真風角，可拖曳或以方向鍵調整" aria-valuemin="0" aria-valuemax="359" aria-valuenow="90">
+          <circle cx="100" cy="100" r="80" class="radar-outer"/>
+          <circle cx="100" cy="100" r="60" class="radar-mid"/>
+          <circle cx="100" cy="100" r="36" class="radar-inner"/>
+          <path d="M100 100 L48.6 38.7 A80 80 0 0 1 151.4 38.7 Z" fill="#ff5e6c" opacity=".20"/>
+          <g id="dialTicks"></g>
+          <text id="dialNorth" x="100" y="13" text-anchor="middle">船首 0°</text>
+          <text x="190" y="103" text-anchor="middle">90°</text>
+          <text id="dialSouth" x="100" y="195" text-anchor="middle">180°</text>
+          <text x="10" y="103" text-anchor="middle">270°</text>
+
+          <g id="dialVessel">
+            <path d="M100 68 Q89 88 90 116 L110 116 Q111 88 100 68" fill="#d9eef7" fill-opacity=".92"/>
+            <path id="dialBoom" d="M100 90v25" stroke="#ffb443" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M100 57v8m-3.5-3.5L100 56l3.5 5.5" fill="none" stroke="#8fd8f2" stroke-width="1.6"/>
+          </g>
+
+          <g id="dialWind">
+            <line x1="100" y1="26" x2="100" y2="56" stroke="#38d6f5" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="m93.5 50 6.5 8 6.5-8" fill="none" stroke="#38d6f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="100" cy="21" r="5.5" fill="#38d6f5"/>
+          </g>
+        </svg>
+        <p id="compassHint">拖曳雷達圓盤調整相對來風</p>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="tel-tile">
+          <div class="tel-top">
+            <span>船速 SOG</span>
+            <svg class="arc-gauge" viewBox="0 0 44 26" aria-hidden="true">
+              <path d="M5 23 A17 17 0 0 1 39 23" fill="none" stroke="rgba(143,176,194,0.22)" stroke-width="3.5" stroke-linecap="round"/>
+              <path id="speedArc" d="M5 23 A17 17 0 0 1 39 23" fill="none" stroke="#38d6f5" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="53.4" stroke-dashoffset="53.4"/>
+            </svg>
+          </div>
+          <div class="tel-val"><b id="speedValue">0.0</b><em>kn</em></div>
+          <small id="vmgValue">VMG +0.0 kn</small>
+        </div>
+
+        <div class="tel-tile">
+          <div class="tel-top">
+            <span>側傾 HEEL</span>
+            <svg id="heelIcon" viewBox="0 0 40 34" aria-hidden="true">
+              <path d="M7 24h26l-4 5H11zM20 4v20M20 5l-10 15h10" fill="none" stroke="#38d6f5" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="tel-val"><b id="heelValue">0</b><em>°</em></div>
+          <small id="heelMessage">平穩直立</small>
+        </div>
+
+        <div class="tel-tile">
+          <span class="tel-label">視風角 AWA</span>
+          <div class="tel-val"><b id="awaValue">90</b><em>°</em></div>
+          <small id="awaSide">由右舷吹來</small>
+        </div>
+
+        <div class="tel-tile">
+          <span class="tel-label">視風速 AWS</span>
+          <div class="tel-val"><b id="awsValue">12.0</b><em>kn</em></div>
+          <small>合成風向量</small>
+        </div>
+      </div>
+
+      <div class="coach-card" id="coachCard">
+        <span id="situationLabel">調帆重點</span>
+        <p id="situationTip">逐步放帆，讓氣流順著帆面通過。</p>
+      </div>
+
+      <div class="mission-card" id="lessonMissionCard" hidden aria-label="目前跟練任務小抄">
+        <div class="mission-head">
+          <span id="missionBadge" class="mission-badge">NOTE 01</span>
+          <button id="closeMissionCard" type="button" aria-label="關閉任務小抄">×</button>
+        </div>
+        <strong id="missionTitle">認識船體、左右舷與受風側</strong>
+        <ol id="missionSteps" class="mission-steps"></ol>
+        <div id="missionStatus" class="mission-status" aria-live="polite"></div>
+        <div class="mission-actions">
+          <button id="missionMarkDone" class="mission-btn" type="button">✓ 標記學會</button>
+          <button id="missionNextBtn" class="mission-btn next" type="button">下一篇 →</button>
+        </div>
+      </div>
+
+      <div class="voyage-chart-card" id="voyageChartCard" hidden>
+        <div class="voyage-chart-head">
+          <span>GPS 海圖儀 · CHARTPLOTTER</span>
+          <strong id="voyageChartProgress">0 / 3 標</strong>
+        </div>
+        <svg id="voyageChartSvg" viewBox="0 0 240 210" role="img" aria-label="即時海圖航跡與浮標"></svg>
+        <p id="voyageChartTip" class="voyage-chart-tip">對準黃色目標浮標；使用鍵盤 ← / → 左右鍵或底部遠航舵機列操舵換舷。</p>
+      </div>
+    </aside>
+
+    <!-- Bottom-Center Floating Helm Dock -->
+    <div class="hud-helm" aria-label="快速航向與換舷控制">
+      <div class="helm-row" id="freeHelmRow">
+        <div class="presets" aria-label="航向情境">
+          <button data-angle="45" type="button">45° 迎風</button>
+          <button data-angle="65" type="button">65° 近迎風</button>
+          <button data-angle="90" class="active" type="button">90° 側風</button>
+          <button data-angle="135" type="button">135° 側順風</button>
+          <button data-angle="180" type="button">180° 正順風</button>
+        </div>
+        <div class="helm-divider"></div>
+        <div class="maneuvers">
+          <button id="tack" type="button"><span>↶</span> Tack <small>迎風換舷</small></button>
+          <button id="gybe" type="button"><span>↷</span> Jibe <small>順風換舷</small></button>
+          <button id="reset" type="button" title="重設所有參數">↺ 重設</button>
+        </div>
+      </div>
+
+      <div class="helm-row voyage-helm-row" id="voyageHelmRow" hidden>
+        <div class="voyage-steer-group" aria-label="遠航連續轉舵">
+          <button id="steerPort" class="steer-btn" type="button" title="長按左轉舵 (鍵盤 ←)">↶ 左舵 <small>←</small></button>
+          <button id="steerStbd" class="steer-btn" type="button" title="長按右轉舵 (鍵盤 →)">右舵 ↷ <small>→</small></button>
+          <button id="voyageHeadUp" class="voyage-trim-btn" type="button" title="平順轉至最佳迎風角 46°">↑ 搶風 46°</button>
+        </div>
+        <div class="helm-divider"></div>
+        <div class="maneuvers" aria-label="實戰連續換舷">
+          <button id="voyageTack" type="button"><span>↶</span> 實戰 Tack <small>迎風折帆</small></button>
+          <button id="voyageGybe" type="button"><span>↷</span> 實戰 Jibe <small>順風換舷</small></button>
+        </div>
+      </div>
+
+      <p class="maneuver-note" id="maneuverNote" aria-live="polite">← / → 左右鍵可連續轉舵；Tack 讓船首過風，Jibe 先收主帆再過風。</p>
+    </div>
+
+    <!-- Right Floating 4-Tab Control Console -->
+    <aside class="hud-right" id="rightConsole" aria-label="帆具與環境控制艙">
+      <div class="console-tabs" role="tablist" aria-label="控制分頁">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="wind" type="button">01 風況</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="trim" type="button">02 調帆</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="spin" type="button">03 球帆</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="adv" type="button">04 進階</button>
+      </div>
+
+      <div class="console-body">
+        <!-- Tab 1: Wind & Course -->
+        <section class="tab-pane active" id="pane-wind" role="tabpanel">
+          <div class="pane-head">
+            <span>WIND &amp; COURSE</span>
+            <h3>環境風場與船首航向</h3>
+          </div>
+
+          <label class="range-label" for="windFrom">真風來向 <output id="windFromOut">000° N</output></label>
+          <input id="windFrom" type="range" min="0" max="359" step="1" value="0">
+          <div class="range-ends"><span>北 0°</span><span>南 180°</span><span>北 360°</span></div>
+
+          <label class="range-label" for="heading">船首航向 <output id="headingOut">270°</output></label>
+          <input id="heading" type="range" min="0" max="359" step="1" value="270">
+          <div class="range-ends"><span>0° N</span><span>180° S</span><span>360°</span></div>
+
+          <label class="range-label" for="windSpeed">真風風速 <output id="windSpeedOut">12 kn</output></label>
+          <input id="windSpeed" type="range" min="0" max="30" step="1" value="12">
+          <div class="range-ends"><span>0 kn 無風</span><span>15 kn 和風</span><span>30 kn 強風</span></div>
+
+          <div class="mini-info-box">
+            <strong>操作提示</strong>
+            <p>可直接在左側雷達盤拖曳風向箭頭，或在 3D 海面拖曳旋轉視角、滾輪縮放。</p>
+          </div>
+        </section>
+
+        <!-- Tab 2: Sail Trim & Telltales -->
+        <section class="tab-pane" id="pane-trim" role="tabpanel" hidden>
+          <div class="pane-head">
+            <span>SAIL TRIM &amp; FLOW</span>
+            <h3>主帆／前帆開角與氣流</h3>
+          </div>
+
+          <div class="section-row">
+            <span>調帆模式</span>
+            <div class="segmented">
+              <button id="autoTrim" class="active" aria-pressed="true" type="button">示範自動</button>
+              <button id="manualTrim" aria-pressed="false" type="button">手動控制</button>
+            </div>
+          </div>
+
+          <div class="target-trim">
+            <div class="target-heading">
+              <span>建議帆角 <small>依即時視風</small></span>
+              <button id="alignTrim" type="button">一鍵對準 ↗</button>
+            </div>
+            <div class="target-angles">
+              <span>主帆 <b id="mainTarget">26°</b></span>
+              <span>前帆 <b id="jibTarget">31°</b></span>
+              <small id="trimAlignment">自動對準中</small>
+            </div>
+          </div>
+
+          <label class="range-label" for="main">主帆帆桁角 <output id="mainOut">26°</output></label>
+          <input id="main" type="range" min="0" max="85" step="1" value="26">
+          <div class="range-ends"><span>收帆 · 中心線</span><span>放帆 · 舷外</span></div>
+
+          <label class="range-label" for="jib">前帆開角 <output id="jibOut">31°</output></label>
+          <input id="jib" type="range" min="5" max="80" step="1" value="31">
+
+          <div class="trim-feedback" id="trimFeedback" data-state="flow">
+            <svg id="telltalePreview" viewBox="0 0 64 48" aria-hidden="true">
+              <path d="M12 40 Q28 24 46 8" fill="none" stroke="rgba(237,246,251,0.75)" stroke-width="2.5" stroke-linecap="round"/>
+              <path id="telltaleWindward" d="M26 26 L44 18" fill="none" stroke="#ff5e6c" stroke-width="2.2" stroke-linecap="round"/>
+              <path id="telltaleLeeward" d="M28 28 L46 20" fill="none" stroke="#2ee6a6" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <div>
+              <strong id="flowLabel">氣流穩定</strong>
+              <p id="flowTip">以小幅度調帆，觀察前緣風向線變化。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: Asymmetric Spinnaker & Inside/Outside Jibe -->
+        <section class="tab-pane" id="pane-spin" role="tabpanel" hidden>
+          <div class="pane-head">
+            <span>ASYMMETRIC SPINNAKER</span>
+            <h3>不對稱球帆與內外繞</h3>
+          </div>
+
+          <div class="spin-heading">
+            <div>
+              <strong id="spinState">未升球帆</strong>
+              <small>出帆位置：中艙艙口</small>
+            </div>
+            <button id="toggleSpinnaker" aria-pressed="false" type="button">升起球帆</button>
+          </div>
+
+          <div id="spinHoistSteps" class="spin-hoist-steps" hidden>
+            <ol aria-label="升球帆順序">
+              <li id="steptack">1 Tack<br><small>先拉出</small></li>
+              <li id="stephead">2 Head<br><small>再升起</small></li>
+              <li id="stepclew">3 Clew<br><small>最後放出</small></li>
+            </ol>
+            <div class="spin-hoist-track"><i id="spinHoistProgress"></i></div>
+          </div>
+
+          <p id="spinAdvice" class="spin-advice">切到側順風，觀察是否適合升球帆。</p>
+          <p id="spinAdviceDetail" class="input-note">升起球帆時會收起前帆，避免互相遮風。</p>
+
+          <div id="spinTrimControls" hidden>
+            <label class="range-label" for="spinSheet">球帆繚繩 <output id="spinSheetOut">55%</output></label>
+            <input id="spinSheet" type="range" min="10" max="100" value="55">
+            <div class="range-ends"><span>收緊</span><span>放出</span></div>
+          </div>
+
+          <div class="spin-route-section">
+            <div class="route-head">
+              <strong>換舷路徑</strong>
+              <span>INSIDE / OUTSIDE JIBE</span>
+            </div>
+            <div class="spin-route-buttons" aria-label="球帆換舷路徑">
+              <button id="spinInside" class="active" aria-pressed="true" type="button">內繞</button>
+              <button id="spinOutside" aria-pressed="false" type="button">外繞</button>
+            </div>
+            <p id="spinRouteText">後下角從前支索與球帆前緣之間通過。</p>
+
+            <svg id="spinDiagram" viewBox="0 0 320 230" role="img" aria-label="球帆內繞與外繞俯視概念圖">
+              <defs>
+                <marker id="spinArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+                  <path d="M0 0 10 5 0 10Z" fill="#ffb443"/>
+                </marker>
+              </defs>
+              <text x="160" y="16" text-anchor="middle" class="diagram-label">船首前方</text>
+              <path d="M160 108 Q132 150 131 224 H189 Q188 150 160 108" fill="rgba(56,214,245,0.14)" stroke="rgba(110,195,224,0.45)"/>
+              <path d="M160 108v-42" stroke="#8fb0c2" stroke-width="3.5" stroke-linecap="round"/>
+              <circle cx="160" cy="108" r="5.5" fill="#38d6f5"/>
+              <text x="174" y="114" class="diagram-label">前支索</text>
+              <circle cx="160" cy="66" r="5.5" fill="#ff5e6c"/>
+              <text x="174" y="63" class="diagram-label">球帆前緣</text>
+              <path id="insideDiagramPath" d="M45 190 Q160 -14 275 190" fill="none" stroke="#ffb443" stroke-width="3" stroke-dasharray="5 4" marker-end="url(#spinArrow)"/>
+              <path id="outsideDiagramPath" d="M45 190 C-5 -28 325 -28 275 190" fill="none" stroke="#ffb443" stroke-width="3" stroke-dasharray="5 4" marker-end="url(#spinArrow)" opacity=".22"/>
+              <circle id="spinDiagramClew" cx="45" cy="190" r="6.5" fill="#ffb443" stroke="#081622" stroke-width="2"/>
+              <text x="34" y="216" class="diagram-label">舊舷</text>
+              <text x="254" y="216" class="diagram-label">新舷</text>
+            </svg>
+
+            <div class="spin-demo-actions">
+              <button id="spinView" type="button">俯視路徑</button>
+              <button id="spinDemo" type="button">升帆並示範 Jibe</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 4: Advanced Sail Shape & Reefing -->
+        <section class="tab-pane" id="pane-adv" role="tabpanel" hidden>
+          <div class="pane-head">
+            <span>SAIL SHAPE &amp; REEF</span>
+            <h3>扭轉・帆腹・滑軌・縮帆</h3>
+          </div>
+
+          <label class="range-label" for="twist">帆頂扭轉 <output id="twistOut">10°</output></label>
+          <input id="twist" type="range" min="2" max="25" value="10">
+          <p class="input-note">增加扭轉讓帆頂更開，可釋放陣風負載、減少側傾。</p>
+
+          <label class="range-label" for="camber">帆腹深度 <output id="camberOut">12%</output></label>
+          <input id="camber" type="range" min="6" max="18" value="12">
+          <p class="input-note">加深帆腹適合輕風提高推力；強風時拉平帆面減少阻力。</p>
+
+          <label class="range-label" for="traveller">主帆滑軌偏移 <output id="travellerOut">0°</output></label>
+          <input id="traveller" type="range" min="-10" max="10" value="0">
+          <div class="range-ends"><span>迎風側</span><span>背風側</span></div>
+
+          <div class="reef-row">
+            <span>縮主帆面積</span>
+            <div class="segmented" id="reefButtons">
+              <button data-reef="0" class="active" type="button">全帆</button>
+              <button data-reef="1" type="button">一段縮帆</button>
+              <button data-reef="2" type="button">二段縮帆</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="console-footer">
+        <span id="assetStatus">ZEPHYR 45 模型就緒</span>
+        <span>拖曳旋轉 · 滾輪縮放</span>
+      </div>
+    </aside>
+
+    <!-- Slide-Over Academy, Lessons & Quiz Drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <aside class="lessons-drawer" id="lessonsDrawer" aria-label="航行學院、課程與認證測驗" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <span class="block-label">SAILING ACADEMY · ASA 101 &amp; 103</span>
+          <h2>航行筆記・課程與認證測驗</h2>
+        </div>
+        <button id="closeLessons" class="drawer-close" type="button" aria-label="關閉航行學院">×</button>
+      </div>
+
+      <div class="drawer-tabs" role="tablist" aria-label="學院分頁">
+        <button class="dtab-btn active" role="tab" aria-selected="true" data-dtab="sim" type="button">航行筆記 09</button>
+        <button class="dtab-btn" role="tab" aria-selected="false" data-dtab="asa101" type="button">ASA 101 課程</button>
+        <button class="dtab-btn" role="tab" aria-selected="false" data-dtab="asa103" type="button">ASA 103 課程</button>
+        <button class="dtab-btn" role="tab" aria-selected="false" data-dtab="quiz" type="button">認證測驗</button>
+      </div>
+
+      <div class="drawer-body">
+        <section class="dpane active" id="drawer-pane-sim" role="tabpanel">
+          <div class="spec-bar">
+            <span><b>ZEPHYR 45</b></span>
+            <span>船長 14.0 m</span>
+            <span>船寬 4.10 m</span>
+            <span>吃水 2.50 m</span>
+            <span>排水量 16.5 t</span>
+          </div>
+          <div id="lessonHeader" class="lesson-progress-wrap"></div>
+          <div class="lesson-list" id="lessonList"></div>
+        </section>
+
+        <section class="dpane" id="drawer-pane-asa101" role="tabpanel" hidden>
+          <div id="asa101List"></div>
+        </section>
+
+        <section class="dpane" id="drawer-pane-asa103" role="tabpanel" hidden>
+          <div id="asa103List"></div>
+        </section>
+
+        <section class="dpane" id="drawer-pane-quiz" role="tabpanel" hidden>
+          <div id="quizContainer"></div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- About Modal -->
+  <dialog id="aboutDialog">
+    <button class="dialog-close" aria-label="關閉" type="button">×</button>
+    <span class="block-label">ABOUT THIS SIMULATOR</span>
+    <h2>把帆、風與船體穩性看清楚。</h2>
+    <p>本專案採全螢幕深海航海儀表台介面與純 Three.js 程序化 3D 船體（長龍骨、壓艙鉛球、可轉向方向舵、碳纖維桅桿與帆桁、中艙艙口、即時變形主帆／前帆／不對稱球帆），無須依賴外部 3D 模型檔即可即時互動。</p>
+    <p>真風與視風採用平面向量運算（假設無海流）。船速、側傾、帆力分解向量（推力／橫向力／合力）與前帆風向線皆為教學近似計算，旨在協助理解調帆邏輯與受風原理，不可作為實船性能極曲線或真實航海安全評估依據。</p>
+    <p>迎風換舷（Tack）示範船首過風；順風換舷（Jibe）示範先收近主帆、船尾過風後再受控放帆。不對稱球帆由中艙艙口出帆／收帆，並可切換「內繞」與「外繞」觀察金色帆腳角（Clew）的 3D 空間軌跡差異。</p>
+    <h3>教學參考</h3>
+    <ul>
+      <li><a href="https://www.rya.org.uk/training/do-you-know-your-points-of-sail/" target="_blank" rel="noopener">RYA · Points of sail</a></li>
+      <li><a href="https://www.northsails.com/en-us/blogs/north-sails-blog/cruising-sail-trim-north-sails-3di-nordac" target="_blank" rel="noopener">North Sails · Cruising sail trim</a></li>
+      <li><a href="https://www.northsails.com/en-dach/blogs/north-sails-blog/downwind-sail-trim-how-to-north-sails" target="_blank" rel="noopener">North Sails · Downwind sail trim</a></li>
+      <li><a href="https://americansailing.com/articles/danger-areas-on-a-boat/" target="_blank" rel="noopener">American Sailing · Boom and cockpit safety</a></li>
+    </ul>
+  </dialog>
+
+  <!-- Voyage Picker & Debrief Modal -->
+  <dialog id="voyageDialog" aria-labelledby="voyageDialogTitle">
+    <button class="dialog-close" id="closeVoyageDialog" aria-label="關閉" type="button">×</button>
+    <div id="voyagePickerView">
+      <span class="block-label">COASTAL PASSAGE CHALLENGE</span>
+      <h2 id="voyageDialogTitle">遠航挑戰 · 長距離沿海航線</h2>
+      <p style="margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55;">
+        實際駕駛 ZEPHYR 45 穿越 3D 浮標、暗礁群島與冷鋒颮線。利用海圖儀導航、鍵盤 <kbd>←</kbd> / <kbd>→</kbd> 左右鍵或左右舵按鈕修正航向，並支援 1× / 2× / 4× 時間加速。
+      </p>
+      <div id="voyageRouteList" class="voyage-route-list"></div>
+    </div>
+    <div id="voyageDebriefView" hidden>
+      <span class="block-label">PASSAGE COMPLETE · 航程總結</span>
+      <h2 id="voyageDebriefTitle">抵達終點港</h2>
+      <div id="voyageDebriefBody"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    setTimeout(function () {
+      if (window.__sailingAppReady) return;
+      var msg = document.getElementById('loadMessage');
+      if (msg && !msg.hidden) {
+        var text = window.location.protocol === 'file:'
+          ? '請透過本地伺服器（例如 python3 -m http.server）開啟本頁以載入 ES 模組。'
+          : '3D 引擎載入逾時或瀏覽器未啟用 WebGL，請重新整理或檢查主控台訊息。';
+        msg.innerHTML = '⚠️ ' + text;
+      }
+    }, 6000);
+  </script>
+</body>
+</html>
