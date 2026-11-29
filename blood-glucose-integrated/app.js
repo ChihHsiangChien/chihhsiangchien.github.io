@@ -45,6 +45,8 @@
 
   const molToggleBtns = document.querySelectorAll(".mol-toggle[data-mol]");
   const toggleAllMolBtn = document.getElementById("toggleAllMolBtn");
+  const chartToggleBtns = document.querySelectorAll(".mol-toggle[data-chart]");
+  const toggleAllChartBtn = document.getElementById("toggleAllChartBtn");
 
   const visibleMols = {
     glucose: true,
@@ -52,6 +54,13 @@
     glucagon: true,
     adrenaline: true,
     atp: true,
+  };
+
+  const visibleCharts = {
+    bg: true,
+    ins: true,
+    glu: true,
+    adr: true,
   };
 
   const COLOR_TO_MOL = {
@@ -92,7 +101,7 @@
   let rafId = null;
 
   // Rolling history for chart
-  const history = []; // { bg, ins, glu }
+  const history = []; // { bg, ins, glu, adr }
   const MAX_HISTORY = 240;
   let historyAccum = 0;
 
@@ -185,6 +194,15 @@
     spawnOrganRipple("intestine", "+葡萄糖入血");
   }
 
+  function emitAdrenalineFlow(amount, speed, rippleLabel) {
+    adrenaline = clamp(adrenaline + amount, 0, 100);
+    // Secreted by adrenal gland into bloodstream, then transported to liver & muscle
+    spawnParticle("adrenal", "heart", "#facc15", speed);
+    spawnParticle("heart", "liver", "#facc15", speed);
+    spawnParticle("heart", "muscle", "#facc15", speed);
+    spawnOrganRipple("adrenal", rippleLabel);
+  }
+
   function triggerExercise() {
     if (failed) return;
     const burn = 8 + muscleMass * 4;
@@ -195,6 +213,7 @@
       spawnAtpBurst("muscle");
     }
     spawnOrganRipple("muscle", "運動消耗＋ATP");
+    emitAdrenalineFlow(22, 1.05, "運動誘發腎上腺素");
   }
 
   function triggerInsulin() {
@@ -218,12 +237,7 @@
 
   function triggerEpinephrine() {
     if (failed) return;
-    adrenaline = clamp(adrenaline + 45, 0, 100);
-    // Secreted by adrenal gland into bloodstream, then transported to liver & muscle
-    spawnParticle("adrenal", "heart", "#facc15", 1.15);
-    spawnParticle("heart", "liver", "#facc15", 1.15);
-    spawnParticle("heart", "muscle", "#facc15", 1.15);
-    spawnOrganRipple("adrenal", "分泌腎上腺素");
+    emitAdrenalineFlow(45, 1.15, "分泌腎上腺素");
   }
 
   function triggerLiverAction() {
@@ -269,7 +283,7 @@
     glucagon = 15;
     adrenaline = 0;
     liverGlycogen = 500;
-    muscleGlycogen = 800;
+    muscleGlycogen = 800 * muscleMass;
     fatStorage = 1000;
     simMinutes = 8 * 60;
     daysSurvived = 0;
@@ -310,15 +324,29 @@
     bloodGlucose += sched.bgDelta * dt * simSpeed;
     if (sched.type === "eat" && Math.random() < 0.25 * simSpeed) {
       spawnParticle("intestine", "heart", "#f43f5e", 0.85);
-    } else if (sched.type === "exercise" && Math.random() < 0.25 * simSpeed) {
-      muscleGlycogen = Math.max(0, muscleGlycogen - 4 * dt * simSpeed);
-      spawnParticle("heart", "muscle", "#f43f5e", 1.0);
-      spawnAtpBurst("muscle");
+    } else if (sched.type === "exercise") {
+      // Exercise directly stimulates adrenal medulla to secrete adrenaline
+      if (adrenaline < 45) {
+        adrenaline = Math.min(45, adrenaline + 22 * dt * simSpeed);
+      }
+      if (Math.random() < 0.25 * simSpeed) {
+        muscleGlycogen = Math.max(0, muscleGlycogen - 4 * dt * simSpeed);
+        spawnParticle("heart", "muscle", "#f43f5e", 1.0);
+        spawnAtpBurst("muscle");
+        spawnParticle("adrenal", "heart", "#facc15", 1.0);
+        spawnParticle("heart", "liver", "#facc15", 1.0);
+        spawnParticle("heart", "muscle", "#facc15", 1.0);
+      }
     }
 
     // 3. Auto Homeostasis (Pancreas feedback)
     if (autoHomeostasis) {
-      if (bloodGlucose > 105) {
+      const adrenalineSuppress = adrenaline > 20;
+      if (adrenalineSuppress) {
+        // Sympathetic/adrenaline surge inhibits pancreatic insulin release
+        insulin = clamp(insulin - (adrenaline / 100) * 18 * dt * simSpeed, 5, 100);
+      }
+      if (bloodGlucose > 105 && !adrenalineSuppress) {
         const excess = bloodGlucose - 105;
         insulin = clamp(insulin + excess * 0.45 * dt * simSpeed, 0, 100);
         glucagon = clamp(glucagon - 12 * dt * simSpeed, 5, 100);
@@ -329,7 +357,7 @@
         insulin = clamp(insulin - 12 * dt * simSpeed, 5, 100);
         if (Math.random() < 0.12 * simSpeed) spawnParticle("pancreas", "heart", "#fb923c", 0.9);
       } else {
-        insulin += (15 - insulin) * 0.4 * dt * simSpeed;
+        if (!adrenalineSuppress) insulin += (15 - insulin) * 0.4 * dt * simSpeed;
         glucagon += (15 - glucagon) * 0.4 * dt * simSpeed;
       }
     } else {
@@ -354,8 +382,8 @@
         bloodGlucose -= (liverTake + muscleTake + fatTake) * 0.8;
 
         if (Math.random() < 0.18 * simSpeed) {
-          spawnParticle("heart", "liver", "#f43f5e", 0.85);
-          if (muscleMass >= 1.2) spawnParticle("heart", "muscle", "#f43f5e", 0.85);
+          if (liverTake > 0) spawnParticle("heart", "liver", "#f43f5e", 0.85);
+          if (muscleTake > 0) spawnParticle("heart", "muscle", "#f43f5e", 0.85);
         }
         if (fatTake > 0 && Math.random() < 0.16 * simSpeed) {
           spawnParticle("heart", "adipose", "#f43f5e", 0.8);
@@ -372,14 +400,25 @@
       }
     }
 
-    if (adrenaline > 10 && liverGlycogen > 5) {
-      const surge = Math.min((adrenaline / 100) * 16 * dt * simSpeed, liverGlycogen);
-      liverGlycogen -= surge;
-      bloodGlucose += surge * 1.1;
-      if (Math.random() < 0.22 * simSpeed) {
-        spawnParticle("adrenal", "heart", "#facc15", 1.1);
-        spawnParticle("heart", "liver", "#facc15", 1.1);
-        spawnParticle("liver", "heart", "#f43f5e", 1.2);
+    if (adrenaline > 10) {
+      if (liverGlycogen > 5) {
+        const surge = Math.min((adrenaline / 100) * 16 * dt * simSpeed, liverGlycogen);
+        liverGlycogen -= surge;
+        bloodGlucose += surge * 1.1;
+        if (Math.random() < 0.22 * simSpeed) {
+          spawnParticle("adrenal", "heart", "#facc15", 1.1);
+          spawnParticle("heart", "liver", "#facc15", 1.1);
+          spawnParticle("liver", "heart", "#f43f5e", 1.2);
+        }
+      }
+      if (muscleGlycogen > 5) {
+        // Muscle lacks glucose-6-phosphatase; adrenaline mobilizes muscle glycogen into local ATP
+        const muscleBurn = Math.min((adrenaline / 100) * 10 * muscleMass * dt * simSpeed, muscleGlycogen);
+        muscleGlycogen -= muscleBurn;
+        if (Math.random() < 0.2 * simSpeed) {
+          spawnParticle("heart", "muscle", "#facc15", 1.1);
+          spawnAtpBurst("muscle");
+        }
       }
     }
 
@@ -425,7 +464,7 @@
     historyAccum += dt * simSpeed;
     if (historyAccum >= 0.1) {
       historyAccum = 0;
-      history.push({ bg: bloodGlucose, ins: insulin, glu: glucagon });
+      history.push({ bg: bloodGlucose, ins: insulin, glu: glucagon, adr: adrenaline });
       if (history.length > MAX_HISTORY) history.shift();
     }
 
@@ -468,9 +507,8 @@
     fatVal.textContent = String(Math.round(fatStorage));
   }
 
-  function drawGlycogenBranch(cx, cy, amount, maxAmount, color) {
+  function drawGlycogenBranch(cx, cy, amount, maxAmount, color, branches = 5) {
     const ratio = clamp(amount / maxAmount, 0, 1);
-    const branches = 5;
     const maxBeads = 4;
     const totalBeads = Math.round(ratio * branches * maxBeads);
 
@@ -504,6 +542,16 @@
     simCtx.restore();
   }
 
+  function getOrganCardSize(key) {
+    if (key === "heart") return { w: 114, h: 58 };
+    if (key === "liver") return { w: 138, h: 76 };
+    if (key === "muscle") {
+      const scale = 1 + (muscleMass - 1) * 0.14;
+      return { w: Math.round(138 * scale), h: Math.round(76 * scale) };
+    }
+    return { w: 138, h: 58 };
+  }
+
   function drawSimCanvas() {
     simCtx.clearRect(0, 0, simW, simH);
 
@@ -518,7 +566,7 @@
       const oy = org.y * simH;
 
       simCtx.strokeStyle = "rgba(244, 63, 94, 0.24)";
-      simCtx.lineWidth = 10;
+      simCtx.lineWidth = key === "muscle" ? 10 + (muscleMass - 1) * 4 : 10;
       simCtx.lineCap = "round";
       simCtx.beginPath();
       simCtx.moveTo(hx, hy);
@@ -541,8 +589,7 @@
     Object.entries(ORGANS).forEach(([key, org]) => {
       const ox = org.x * simW;
       const oy = org.y * simH;
-      const cardW = key === "heart" ? 114 : 138;
-      const cardH = key === "liver" || key === "muscle" ? 76 : 58;
+      const { w: cardW, h: cardH } = getOrganCardSize(key);
 
       simCtx.fillStyle = hoveredOrgan === key ? "#334155" : "#1e293b";
       simCtx.strokeStyle = org.color;
@@ -555,12 +602,16 @@
       simCtx.fillStyle = "#f8fafc";
       simCtx.font = "600 12.5px system-ui, sans-serif";
       simCtx.textAlign = "center";
-      simCtx.fillText(`${org.icon} ${org.label}`, ox, oy - cardH / 2 + 18);
+      const labelText = key === "muscle"
+        ? `${org.icon} 骨骼肌（${muscleMass.toFixed(1)}×）`
+        : `${org.icon} ${org.label}`;
+      simCtx.fillText(labelText, ox, oy - cardH / 2 + 18);
 
       if (key === "liver") {
         drawGlycogenBranch(ox, oy + 22, liverGlycogen, 1000, "#34d399");
       } else if (key === "muscle") {
-        drawGlycogenBranch(ox, oy + 22, muscleGlycogen, 1200 * muscleMass, "#c4b5fd");
+        const muscleBranches = 5 + Math.round((muscleMass - 1) * 2);
+        drawGlycogenBranch(ox, oy + cardH * 0.28, muscleGlycogen, 1200 * muscleMass, "#c4b5fd", muscleBranches);
       } else if (key === "adipose") {
         const fatR = clamp((fatStorage / 2500) * 14, 4, 15);
         simCtx.fillStyle = "#facc15";
@@ -642,18 +693,30 @@
     if (history.length < 2) return;
     const stepX = chartW / (MAX_HISTORY - 1);
     const startX = chartW - (history.length - 1) * stepX;
+    const yOfPct = (pct) => chartH - (clamp(pct, 0, 100) / 100) * (chartH - 12) - 6;
 
-    // Blood glucose curve
-    chartCtx.beginPath();
-    chartCtx.strokeStyle = "#f43f5e";
-    chartCtx.lineWidth = 2.5;
-    history.forEach((pt, i) => {
-      const x = startX + i * stepX;
-      const y = yOf(pt.bg);
-      if (i === 0) chartCtx.moveTo(x, y);
-      else chartCtx.lineTo(x, y);
-    });
-    chartCtx.stroke();
+    const drawSeries = (getY, color, width, alpha = 1) => {
+      chartCtx.save();
+      chartCtx.globalAlpha = alpha;
+      chartCtx.beginPath();
+      chartCtx.strokeStyle = color;
+      chartCtx.lineWidth = width;
+      history.forEach((pt, i) => {
+        const x = startX + i * stepX;
+        const y = getY(pt);
+        if (i === 0) chartCtx.moveTo(x, y);
+        else chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+      chartCtx.restore();
+    };
+
+    // Hormone curves (0-100%)
+    if (visibleCharts.ins) drawSeries((pt) => yOfPct(pt.ins), "#38bdf8", 1.6, 0.8);
+    if (visibleCharts.glu) drawSeries((pt) => yOfPct(pt.glu), "#fb923c", 1.6, 0.8);
+    if (visibleCharts.adr) drawSeries((pt) => yOfPct(pt.adr), "#facc15", 1.6, 0.85);
+    // Blood glucose curve (mg/dL)
+    if (visibleCharts.bg) drawSeries((pt) => yOf(pt.bg), "#f43f5e", 2.5, 1);
   }
 
   function loop(now) {
@@ -706,8 +769,11 @@
   });
 
   muscleMassSlider.addEventListener("input", () => {
+    const prevMass = muscleMass;
     muscleMass = Number(muscleMassSlider.value);
+    muscleGlycogen = clamp(muscleGlycogen * (muscleMass / prevMass), 0, 1200 * muscleMass);
     muscleMassVal.textContent = `${muscleMass.toFixed(1)}×`;
+    muscleGlycogenVal.textContent = String(Math.round(muscleGlycogen));
   });
 
   speedSlider.addEventListener("input", () => {
@@ -727,33 +793,36 @@
     if (rafId) cancelAnimationFrame(rafId);
   });
 
-  function syncMolToggleUI() {
-    let anyVisible = false;
-    molToggleBtns.forEach((btn) => {
-      const key = btn.dataset.mol;
-      const on = Boolean(visibleMols[key]);
-      btn.classList.toggle("active", on);
-      if (on) anyVisible = true;
+  function bindToggleGroup(btns, allBtn, stateObj, dataAttr) {
+    const syncUI = () => {
+      let anyVisible = false;
+      btns.forEach((btn) => {
+        const on = Boolean(stateObj[btn.dataset[dataAttr]]);
+        btn.classList.toggle("active", on);
+        if (on) anyVisible = true;
+      });
+      allBtn.textContent = anyVisible ? "👁️ 全部隱藏" : "👁️ 全部顯示";
+    };
+
+    btns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset[dataAttr];
+        stateObj[key] = !stateObj[key];
+        syncUI();
+      });
     });
-    toggleAllMolBtn.textContent = anyVisible ? "👁️ 全部隱藏" : "👁️ 全部顯示";
+
+    allBtn.addEventListener("click", () => {
+      const nextState = !Object.values(stateObj).some(Boolean);
+      Object.keys(stateObj).forEach((k) => {
+        stateObj[k] = nextState;
+      });
+      syncUI();
+    });
   }
 
-  molToggleBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const key = btn.dataset.mol;
-      visibleMols[key] = !visibleMols[key];
-      syncMolToggleUI();
-    });
-  });
-
-  toggleAllMolBtn.addEventListener("click", () => {
-    const anyVisible = Object.values(visibleMols).some(Boolean);
-    const nextState = !anyVisible;
-    Object.keys(visibleMols).forEach((k) => {
-      visibleMols[k] = nextState;
-    });
-    syncMolToggleUI();
-  });
+  bindToggleGroup(molToggleBtns, toggleAllMolBtn, visibleMols, "mol");
+  bindToggleGroup(chartToggleBtns, toggleAllChartBtn, visibleCharts, "chart");
 
   function hitTestOrgan(clientX, clientY) {
     const rect = simCanvas.getBoundingClientRect();
@@ -765,8 +834,7 @@
       if (key === "heart") continue;
       const ox = org.x * simW;
       const oy = org.y * simH;
-      const cardW = 138;
-      const cardH = key === "liver" || key === "muscle" ? 76 : 58;
+      const { w: cardW, h: cardH } = getOrganCardSize(key);
       if (
         x >= ox - cardW / 2 &&
         x <= ox + cardW / 2 &&
