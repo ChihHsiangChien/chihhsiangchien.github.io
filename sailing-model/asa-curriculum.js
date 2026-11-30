@@ -61,10 +61,10 @@ export const ASA_COURSES = {
         id: '101-02',
         code: 'UNIT 02',
         shortLabel: '02 航向',
-        title: '七大航向分類與禁航區',
+        title: '七大航向分類與航海禁區',
         enTitle: 'Points of Sail & The No-Go Zone',
         summary:
-          '帆船無法直接迎著正風前進。船首距離真風左右各約 40°–45° 的扇形區域稱為禁航區（No-Go Zone），想往正上風航行必須以 Z 字形搶風（Beating）。',
+          '帆船無法直接迎著正風前進。船首距離真風左右各約 40°–45° 的扇形區域稱為航海禁區（No-Go Zone），想往正上風航行必須以 Z 字形搶風（Beating）。',
         analogy:
           '迎風航行時，帆就像垂直立在水面上的「飛機機翼」，靠兩側氣壓差產生向前的吸力；只有正順風時才像「撐開的大雨傘」被風推著跑。',
         steps: [
@@ -74,15 +74,15 @@ export const ASA_COURSES = {
         ],
         missionId: 'note-02',
         beginnerTip:
-          '初學常見誤區：看到船慢下來就死拉帆繩！如果船首已經太靠近風（進入禁航區），越收帆越不動，必須先「落風（Bear Away）」離開禁航區建立速度。',
+          '初學常見誤區：看到船慢下來就死拉帆繩！如果船首已經太靠近風（進入航海禁區），越收帆越不動，必須先「落風（Bear Away）」離開航海禁區建立速度。',
         keyPoints: [
-          '禁航區（No-Go Zone / In Irons）：船首過於對正來風，帆面無法產生昇力並拍動（Luffing）。',
+          '航海禁區（No-Go Zone / In Irons）：船首過於對正來風，帆面無法產生昇力並拍動（Luffing）。',
           '基本航向由迎風到順風依序為：Close-Hauled（迎風）、Close Reach（近迎風）、Beam Reach（橫風）、Broad Reach（側順風）、Run（正順風）。',
           '受風舷（Tack）：主帆桁位於左舷時為右舷受風（Starboard Tack）；位於右舷時為左舷受風（Port Tack）。',
           '轉向動詞：Heading Up（轉向迎風）需收緊繚繩；Bearing Away（轉向落風）需放鬆繚繩。',
         ],
         terms: [
-          ['No-Go Zone', '禁航區 (±45°)'],
+          ['No-Go Zone', '航海禁區 (±45°)'],
           ['Close-Hauled', '迎風搶風'],
           ['Beam Reach', '橫風航行'],
           ['Broad Reach', '側順風'],
@@ -90,7 +90,7 @@ export const ASA_COURSES = {
         ],
         miniCheck: {
           q: '當主帆桁停在你的「左舷」位置時，這艘船屬於哪一舷受風？',
-          opts: ['左舷受風（Port Tack）', '右舷受風（Starboard Tack）', '禁航區（In Irons）'],
+          opts: ['左舷受風（Port Tack）', '右舷受風（Starboard Tack）', '航海禁區（In Irons）'],
           ans: 1,
           why: '風從右舷吹來才會把帆桁吹向左舷，因此主帆桁在左舷＝右舷受風（Starboard Tack）。',
         },
@@ -538,8 +538,8 @@ export const ASA_QUIZ_BANKS = {
     {
       id: 'q101-03',
       level: '基礎龍骨帆船',
-      topic: '航向與禁航區',
-      prompt: '一般重型龍骨帆船的禁航區（No-Go Zone）大約涵蓋船首對正真風來向左右各幾度的範圍？',
+      topic: '航向與航海禁區',
+      prompt: '一般重型龍骨帆船的航海禁區（No-Go Zone）大約涵蓋船首對正真風來向左右各幾度的範圍？',
       options: [
         '左右各約 10°–15°',
         '左右各約 40°–45°',
@@ -547,7 +547,7 @@ export const ASA_QUIZ_BANKS = {
         '只有在正 0° 一條線上不能航行',
       ],
       answer: 1,
-      explanation: '帆船無法直接迎著正風前進，左右各約 40°–45° 內帆面無法建立穩定翼型昇力（會失速拍動），稱為禁航區。',
+      explanation: '帆船無法直接迎著正風前進，左右各約 40°–45° 內帆面無法建立穩定翼型昇力（會失速拍動），稱為航海禁區。',
       preset: { windFrom: 0, heading: 350, windSpeed: 12, auto: true, view: 'orbit' },
     },
     {
@@ -790,7 +790,7 @@ export const ASA_QUIZ_BANKS = {
         '迎風搶風（Close-Hauled）',
         '橫風航行（Beam Reach）',
         '正順風（Dead Run）',
-        '禁航區（No-Go Zone）',
+        '航海禁區（No-Go Zone）',
       ],
       answer: 1,
       explanation: '風從船身正橫（Beam，約 90°）吹來稱為 Beam Reach（橫風航行），通常是單體龍骨帆船最快、最穩定的航向之一。',
@@ -800,7 +800,7 @@ export const ASA_QUIZ_BANKS = {
       id: 'q101-21',
       level: '基礎龍骨帆船',
       topic: '失速狀態術語',
-      prompt: '當帆船不小心轉入正對來風的禁航區，導致船速完全歸零、帆面劇烈空拍且方向舵失去轉向效應時，這個狀態稱為什麼？',
+      prompt: '當帆船不小心轉入正對來風的航海禁區，導致船速完全歸零、帆面劇烈空拍且方向舵失去轉向效應時，這個狀態稱為什麼？',
       options: [
         'In Irons（頂風停滯）',
         'Broaching（橫甩失控）',
@@ -808,7 +808,7 @@ export const ASA_QUIZ_BANKS = {
         'Wing-on-Wing（蝴蝶帆）',
       ],
       answer: 0,
-      explanation: 'In Irons 指船首正對來風停滯失速；脫困方式是將前帆或主帆向一側推開（反吹 Backwind）並配合舵角倒退轉出禁航區。',
+      explanation: 'In Irons 指船首正對來風停滯失速；脫困方式是將前帆或主帆向一側推開（反吹 Backwind）並配合舵角倒退轉出航海禁區。',
     },
     {
       id: 'q101-22',
@@ -1343,7 +1343,7 @@ export const ASA_QUIZ_BANKS = {
       prompt: '強風下主帆過大產生過強的「迎風舵（Excessive Weather Helm）」，不僅讓舵輪變重，還會造成什麼負面影響？',
       options: [
         '船首自動落風且船速加快',
-        '舵角大幅偏轉產生嚴重水阻煞車，甚至可能導致船身失控轉入禁航區（Rounding Up）',
+        '舵角大幅偏轉產生嚴重水阻煞車，甚至可能導致船身失控轉入航海禁區（Rounding Up）',
         '龍骨會自動縮進船底',
         '前帆會自動轉換成不對稱球帆',
       ],
@@ -1539,13 +1539,13 @@ export function renderUnitIllustration(unitId) {
 
     case '101-02':
       return `
-        <svg viewBox="0 0 560 220" role="img" aria-label="360度航向玫瑰圖與禁航區">
+        <svg viewBox="0 0 560 220" role="img" aria-label="360度航向玫瑰圖與航海禁區">
           <rect width="560" height="220" rx="8" fill="#04101b"/>
           <text x="200" y="20" text-anchor="middle" fill="#38d6f5" font-size="11" font-weight="bold">▼ 真風從正上方吹來 TRUE WIND ▼</text>
           <circle cx="200" cy="122" r="82" fill="none" stroke="rgba(110,195,224,0.28)" stroke-dasharray="3 3"/>
           <!-- No-Go Zone -->
           <path d="M200 122 L142 64 A82 82 0 0 1 258 64 Z" fill="rgba(255,94,108,0.24)" stroke="#ff5e6c"/>
-          <text x="200" y="64" text-anchor="middle" fill="#ff5e6c" font-size="10.5" font-weight="bold">禁航區 ±45°</text>
+          <text x="200" y="64" text-anchor="middle" fill="#ff5e6c" font-size="10.5" font-weight="bold">航海禁區 ±45°</text>
           <text x="200" y="78" text-anchor="middle" fill="#ff5e6c" font-size="9.5">No-Go Zone</text>
           <!-- Boats at points of sail -->
           <g transform="translate(132,76) rotate(-45)"><ellipse rx="6" ry="13" fill="#2ee6a6"/><line x1="0" y1="-2" x2="4" y2="11" stroke="#ffb443" stroke-width="2.5"/></g>
@@ -1607,7 +1607,7 @@ export function renderUnitIllustration(unitId) {
           <text x="144" y="52" text-anchor="middle" fill="#38d6f5" font-size="11.5" font-weight="bold">TACK 迎風換舷（船首過風）</text>
           <path d="M74 176 Q144 64 214 176" fill="none" stroke="#2ee6a6" stroke-width="2.4" stroke-dasharray="5 3"/>
           <circle cx="144" cy="116" r="4" fill="#ff5e6c"/>
-          <text x="144" y="102" text-anchor="middle" fill="#ff5e6c" font-size="9.5">船首穿過禁航區</text>
+          <text x="144" y="102" text-anchor="middle" fill="#ff5e6c" font-size="9.5">船首穿過航海禁區</text>
           <text x="144" y="156" text-anchor="middle" fill="#edf6fb" font-size="10">口令："Ready about!" → "Helm’s a-lee!"</text>
           <text x="144" y="194" text-anchor="middle" fill="#8eb0c2" font-size="9.5">風力自然卸載，操作柔和</text>
           <!-- Right: Jibe -->

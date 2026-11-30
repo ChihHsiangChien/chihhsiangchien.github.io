@@ -11,6 +11,26 @@ export const VISUAL_SPEED_SCALE = 0.78;
 export const BASE_TIME_SCALE = 1;
 
 export const VOYAGE_ROUTES = {
+  beginner_practice: {
+    id: 'beginner_practice',
+    code: 'ROUTE 00 · 新手',
+    title: '新手試航與首次操舵',
+    subtitle: 'Beginner Beam-Reach & Tack Practice',
+    difficulty: '初心者 · 無暗礁寬闊航道',
+    distanceNm: 0.75,
+    windFrom: 270,
+    windSpeed: 10,
+    startHeading: 0,
+    parSec: 75,
+    skills: ['穩定操舵直航', '寬闊浮標門通過', '首次迎風轉向 Tack'],
+    summary: '專為零基礎新手設計的 10 節側風寬闊水域！全程無任何暗礁與淺灘，只需依循大型浮標門練習左右操舵，並可嘗試第一次安全 Tack 換舷進港。',
+    waypoints: [
+      { id: 'WP1', label: '寬闊練習門一', x: 15, z: -85, radius: 34 },
+      { id: 'WP2', label: '轉向練習浮標', x: 75, z: -155, radius: 34 },
+      { id: 'FIN', label: '新手安全港門', x: 15, z: -225, radius: 38, isFinish: true }
+    ],
+    islands: []
+  },
   upwind_beat: {
     id: 'upwind_beat',
     code: 'ROUTE 01 · 基礎',
@@ -23,7 +43,7 @@ export const VOYAGE_ROUTES = {
     startHeading: 42,
     parSec: 90,
     skills: ['逆風搶風 Close-Hauled', '迎風轉向 Tacking', 'VMG 航向取捨'],
-    summary: '頂著北風逆風搶上兩個浮標門並抵達北港燈塔。直衝禁航區會失速，需把握約 ±42° 搶風角分段折帆，同時避開航道兩側暗礁。',
+    summary: '頂著北風逆風搶上兩個浮標門並抵達北港燈塔。直衝航海禁區會失速，需把握約 ±42° 搶風角分段折帆，同時避開航道兩側暗礁。',
     waypoints: [
       { id: 'WP1', label: '東側導航浮標', x: 95, z: -95, radius: 22 },
       { id: 'WP2', label: '北礁門燈浮標', x: -5, z: -210, radius: 22 },
@@ -195,10 +215,39 @@ export const VOYAGE_ROUTES = {
       gustShift: -18,
       label: '暴風颮線區 (28 kt) · 建議立即縮帆！'
     }
+  },
+  rc_pool_relay: {
+    id: 'rc_pool_relay',
+    code: 'POOL · 接力賽',
+    title: '遙控帆船繞標接力賽',
+    subtitle: 'RC Pool Relay · 5-Lap CCW Challenge',
+    difficulty: '競技 · 方形水池 5 圈計時',
+    distanceNm: 1.6,
+    windFrom: 345,
+    windSpeed: 12,
+    startHeading: 310,
+    startPos: { x: 38, z: -34 },
+    parSec: 110,
+    isPoolArena: true,
+    poolHalfSize: 70,
+    centerBuoyRadius: 9,
+    totalLaps: 5,
+    maxSingleTurnDeg: 105,
+    skills: ['四象限逆時針繞標', '貼壁與中心標避讓', '圓弧控舵防轉向過度'],
+    summary: '在標準方形水池中進行 5 圈逆時針 (Q1→Q2→Q3→Q4) 繞標計時賽！固定來自 Q1/Q2 的單向風，觸碰池壁、中央浮標或單次轉向過度 (>90°) 將受罰並退回前一象限安全入口。',
+    waypoints: [
+      { id: 'Q2', label: 'Q2 西北象限標', x: -36, z: -36, radius: 28, quadrant: 1 },
+      { id: 'Q3', label: 'Q3 西南象限標', x: -36, z: 36, radius: 28, quadrant: 2 },
+      { id: 'Q4', label: 'Q4 東南象限標', x: 36, z: 36, radius: 28, quadrant: 3 },
+      { id: 'Q1', label: 'Q1 起終點門', x: 36, z: -36, radius: 28, quadrant: 0, isFinish: true }
+    ],
+    islands: []
   }
 };
 
 export const VOYAGE_ROUTE_LIST = [
+  VOYAGE_ROUTES.beginner_practice,
+  VOYAGE_ROUTES.rc_pool_relay,
   VOYAGE_ROUTES.upwind_beat,
   VOYAGE_ROUTES.archipelago,
   VOYAGE_ROUTES.coastal_squall,
@@ -207,15 +256,165 @@ export const VOYAGE_ROUTE_LIST = [
   VOYAGE_ROUTES.gale_endurance
 ];
 
-export function createVoyageSession(routeId) {
+// =============================================================================
+// 船長實驗室 A–E (Captain's Labs Presets for Pool & Maneuver Experiments)
+// =============================================================================
+export const CAPTAIN_LABS = [
+  {
+    id: 'lab_a',
+    code: 'LAB A',
+    title: '起跑位選擇（上風 vs 下風）',
+    subtitle: 'Windward vs Leeward Start',
+    description: '單船對比「上風有利端」與「下風落後端」兩種起跑位置：觀察哪一側能搶先取得乾淨風道並以最短時間繞過 Q2 第一標。',
+    routeId: 'rc_pool_relay',
+    startPos: { x: 48, z: -20 },
+    startHeading: 320,
+    windFrom: 345,
+    windSpeed: 12,
+    autoTrim: true,
+    fixedMain: null,
+    fixedJib: null,
+    sailLocked: false,
+    resetMode: 'backed_up',
+    rudderBrakeDemo: false,
+    roundingGuide: null,
+    variants: [
+      {
+        id: 'windward',
+        label: '上風有利端',
+        startPos: { x: 48, z: -20 },
+        startHeading: 320,
+        tip: '實驗 A [上風有利端]：從 Q1 上風側起跑，高度佔優，可順暢切過 Q2 第一標！（再點一次 LAB A 切換「下風端」對比）'
+      },
+      {
+        id: 'leeward',
+        label: '下風落後端',
+        startPos: { x: 24, z: -48 },
+        startHeading: 300,
+        tip: '實驗 A [下風落後端]：從貼近中心標的下風側起跑，空間受限且易撞標，體會起跑選位的劣勢！（再點一次 LAB A 切回「上風端」）'
+      }
+    ],
+    tip: '實驗 A [上風有利端]：從 Q1 上風側起跑，高度佔優，可順暢切過 Q2 第一標！（再點一次 LAB A 切換「下風端」對比）'
+  },
+  {
+    id: 'lab_b',
+    code: 'LAB B',
+    title: '懶人定角 45° 只控舵',
+    subtitle: 'Fixed 45° Sail, Steering Only',
+    description: '將主帆與前帆固定在 45° 萬用折衷角，關閉自動調帆，專心練習只靠舵柄完成四象限繞標。',
+    routeId: 'rc_pool_relay',
+    startPos: { x: 38, z: -34 },
+    startHeading: 305,
+    windFrom: 345,
+    windSpeed: 12,
+    autoTrim: false,
+    fixedMain: 45,
+    fixedJib: 45,
+    sailLocked: true,
+    resetMode: 'backed_up',
+    rudderBrakeDemo: false,
+    roundingGuide: null,
+    tip: '實驗 B：帆角已鎖定在 45°！雙手專注控舵，體會單靠航向變化也能完成整圈繞標。'
+  },
+  {
+    id: 'lab_c',
+    code: 'LAB C',
+    title: '舵的煞車效應',
+    subtitle: 'Rudder Braking Test',
+    description: '在高速橫風航行時比較「猛打滿舵」與「小幅修舵」的船速變化，觀察大舵角造成的顯著減速阻力。',
+    routeId: 'rc_pool_relay',
+    startPos: { x: 42, z: -42 },
+    startHeading: 265,
+    windFrom: 345,
+    windSpeed: 14,
+    autoTrim: true,
+    fixedMain: null,
+    fixedJib: null,
+    sailLocked: false,
+    resetMode: 'backed_up',
+    rudderBrakeDemo: true,
+    roundingGuide: null,
+    tip: '實驗 C：觀察船速表！連續大角度壓舵會像踩煞車一樣拖慢船速，微調舵角才能保住動能。'
+  },
+  {
+    id: 'lab_d',
+    code: 'LAB D',
+    title: '直角轉彎 vs 圓弧繞標',
+    subtitle: 'Square vs Arc Rounding',
+    description: '對比急轉 90° 的直角折線與順暢的大圓弧繞標軌跡，體會圓弧過彎如何兼顧速度並避免轉向過度罰則。',
+    routeId: 'rc_pool_relay',
+    startPos: { x: 44, z: -18 },
+    startHeading: 350,
+    windFrom: 345,
+    windSpeed: 12,
+    autoTrim: true,
+    fixedMain: null,
+    fixedJib: null,
+    sailLocked: false,
+    resetMode: 'backed_up',
+    rudderBrakeDemo: false,
+    roundingGuide: 'arc',
+    tip: '實驗 D：提早用大圓弧繞過中央浮標！急轉超過 90° 不只掉速，還會觸發水池過舵罰則。'
+  },
+  {
+    id: 'lab_e',
+    code: 'LAB E',
+    title: '貼邊復活 vs 退後助跑',
+    subtitle: 'Boundary vs Backed-Up Reset',
+    description: '刻意靠近池壁或浮標觸發重置，切換比較「退後助跑」與「貼邊復活」兩種重置位置對重新加速的影響。',
+    routeId: 'rc_pool_relay',
+    startPos: { x: 56, z: -56 },
+    startHeading: 315,
+    windFrom: 345,
+    windSpeed: 12,
+    autoTrim: true,
+    fixedMain: null,
+    fixedJib: null,
+    sailLocked: false,
+    resetMode: 'backed_up',
+    rudderBrakeDemo: false,
+    roundingGuide: null,
+    variants: [
+      {
+        id: 'backed_up',
+        label: '退後助跑模式',
+        startPos: { x: 56, z: -56 },
+        startHeading: 315,
+        resetMode: 'backed_up',
+        tip: '實驗 E [退後助跑]：觸壁後會退回前一象限安全通道，保留充足助跑空間！（再點一次 LAB E 切換「貼邊復活」）'
+      },
+      {
+        id: 'boundary',
+        label: '貼邊復活模式',
+        startPos: { x: 56, z: -56 },
+        startHeading: 315,
+        resetMode: 'boundary',
+        tip: '實驗 E [貼邊復活]：觸壁後在牆角附近復活，角度受限且容易再次觸壁！（再點一次 LAB E 切回「退後助跑」）'
+      }
+    ],
+    tip: '實驗 E [退後助跑]：觸壁後會退回前一象限安全通道，保留充足助跑空間！（再點一次 LAB E 切換「貼邊復活」）'
+  }
+];
+
+export const CAPTAIN_LAB_MAP = Object.fromEntries(CAPTAIN_LABS.map((lab) => [lab.id, lab]));
+
+if (typeof window !== 'undefined') {
+  window.CAPTAIN_LABS = CAPTAIN_LABS;
+  window.CAPTAIN_LAB_MAP = CAPTAIN_LAB_MAP;
+}
+
+export function createVoyageSession(routeId, options = {}) {
   const route = VOYAGE_ROUTES[routeId] || VOYAGE_ROUTES.upwind_beat;
-  return {
+  const startX = options.startPos?.x ?? route.startPos?.x ?? 0;
+  const startZ = options.startPos?.z ?? route.startPos?.z ?? 0;
+  const session = {
     routeId: route.id,
     route,
+    labId: options.labId || null,
     active: true,
     finished: false,
-    x: 0,
-    z: 0,
+    x: startX,
+    z: startZ,
     wpIndex: 0,
     elapsedSec: 0,
     distanceUnits: 0,
@@ -228,11 +427,41 @@ export function createVoyageSession(routeId) {
     peakHeel: 0,
     tacksCount: 0,
     _lastWindSide: 0,
-    trail: [{ x: 0, z: 0 }],
-    lastTrailX: 0,
-    lastTrailZ: 0
+    trail: [{ x: startX, z: startZ }],
+    lastTrailX: startX,
+    lastTrailZ: startZ
   };
+  if (route.isPoolArena) {
+    session.rcPool = {
+      lap: 1,
+      totalLaps: route.totalLaps || 5,
+      quadrant: 0,
+      penalties: 0,
+      resetMode: options.resetMode || 'backed_up',
+      lastHeading: options.startHeading ?? route.startHeading ?? 310,
+      maneuverTurnAccum: 0,
+      lastTurnSign: 0,
+      straightTimer: 0,
+      penaltyCooldown: 0
+    };
+  }
+  return session;
 }
+
+const RC_POOL_SAFE_ENTRIES = {
+  backed_up: [
+    { x: 40, z: -20, heading: 315, label: 'Q1 安全助跑點' },
+    { x: -20, z: -40, heading: 225, label: 'Q2 安全助跑點' },
+    { x: -40, z: 20, heading: 135, label: 'Q3 安全助跑點' },
+    { x: 20, z: 40, heading: 45, label: 'Q4 安全助跑點' }
+  ],
+  boundary: [
+    { x: 56, z: -56, heading: 300, label: 'Q1 貼邊復活點' },
+    { x: -56, z: -56, heading: 210, label: 'Q2 貼邊復活點' },
+    { x: -56, z: 56, heading: 120, label: 'Q3 貼邊復活點' },
+    { x: 56, z: 56, heading: 30, label: 'Q4 貼邊復活點' }
+  ]
+};
 
 export function computeVoyageStars(session) {
   if (!session || !session.finished) return 0;
@@ -325,22 +554,117 @@ export function stepVoyagePhysics(session, state, dt) {
     }
   }
 
-  // Check waypoint rounding
+  // Check waypoint rounding (and 5-lap RC pool quadrant progression)
   let roundedWp = null;
   let windShiftNow = false;
-  let targetWp = route.waypoints[session.wpIndex];
-  if (targetWp) {
-    const dWp = Math.hypot(targetWp.x - session.x, targetWp.z - session.z);
-    if (dWp <= targetWp.radius) {
-      roundedWp = targetWp;
-      session.wpIndex += 1;
-      if (route.windShift && !session.windShiftTriggered && session.wpIndex >= route.windShift.afterWp) {
-        session.windShiftTriggered = true;
-        windShiftNow = true;
+  let lapCompleted = false;
+  let penaltyNotice = null;
+  let labFeedback = null;
+
+  if (route.isPoolArena && session.rcPool) {
+    const rc = session.rcPool;
+    if (rc.penaltyCooldown > 0) {
+      rc.penaltyCooldown = Math.max(0, rc.penaltyCooldown - dt);
+    }
+
+    // Track single-maneuver turn accumulation for >90° oversteer rule
+    const dHeading = wrap180(state.heading - rc.lastHeading);
+    rc.lastHeading = state.heading;
+    const turnRate = Math.abs(dHeading) / Math.max(effectiveDt, 0.001);
+    if (Math.abs(dHeading) > 0.15 && turnRate > 4) {
+      const sign = Math.sign(dHeading);
+      if (rc.lastTurnSign !== 0 && sign !== rc.lastTurnSign) {
+        rc.maneuverTurnAccum = 0;
       }
-      if (session.wpIndex >= route.waypoints.length) {
-        session.finished = true;
-        session.active = false;
+      rc.lastTurnSign = sign;
+      rc.maneuverTurnAccum += Math.abs(dHeading);
+      rc.straightTimer = 0;
+    } else {
+      rc.straightTimer += effectiveDt;
+      if (rc.straightTimer >= 0.55) {
+        rc.maneuverTurnAccum = 0;
+        rc.lastTurnSign = 0;
+      }
+    }
+
+    // Check pool arena rule violations: wall hit, center buoy hit, or >90° oversteer
+    const half = route.poolHalfSize || 70;
+    const wallMargin = 5.5;
+    const centerBuoyMin = (route.centerBuoyRadius || 9) + 5;
+    const maxTurn = route.maxSingleTurnDeg || 105;
+
+    let violation = null;
+    if (Math.abs(session.x) >= half - wallMargin || Math.abs(session.z) >= half - wallMargin) {
+      violation = { reason: 'wall', label: '觸碰水池邊壁！' };
+    } else if (Math.hypot(session.x, session.z) <= centerBuoyMin) {
+      violation = { reason: 'center_buoy', label: '碰撞中央圓柱浮標！' };
+    } else if (rc.maneuverTurnAccum > maxTurn) {
+      violation = { reason: 'oversteer', label: '單次轉向過度 (>90°)！' };
+    }
+
+    if (violation && rc.penaltyCooldown <= 0) {
+      rc.penalties += 1;
+      session.groundings += 1;
+      rc.penaltyCooldown = 2.0;
+      rc.maneuverTurnAccum = 0;
+      rc.lastTurnSign = 0;
+      const modeList = RC_POOL_SAFE_ENTRIES[rc.resetMode] || RC_POOL_SAFE_ENTRIES.backed_up;
+      const entry = modeList[session.wpIndex % modeList.length];
+      session.x = entry.x;
+      session.z = entry.z;
+      rc.lastHeading = entry.heading;
+      penaltyNotice = {
+        reason: violation.reason,
+        message: `⚠️ 犯規：${violation.label} 已重置至${entry.label}（罰則 +1）`,
+        resetX: entry.x,
+        resetZ: entry.z,
+        resetHeading: entry.heading,
+        penalties: rc.penalties
+      };
+    }
+
+    // Check quadrant waypoint rounding (Q2 -> Q3 -> Q4 -> Q1)
+    const targetWp = route.waypoints[session.wpIndex];
+    if (targetWp && !penaltyNotice) {
+      const dWp = Math.hypot(targetWp.x - session.x, targetWp.z - session.z);
+      if (dWp <= targetWp.radius) {
+        roundedWp = targetWp;
+        rc.quadrant = targetWp.quadrant;
+        if (session.labId === 'lab_a' && rc.lap === 1 && session.wpIndex === 0) {
+          session.labFirstBuoySec = session.elapsedSec;
+          labFeedback = `⏱️ LAB A 抵達第一標 Q2 耗時 ${session.elapsedSec.toFixed(1)}s（船速 ${state.speed.toFixed(1)} kn）`;
+        } else if (session.labId === 'lab_d') {
+          labFeedback = `🔄 LAB D 過標 ${targetWp.id} 保持船速 ${state.speed.toFixed(1)} kn（單次轉角 ${Math.round(rc.maneuverTurnAccum)}°）`;
+        }
+        session.wpIndex += 1;
+        if (session.wpIndex >= route.waypoints.length) {
+          if (rc.lap < rc.totalLaps) {
+            rc.lap += 1;
+            session.wpIndex = 0;
+            lapCompleted = true;
+          } else {
+            lapCompleted = true;
+            session.finished = true;
+            session.active = false;
+          }
+        }
+      }
+    }
+  } else {
+    let targetWp = route.waypoints[session.wpIndex];
+    if (targetWp) {
+      const dWp = Math.hypot(targetWp.x - session.x, targetWp.z - session.z);
+      if (dWp <= targetWp.radius) {
+        roundedWp = targetWp;
+        session.wpIndex += 1;
+        if (route.windShift && !session.windShiftTriggered && session.wpIndex >= route.windShift.afterWp) {
+          session.windShiftTriggered = true;
+          windShiftNow = true;
+        }
+        if (session.wpIndex >= route.waypoints.length) {
+          session.finished = true;
+          session.active = false;
+        }
       }
     }
   }
@@ -372,6 +696,12 @@ export function stepVoyagePhysics(session, state, dt) {
     dUnits,
     roundedWp,
     grounded,
+    penaltyNotice,
+    labFeedback,
+    lapCompleted,
+    lapNumber: session.rcPool ? session.rcPool.lap : null,
+    totalLaps: session.rcPool ? session.rcPool.totalLaps : null,
+    quadrant: session.rcPool ? session.rcPool.quadrant : null,
     finished: session.finished,
     inSquall: insideSquall,
     squallEntered,
@@ -404,6 +734,90 @@ export function buildVoyageWorld(THREE, route) {
   const group = new THREE.Group();
   group.name = 'voyageWorld';
   const markMeshes = [];
+
+  // RC Pool Arena: square pool walls, quadrant dividers, and central cylindrical buoy
+  if (route.isPoolArena) {
+    const half = route.poolHalfSize || 70;
+    const span = half * 2;
+    const wallThick = 1.8;
+    const wallHeight = 2.6;
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4d6b,
+      roughness: 0.45,
+      metalness: 0.25
+    });
+    const wallTrimMat = new THREE.MeshBasicMaterial({
+      color: 0x38d6f5,
+      transparent: true,
+      opacity: 0.72
+    });
+    const nsWallGeo = new THREE.BoxGeometry(span + wallThick, wallHeight, wallThick);
+    const ewWallGeo = new THREE.BoxGeometry(wallThick, wallHeight, span + wallThick);
+    const nsTrimGeo = new THREE.BoxGeometry(span + wallThick, 0.22, 0.35);
+    const ewTrimGeo = new THREE.BoxGeometry(0.35, 0.22, span + wallThick);
+
+    [
+      { x: 0, z: -half, geo: nsWallGeo, trim: nsTrimGeo },
+      { x: 0, z: half, geo: nsWallGeo, trim: nsTrimGeo },
+      { x: -half, z: 0, geo: ewWallGeo, trim: ewTrimGeo },
+      { x: half, z: 0, geo: ewWallGeo, trim: ewTrimGeo }
+    ].forEach((w) => {
+      const wall = new THREE.Mesh(w.geo, wallMat);
+      wall.position.set(w.x, wallHeight * 0.35, w.z);
+      const trim = new THREE.Mesh(w.trim, wallTrimMat);
+      trim.position.set(w.x, wallHeight * 0.85 + 0.12, w.z);
+      group.add(wall, trim);
+    });
+
+    // Quadrant divider lines (Q1 / Q2 / Q3 / Q4) on the water surface
+    const divMat = new THREE.MeshBasicMaterial({
+      color: 0x6ce5ff,
+      transparent: true,
+      opacity: 0.28
+    });
+    const xLine = new THREE.Mesh(new THREE.BoxGeometry(span - 2, 0.08, 0.35), divMat);
+    xLine.position.y = 0.08;
+    const zLine = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.08, span - 2), divMat);
+    zLine.position.y = 0.08;
+    group.add(xLine, zLine);
+
+    // Central cylindrical buoy + hazard halo
+    const cR = route.centerBuoyRadius || 9;
+    const centerCyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(cR * 0.75, cR * 0.82, 5.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0xff5e6c, roughness: 0.38, metalness: 0.15 })
+    );
+    centerCyl.position.y = 2.2;
+    const centerCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(cR * 0.78, cR * 0.78, 0.9, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf4f9fc, roughness: 0.4 })
+    );
+    centerCap.position.y = 4.5;
+    const centerRing = new THREE.Mesh(
+      new THREE.RingGeometry(cR + 3.5, cR + 5.0, 42),
+      new THREE.MeshBasicMaterial({ color: 0xff5e6c, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+    );
+    centerRing.rotation.x = -Math.PI / 2;
+    centerRing.position.y = 0.16;
+
+    // Ideal smooth arc rounding guide ring around center buoy (R = 36)
+    const arcGuideRing = new THREE.Mesh(
+      new THREE.RingGeometry(35.3, 36.2, 64),
+      new THREE.MeshBasicMaterial({ color: 0x2ee6a6, side: THREE.DoubleSide, transparent: true, opacity: 0.22 })
+    );
+    arcGuideRing.rotation.x = -Math.PI / 2;
+    arcGuideRing.position.y = 0.12;
+
+    // Q1 Start Line bar (from (20, -54) to (54, -20))
+    const startLine = new THREE.Mesh(
+      new THREE.BoxGeometry(48, 0.14, 0.7),
+      new THREE.MeshBasicMaterial({ color: 0x2ee6a6, transparent: true, opacity: 0.65 })
+    );
+    startLine.position.set(37, 0.15, -37);
+    startLine.rotation.y = Math.PI / 4;
+
+    group.add(centerCyl, centerCap, centerRing, arcGuideRing, startLine);
+  }
 
   // Navigational buoys & finish marks
   const bodyGeo = new THREE.CylinderGeometry(1.15, 1.55, 2.2, 16);

@@ -26,9 +26,9 @@ export function getPointOfSail(twa) {
   if (a < 40) {
     return {
       id: 'irons',
-      name: '禁航區',
+      name: '航海禁區',
       en: 'IN IRONS',
-      tip: '船首太接近來風。先落風離開禁航區，再逐漸收帆建立船速。',
+      tip: '船首太接近來風。先落風離開航海禁區，再逐漸收帆建立船速。',
     };
   }
   if (a <= 52) {
@@ -109,7 +109,7 @@ export function diagnoseTrim(actual, ideal, awaDeg, noGo = false) {
     return {
       id: 'luff',
       label: '失去帆力',
-      text: '先落風離開禁航區，單靠收帆無法向正上風前進。',
+      text: '先落風離開航海禁區，單靠收帆無法向正上風前進。',
     };
   }
   if (Math.abs(awaDeg) >= 155) {
@@ -391,6 +391,27 @@ export function sampleSpinnakerSurface(
 }
 
 /**
+ * Compute hydrodynamic rudder-drag braking factor from rudder deflection (deg) and turn rate (deg/s).
+ * Small rudder angles (<= 4 deg) have zero penalty so normal cruising remains smooth;
+ * large deflections / hard-over turns induce nonlinear foil drag and stall braking.
+ */
+export function computeRudderDrag(rudderAngleDeg = 0, turnRateDegPerSec = 0) {
+  const absAngle = Math.abs(rudderAngleDeg || 0);
+  const absTurn = Math.abs(turnRateDegPerSec || 0);
+  const effectiveDeg = clamp(Math.max(absAngle, absTurn * 0.75), 0, 50);
+  const excess = Math.max(0, effectiveDeg - 4);
+  const norm = excess / 36;
+  const dragPenalty = clamp(0.42 * norm * norm + 0.06 * norm, 0, 0.52);
+  const rudderDragFactor = clamp(1 - dragPenalty, 0.48, 1);
+  const rudderBrakePct = Math.round((1 - rudderDragFactor) * 100);
+  return {
+    rudderDragFactor,
+    rudderBrakePct,
+    effectiveRudderDeg: effectiveDeg,
+  };
+}
+
+/**
  * Evaluate full teaching telemetry, sail trim quality, heel, target speed, and force components.
  */
 export function evaluateSailingState(s) {
@@ -426,6 +447,7 @@ export function evaluateSailingState(s) {
   const heel = noGo ? 0 : clamp(heelLoad, 0, 31);
   const excessHeel = Math.max(0, heel - 20);
   const sailDrive = kiteActive ? 0.55 + spin * 1.25 * spinAdv.power * 0.45 : 1;
+  const rudderDrag = computeRudderDrag(s.rudderAngle ?? 0, s.turnRate ?? 0);
   const targetSpeed = noGo
     ? 0
     : Math.min(
@@ -435,7 +457,8 @@ export function evaluateSailingState(s) {
           quality *
           Math.sqrt(area) *
           (1 - excessHeel * 0.015) *
-          sailDrive
+          sailDrive *
+          rudderDrag.rudderDragFactor
       );
 
   // Normalized aerodynamic forces for 3D Sail Force vector visualization
@@ -455,6 +478,8 @@ export function evaluateSailingState(s) {
     noGo,
     heel,
     targetSpeed,
+    rudderDragFactor: rudderDrag.rudderDragFactor,
+    rudderBrakePct: rudderDrag.rudderBrakePct,
     spinAdvice: spinAdv,
     spinTrim: spinTr,
     mainStatus: diagnoseTrim(main, ideal.main, awa.angle, noGo),

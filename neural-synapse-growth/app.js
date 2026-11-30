@@ -60,6 +60,41 @@
     }
   };
 
+  // --- Neural Injury Scenarios Metadata ---
+  const INJURY_SCENARIOS = {
+    none: {
+      subtitleHtml: null,
+      conscious: { text: '清醒', cls: 'status-ok' },
+      autonomic: { text: '自主維持', cls: 'status-ok' },
+      recovery: { text: '正常學習', cls: 'status-ok' },
+      explain: '選擇上方情境，觀察不同腦區神經元受損後，對「意識」與「生命徵象」造成的差異。'
+    },
+    focal: {
+      subtitleHtml: '<span class="hl-coral">局部腦區損傷</span> · 周圍可塑性繞道代償',
+      conscious: { text: '清醒', cls: 'status-ok' },
+      autonomic: { text: '自主維持', cls: 'status-ok' },
+      recovery: { text: '可繞道代償', cls: 'status-warn' },
+      explain: '局部血管阻塞造成少數神經元凋亡（暗紅疤痕區），但周圍健康神經元仍可透過「點擊刺激」或「拖曳牽線」建立繞道突觸，逐步恢復功能。',
+      noticeHtml: '局部損傷：暗紅區神經元已凋亡，試著點擊或拖曳<span class="hl-cyan">周圍健康神經元</span>建立繞道新路！'
+    },
+    vegetative: {
+      subtitleHtml: '<span class="hl-coral">大腦皮質廣泛缺氧</span> · 植物人狀態（腦幹存活）',
+      conscious: { text: '喪失（皮質壞死）', cls: 'status-crit' },
+      autonomic: { text: '自主維持（節律脈動）', cls: 'status-warn' },
+      recovery: { text: '極低（不可逆）', cls: 'status-crit' },
+      explain: '嚴重缺氧使大腦皮質神經元大量凋亡，失去意識與思考能力；但下方「腦幹自律中樞」仍持續規律放電，維持自主呼吸、心跳與睡眠週期（非腦死）。',
+      noticeHtml: '植物人狀態：<span class="hl-coral">大腦皮質</span>無法傳導意識訊號，僅下方<span class="hl-gold">腦幹自律中樞</span>維持心跳與呼吸！'
+    },
+    braindeath: {
+      subtitleHtml: '<span class="hl-coral">全腦與腦幹不可逆受損</span> · 腦死狀態',
+      conscious: { text: '完全喪失', cls: 'status-crit' },
+      autonomic: { text: '停止（需呼吸器）', cls: 'status-crit' },
+      recovery: { text: '無（不可逆）', cls: 'status-crit' },
+      explain: '當全腦與腦幹神經元皆因重創或長期缺氧而壞死時，不僅意識永久喪失，連自主呼吸、心跳調節與腦幹反射（如瞳孔對光反射）也完全停止。',
+      noticeHtml: '腦死狀態：包含<span class="hl-coral">腦幹</span>在內的全腦神經迴路已停止運作，無法維持自主生命徵象。'
+    }
+  };
+
   // --- Deterministic PRNG & Math Helpers ---
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -830,6 +865,23 @@
     connectHeroToMid(heroA, 'A', 6);
     connectHeroToMid(heroB, 'B', 6);
 
+    // Designate a small lower-center cluster of midNodes as Brainstem Autonomic Center
+    const brainstemCandidates = midNodes
+      .map((n, idx) => ({ n, idx, d: Math.hypot(n.x - 40, n.y - 680) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 5);
+    let bsSumX = 0;
+    let bsSumY = 0;
+    for (let i = 0; i < brainstemCandidates.length; i++) {
+      const item = brainstemCandidates[i];
+      item.n.isBrainstem = true;
+      bsSumX += item.n.x;
+      bsSumY += item.n.y;
+    }
+    const bsCenter = brainstemCandidates.length > 0
+      ? { x: bsSumX / brainstemCandidates.length, y: bsSumY / brainstemCandidates.length }
+      : { x: 40, y: 680 };
+
     const allEdges = [...deepEdges, ...midEdges, ...bridgeEdges];
 
     return {
@@ -839,6 +891,7 @@
       deepEdges,
       bridgeEdges,
       allEdges,
+      brainstemCenter: bsCenter,
       totalNeurons: midNodes.length + deepNodes.length + 2,
       totalEdges: allEdges.length + 1
     };
@@ -1023,7 +1076,15 @@
   const modeInteractiveBtn = document.getElementById('modeInteractiveBtn');
   const sleepBtn = document.getElementById('sleepBtn');
   const decayBtn = document.getElementById('decayBtn');
+  const injuryBtn = document.getElementById('injuryBtn');
   const resetBtn = document.getElementById('resetBtn');
+  const injuryPanelEl = document.getElementById('injuryPanel');
+  const injuryRestoreBtn = document.getElementById('injuryRestoreBtn');
+  const injConsciousValEl = document.getElementById('injConsciousVal');
+  const injAutonomicValEl = document.getElementById('injAutonomicVal');
+  const injRecoveryValEl = document.getElementById('injRecoveryVal');
+  const injuryExplainEl = document.getElementById('injuryExplain');
+  const injuryScenarioBtns = document.querySelectorAll('.injury-scenario-btn');
   const plasticityFillEl = document.getElementById('plasticityFill');
   const plasticityPctLabelEl = document.getElementById('plasticityPctLabel');
   const myelinFillEl = document.getElementById('myelinFill');
@@ -1043,6 +1104,12 @@
     showCompare: false,
     isAnxious: false,
     isPresenting: false,
+    injuryMode: 'none',
+    showInjuryPanel: false,
+    heroADamaged: false,
+    heroBDamaged: false,
+    autonomicTimer: 0,
+    focalCenter: { x: -480, y: -180, r: 470 },
     activeTopic: null,
     displayProgress: 0.16,
     targetProgress: 0.16,
@@ -1203,10 +1270,23 @@
     state.ripples.length = 0;
     state.macroSparks.length = 0;
     state.isUserCamera = false;
+    state.injuryMode = 'none';
+    state.heroADamaged = false;
+    state.heroBDamaged = false;
+    state.autonomicTimer = 0;
 
+    for (let i = 0; i < macroNet.midNodes.length; i++) {
+      macroNet.midNodes[i].damaged = false;
+      macroNet.midNodes[i].activation = 0;
+    }
+    for (let i = 0; i < macroNet.deepNodes.length; i++) {
+      macroNet.deepNodes[i].damaged = false;
+      macroNet.deepNodes[i].activation = 0;
+    }
     for (let i = 0; i < macroNet.allEdges.length; i++) {
       const e = macroNet.allEdges[i];
       e.manualBoost = 0;
+      e.damaged = false;
       if (instant) e.growth = e.isBaseline ? 1 : 0;
     }
 
@@ -1223,25 +1303,158 @@
     syncUI();
   }
 
+  function isNodeDamaged(hit) {
+    if (!hit) return false;
+    if (hit.kind === 'heroA') return state.heroADamaged;
+    if (hit.kind === 'heroB') return state.heroBDamaged;
+    return Boolean(hit.node && hit.node.damaged);
+  }
+
+  function isEdgeDamaged(e) {
+    if (!e) return false;
+    if (e.damaged) return true;
+    if (e.layer === 'mid') {
+      return Boolean(macroNet.midNodes[e.aIdx]?.damaged || macroNet.midNodes[e.bIdx]?.damaged);
+    }
+    if (e.layer === 'deep') {
+      return Boolean(macroNet.deepNodes[e.aIdx]?.damaged || macroNet.deepNodes[e.bIdx]?.damaged);
+    }
+    if (e.layer === 'bridge') {
+      const heroDamaged = e.heroId === 'A' ? state.heroADamaged : state.heroBDamaged;
+      return Boolean(heroDamaged || macroNet.midNodes[e.bIdx]?.damaged);
+    }
+    return false;
+  }
+
+  function applyInjuryMode(mode) {
+    clearInputState();
+    state.injuryMode = mode || 'none';
+    state.autonomicTimer = 0;
+    state.decayNoticeUntil = 0;
+    state.sleepReplayUntil = 0;
+
+    // Clear previous damage markers
+    state.heroADamaged = false;
+    state.heroBDamaged = false;
+    for (let i = 0; i < macroNet.midNodes.length; i++) {
+      macroNet.midNodes[i].damaged = false;
+      macroNet.midNodes[i].activation = 0;
+    }
+    for (let i = 0; i < macroNet.deepNodes.length; i++) {
+      macroNet.deepNodes[i].damaged = false;
+      macroNet.deepNodes[i].activation = 0;
+    }
+    for (let i = 0; i < macroNet.allEdges.length; i++) {
+      macroNet.allEdges[i].damaged = false;
+    }
+
+    if (mode === 'none') {
+      syncUI();
+      return;
+    }
+
+    state.mode = 'interactive';
+    state.isPaused = false;
+    state.viewMode = 'overview';
+    state.isUserCamera = false;
+    state.impulses.length = 0;
+    state.macroSparks.length = 0;
+
+    if (mode === 'focal') {
+      const { x: fx, y: fy, r: fr } = state.focalCenter;
+      const markFocal = (nodes) => {
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n.isBrainstem) continue;
+          if (Math.hypot(n.x - fx, n.y - fy) <= fr) {
+            n.damaged = true;
+          }
+        }
+      };
+      markFocal(macroNet.midNodes);
+      markFocal(macroNet.deepNodes);
+      // Ensure at least baseline + partial network is visible around the lesion so students can detour
+      if (state.targetProgress < 0.52) state.targetProgress = 0.52;
+      for (let i = state.customEdges.length - 1; i >= 0; i--) {
+        const ce = state.customEdges[i];
+        if (isNodeDamaged(ce.startHit) || isNodeDamaged(ce.targetHit)) {
+          state.customEdges.splice(i, 1);
+        }
+      }
+      audio.playDecayTone();
+    } else if (mode === 'vegetative' || mode === 'braindeath') {
+      const killBrainstem = mode === 'braindeath';
+      state.heroADamaged = true;
+      state.heroBDamaged = true;
+      state.targetProgress = 0.16;
+      state.targetMyelin = 0;
+      state.isFused = false;
+      state.customEdges.length = 0;
+      state.lastFiredNode = null;
+      state.focusedPathway = null;
+
+      for (let i = 0; i < macroNet.midNodes.length; i++) {
+        const n = macroNet.midNodes[i];
+        n.damaged = killBrainstem ? true : !n.isBrainstem;
+      }
+      for (let i = 0; i < macroNet.deepNodes.length; i++) {
+        macroNet.deepNodes[i].damaged = true;
+      }
+      audio.playDecayTone();
+    }
+
+    for (let i = 0; i < macroNet.allEdges.length; i++) {
+      const e = macroNet.allEdges[i];
+      if (isEdgeDamaged(e)) {
+        e.damaged = true;
+        e.manualBoost = 0;
+      } else if (mode === 'vegetative' && e.layer === 'mid') {
+        // Keep intact brainstem-to-brainstem edges connected so autonomic rhythm can propagate
+        const aBs = macroNet.midNodes[e.aIdx]?.isBrainstem;
+        const bBs = macroNet.midNodes[e.bIdx]?.isBrainstem;
+        if (aBs && bBs) e.manualBoost = 1;
+      }
+    }
+
+    const goal = getCameraGoal();
+    state.camX = goal.x;
+    state.camY = goal.y;
+    state.camZoom = goal.zoom;
+    syncUI();
+  }
+
+  function toggleInjuryPanel(forceOpen) {
+    state.showInjuryPanel = typeof forceOpen === 'boolean' ? forceOpen : !state.showInjuryPanel;
+    syncUI();
+  }
+
   let lastAdvanceTs = 0;
   function stimulateLearning(deltaP = 0.14, deltaM = 0.24) {
     const now = performance.now();
     if (now - lastAdvanceTs < 140) return;
     lastAdvanceTs = now;
+    if (state.injuryMode === 'vegetative' || state.injuryMode === 'braindeath') {
+      state.decayNoticeHtml = '大腦皮質神經元已廣泛壞死，單純外部刺激無法重建意識迴路。';
+      state.decayNoticeUntil = now + 3200;
+      syncUI();
+      return;
+    }
     state.lastPracticeTs = now;
     state.decayNoticeUntil = 0;
     state.isUserCamera = false;
 
-    // Also stimulate 4 distributed neurons across the macro network so the whole brain learns together
+    // Also stimulate 4 distributed healthy neurons across the macro network so the whole brain learns together
     const midLen = macroNet.midNodes.length;
-    for (let s = 0; s < 4 && midLen > 0; s++) {
+    for (let s = 0, tries = 0; s < 4 && tries < 24 && midLen > 0; tries++) {
       const idx = Math.floor(Math.random() * midLen);
       const n = macroNet.midNodes[idx];
+      if (n.damaged) continue;
+      s++;
       n.activation = 1.0;
       state.ripples.push({ x: n.x, y: n.y, age: 0, maxAge: 1.0, isGold: state.goldMix > 0.5 });
       for (let k = 0; k < n.edgeIndices.length; k++) {
         const e = macroNet.midEdges[n.edgeIndices[k]];
-        if (e.growth < 0.99 && e.manualBoost < 1) {
+        if (!isEdgeDamaged(e) && e.growth < 0.99 && e.manualBoost < 1) {
           e.manualBoost = 1;
           break;
         }
@@ -1334,6 +1547,14 @@
   function triggerSleep() {
     const now = performance.now();
     clearInputState();
+    if (state.injuryMode === 'vegetative' || state.injuryMode === 'braindeath') {
+      state.decayNoticeHtml = state.injuryMode === 'vegetative'
+        ? '植物人雖保留腦幹睡眠-清醒週期，但皮質神經元已壞死，無法透過睡眠鞏固學習迴路。'
+        : '腦幹與全腦已停止運作，無法進行睡眠週期或突觸鞏固。';
+      state.decayNoticeUntil = now + 3200;
+      syncUI();
+      return;
+    }
     state.lastPracticeTs = now;
     if (state.isAnxious) {
       setAnxiousMode(false);
@@ -1392,15 +1613,48 @@
 
   function syncUI() {
     const phase = getPhaseInfo(state.targetProgress, state.targetMyelin);
+    const injInfo = INJURY_SCENARIOS[state.injuryMode] || INJURY_SCENARIOS.none;
     const now = performance.now();
-    stageSubtitleEl.innerHTML = phase.subtitleHtml;
+    stageSubtitleEl.innerHTML = injInfo.subtitleHtml || phase.subtitleHtml;
 
     if (now < state.decayNoticeUntil && state.decayNoticeHtml) {
       bottomCaptionEl.innerHTML = state.decayNoticeHtml;
+    } else if (state.injuryMode !== 'none' && injInfo.noticeHtml) {
+      bottomCaptionEl.innerHTML = injInfo.noticeHtml;
     } else if (state.isAnxious && !state.isFused) {
       bottomCaptionEl.innerHTML = '高壓焦慮（皮質醇干擾）：訊號雜訊增加，生長錐變得<span class="hl-coral">猶豫不穩</span>；試著切換回專注！';
     } else {
       bottomCaptionEl.innerHTML = phase.captionHtml;
+    }
+
+    if (injuryBtn) {
+      const activeInj = state.showInjuryPanel || state.injuryMode !== 'none';
+      injuryBtn.classList.toggle('is-active', activeInj);
+      injuryBtn.setAttribute('aria-pressed', String(activeInj));
+    }
+    if (injuryPanelEl) {
+      injuryPanelEl.hidden = !state.showInjuryPanel;
+    }
+    if (injConsciousValEl) {
+      injConsciousValEl.textContent = injInfo.conscious.text;
+      injConsciousValEl.className = `inj-stat-val ${injInfo.conscious.cls}`;
+    }
+    if (injAutonomicValEl) {
+      injAutonomicValEl.textContent = injInfo.autonomic.text;
+      injAutonomicValEl.className = `inj-stat-val ${injInfo.autonomic.cls}`;
+    }
+    if (injRecoveryValEl) {
+      injRecoveryValEl.textContent = injInfo.recovery.text;
+      injRecoveryValEl.className = `inj-stat-val ${injInfo.recovery.cls}`;
+    }
+    if (injuryExplainEl) {
+      injuryExplainEl.textContent = injInfo.explain;
+    }
+    if (injuryScenarioBtns && injuryScenarioBtns.length) {
+      for (let i = 0; i < injuryScenarioBtns.length; i++) {
+        const btn = injuryScenarioBtns[i];
+        btn.classList.toggle('is-active', btn.dataset.injury === state.injuryMode);
+      }
     }
 
     const pctDisplay = Math.round(state.displayProgress * 100);
@@ -1592,9 +1846,15 @@
 
   function createCustomSynapse(nodeA, nodeB) {
     if (!nodeA || !nodeB || isSameNodeHit(nodeA, nodeB)) return;
+    if (isNodeDamaged(nodeA) || isNodeDamaged(nodeB)) {
+      state.decayNoticeHtml = '受損凋亡的神經元無法長出軸突生長錐或建立新突觸；請改從<span class="hl-cyan">健康神經元</span>牽線繞道！';
+      state.decayNoticeUntil = performance.now() + 3000;
+      state.ripples.push({ x: nodeB.x, y: nodeB.y, age: 0, maxAge: 0.7, isDamaged: true });
+      syncUI();
+      return;
+    }
     const existing = state.customEdges.find((ce) =>
-      (isSameNodeHit(ce.startHit, nodeA) && isSameNodeHit(ce.targetHit, nodeB)) ||
-      (isSameNodeHit(ce.startHit, nodeB) && isSameNodeHit(ce.targetHit, nodeA))
+      isSameNodeHit(ce.startHit, nodeA) && isSameNodeHit(ce.targetHit, nodeB)
     );
     if (existing) {
       if (!existing.isFused) {
@@ -1656,15 +1916,13 @@
     if (!hit) return;
     const seen = visited || new Set([nodeHitKey(hit)]);
 
-    // 1) Propagate through all connected user-designated custom pathways
+    // 1) Propagate unidirectionally through connected user-designated pathways (Axon -> Dendrite)
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];
       if (!ce.isFused) continue;
-      const fromStart = isSameNodeHit(ce.startHit, hit);
-      const fromTarget = isSameNodeHit(ce.targetHit, hit);
-      if (!fromStart && !fromTarget) continue;
+      if (!isSameNodeHit(ce.startHit, hit)) continue;
 
-      const destHit = fromStart ? ce.targetHit : ce.startHit;
+      const destHit = ce.targetHit;
       const destKey = nodeHitKey(destHit);
       if (seen.has(destKey)) continue;
       seen.add(destKey);
@@ -1673,7 +1931,7 @@
         state.macroSparks.push({
           edge: ce,
           t: 0,
-          reverse: fromTarget,
+          reverse: false,
           speed: 1.6 + ce.myelin * 0.8,
           destHit,
           hopsLeft,
@@ -1682,18 +1940,18 @@
       }
     }
 
-    // 2) Propagate through connected macro network edges
+    // 2) Propagate unidirectionally through connected macro network edges (aIdx Axon -> bIdx Dendrite)
     if (hit.kind === 'mid' || hit.kind === 'deep') {
       const node = hit.node;
       const edges = hit.kind === 'mid' ? macroNet.midEdges : macroNet.deepEdges;
       const nodes = hit.kind === 'mid' ? macroNet.midNodes : macroNet.deepNodes;
       for (let k = 0; k < node.edgeIndices.length; k++) {
         const e = edges[node.edgeIndices[k]];
-        if (e.growth < 0.99) continue;
-        const fromA = e.aIdx === hit.index;
-        const neighborIdx = fromA ? e.bIdx : e.aIdx;
+        if (e.growth < 0.99 || isEdgeDamaged(e)) continue;
+        if (e.aIdx !== hit.index) continue;
+        const neighborIdx = e.bIdx;
         const neighborNode = nodes[neighborIdx];
-        if (!neighborNode) continue;
+        if (!neighborNode || neighborNode.damaged) continue;
 
         const destHit = {
           kind: hit.kind,
@@ -1711,7 +1969,7 @@
           state.macroSparks.push({
             edge: e,
             t: 0,
-            reverse: !fromA,
+            reverse: false,
             speed: 1.45 + Math.random() * 0.45,
             destHit,
             hopsLeft,
@@ -1723,9 +1981,9 @@
       const heroId = hit.kind === 'heroA' ? 'A' : 'B';
       for (let i = 0; i < macroNet.bridgeEdges.length; i++) {
         const e = macroNet.bridgeEdges[i];
-        if (e.heroId !== heroId || e.growth < 0.99) continue;
+        if (e.heroId !== heroId || e.growth < 0.99 || isEdgeDamaged(e)) continue;
         const neighborNode = macroNet.midNodes[e.bIdx];
-        if (!neighborNode) continue;
+        if (!neighborNode || neighborNode.damaged) continue;
         const destHit = {
           kind: 'mid',
           index: e.bIdx,
@@ -1755,14 +2013,22 @@
   function stimulateNode(hit) {
     if (!hit) return;
     const now = performance.now();
+    if (isNodeDamaged(hit)) {
+      state.ripples.push({ x: hit.x, y: hit.y, age: 0, maxAge: 0.85, isDamaged: true });
+      state.decayNoticeHtml = state.injuryMode === 'braindeath'
+        ? '全腦與腦幹神經元已停止運作，無法產生動作電位。'
+        : '此區神經元已因缺氧或重創凋亡，無法傳遞訊號（成熟神經元幾乎無法再生）。';
+      state.decayNoticeUntil = now + 3000;
+      audio.playDecayTone();
+      syncUI();
+      return;
+    }
     state.ripples.push({ x: hit.x, y: hit.y, age: 0, maxAge: 1.15, isGold: false });
 
-    // Advance any custom target pathways attached to this neuron
+    // Advance outgoing custom target pathways (Axon -> Dendrite) attached to this neuron
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];
-      const fromStart = isSameNodeHit(ce.startHit, hit);
-      const fromTarget = isSameNodeHit(ce.targetHit, hit);
-      if (fromStart || fromTarget) {
+      if (isSameNodeHit(ce.startHit, hit)) {
         state.focusedPathway = ce;
         if (!ce.isFused) {
           ce.targetProgress = Math.min(1.0, ce.targetProgress + 0.16);
@@ -1803,11 +2069,11 @@
     const edges = hit.kind === 'mid' ? macroNet.midEdges : macroNet.deepEdges;
     node.activation = 1.0;
 
-    // Wire up to 3 unlinked edges attached to this neuron
+    // Wire up to 3 unlinked outgoing axon edges attached to this neuron
     let newWires = 0;
     for (let k = 0; k < node.edgeIndices.length && newWires < 3; k++) {
       const e = edges[node.edgeIndices[k]];
-      if (e.growth < 0.99 && e.manualBoost < 1) {
+      if (e.aIdx === hit.index && !isEdgeDamaged(e) && e.growth < 0.99 && e.manualBoost < 1) {
         e.manualBoost = 1;
         newWires++;
       }
@@ -2066,8 +2332,26 @@
   sleepBtn.addEventListener('click', triggerSleep);
   decayBtn.addEventListener('click', triggerDecay);
 
+  if (injuryBtn) {
+    injuryBtn.addEventListener('click', () => toggleInjuryPanel());
+  }
+  if (injuryRestoreBtn) {
+    injuryRestoreBtn.addEventListener('click', () => {
+      applyInjuryMode('none');
+      state.showInjuryPanel = false;
+      syncUI();
+    });
+  }
+  for (let i = 0; i < injuryScenarioBtns.length; i++) {
+    injuryScenarioBtns[i].addEventListener('click', () => {
+      const m = injuryScenarioBtns[i].dataset.injury || 'none';
+      applyInjuryMode(state.injuryMode === m ? 'none' : m);
+    });
+  }
+
   resetBtn.addEventListener('click', () => {
     state.isPaused = false;
+    state.showInjuryPanel = false;
     resetSimulation(true);
   });
 
@@ -2154,14 +2438,17 @@
   }
 
   function drawHeroNeuron(neuron, time, goldT, isTargetNeuron) {
-    const mainCol = mixColor(RGB_CYAN, RGB_GOLD, goldT);
-    const coreCol = mixColor(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT);
+    const isDamaged = isTargetNeuron ? state.heroBDamaged : state.heroADamaged;
+    const mainCol = isDamaged ? 'rgba(148, 163, 184, 0.35)' : mixColor(RGB_CYAN, RGB_GOLD, goldT);
+    const coreCol = isDamaged ? 'rgba(251, 113, 133, 0.35)' : mixColor(RGB_CYAN_CORE, RGB_GOLD_CORE, goldT);
     const somaScale = lerp(1, 0.78, goldT);
 
+    ctx.save();
+    if (isDamaged) ctx.globalAlpha = 0.28;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    ctx.strokeStyle = mixRgba(RGB_CYAN, RGB_GOLD, goldT, 0.24);
+    ctx.strokeStyle = isDamaged ? 'rgba(251, 113, 133, 0.14)' : mixRgba(RGB_CYAN, RGB_GOLD, goldT, 0.24);
     ctx.lineWidth = 9.5;
     ctx.stroke(neuron.trunkPath);
     ctx.lineWidth = 5.4;
@@ -2213,8 +2500,9 @@
     const nr = neuron.nucleusOffset.r * somaScale * (1 + Math.sin(time * 1.8) * 0.04);
     ctx.beginPath();
     ctx.arc(nx, ny, nr, 0, Math.PI * 2);
-    ctx.fillStyle = mixRgba([186, 248, 255], [255, 251, 214], goldT, 0.9);
+    ctx.fillStyle = isDamaged ? 'rgba(251, 113, 133, 0.45)' : mixRgba([186, 248, 255], [255, 251, 214], goldT, 0.9);
     ctx.fill();
+    ctx.restore();
   }
 
   function drawDetourPathway(time) {
@@ -2658,20 +2946,38 @@
       ctx.beginPath();
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
-        if (e.growth >= 0.05) continue;
+        if (e.damaged || e.growth >= 0.05) continue;
         if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
             Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
         ctx.moveTo(e.ax, e.ay);
         ctx.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
       }
       ctx.stroke();
+
+      // 1b) Damaged / severed edges (crimson-ash dashed scars, scaled for overview visibility)
+      if (state.injuryMode !== 'none') {
+        const scarScale = 1 / Math.max(0.22, state.camZoom);
+        ctx.setLineDash([6 * scarScale * 0.45, 7 * scarScale * 0.45]);
+        ctx.strokeStyle = `rgba(251, 113, 133, ${(isDeep ? 0.34 : 0.62).toFixed(3)})`;
+        ctx.lineWidth = (isDeep ? 1.1 : 1.75) * Math.min(3.5, scarScale * 0.55);
+        ctx.beginPath();
+        for (let i = 0; i < edges.length; i++) {
+          const e = edges[i];
+          if (!e.damaged) continue;
+          if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
+              Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
+          ctx.moveTo(e.ax, e.ay);
+          ctx.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
 
       // 2) Connected edges (3-layer luminous tube matching Hero & custom fibers)
       ctx.beginPath();
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
-        if (e.growth < 0.99) continue;
+        if (e.damaged || e.growth < 0.99) continue;
         if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
             Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
         ctx.moveTo(e.ax, e.ay);
@@ -2690,10 +2996,24 @@
       ctx.lineWidth = (isDeep ? 1.0 : 1.75) + mBoost * 0.35;
       ctx.stroke();
 
+      // 2b) Unidirectional synaptic terminal bouton at dendrite end (mid/bridge layers)
+      if (!isDeep) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${(0.82 * baseAlpha).toFixed(3)})`;
+        ctx.beginPath();
+        for (let i = 0; i < edges.length; i++) {
+          const e = edges[i];
+          if (e.damaged || e.growth < 0.99) continue;
+          if (e.bx < viewMinX - 80 || e.bx > viewMaxX + 80 || e.by < viewMinY - 80 || e.by > viewMaxY + 80) continue;
+          ctx.moveTo(e.bx + 4.2, e.by);
+          ctx.arc(e.bx, e.by, 4.2, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+
       // 3) Actively growing sprouts (0.05 <= growth < 0.99, same 3-layer luminous style)
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
-        if (e.growth < 0.05 || e.growth >= 0.99) continue;
+        if (e.damaged || e.growth < 0.05 || e.growth >= 0.99) continue;
         if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
             Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
         const t = e.growth;
@@ -2733,7 +3053,7 @@
       const pad = n.size * 0.6;
       if (n.x + pad < viewMinX || n.x - pad > viewMaxX || n.y + pad < viewMinY || n.y - pad > viewMaxY) continue;
       const act = n.activation || 0;
-      const a = zoomAlpha * (0.42 + act * 0.5);
+      const a = n.damaged ? 0.14 : zoomAlpha * (0.42 + act * 0.5);
       ctx.globalAlpha = clamp(a, 0, 1);
       const half = n.size * 0.5;
       ctx.drawImage(SPRITES.macroDeep[n.spriteIdx], n.x - half, n.y - half, n.size, n.size);
@@ -2749,17 +3069,75 @@
       const pad = n.size * 0.6;
       if (n.x + pad < viewMinX || n.x - pad > viewMaxX || n.y + pad < viewMinY || n.y - pad > viewMaxY) continue;
       const act = n.activation || 0;
-      ctx.globalAlpha = 1.0;
+      ctx.globalAlpha = n.damaged ? 0.20 : 1.0;
       const half = n.size * 0.5;
       ctx.drawImage(SPRITES.macroMid[n.spriteIdx], n.x - half, n.y - half, n.size, n.size);
 
-      if (act > 0.08) {
+      if (n.damaged) {
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.size * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(136, 19, 55, 0.35)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+        ctx.lineWidth = 3.6;
+        ctx.stroke();
+      } else if (act > 0.08) {
         ctx.globalAlpha = act * 0.65 * zoomAlpha;
         const r = n.size * (0.45 + (1 - act) * 0.25);
-        ctx.drawImage(SPRITES.somaCyan, n.x - r, n.y - r, r * 2, r * 2);
+        const auraSprite = (state.injuryMode === 'vegetative' && n.isBrainstem) ? SPRITES.somaGold : SPRITES.somaCyan;
+        ctx.drawImage(auraSprite, n.x - r, n.y - r, r * 2, r * 2);
       }
     }
     ctx.globalAlpha = 1;
+
+    // Focal Stroke lesion boundary & label
+    if (state.injuryMode === 'focal') {
+      const { x: fx, y: fy, r: fr } = state.focalCenter;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
+      ctx.save();
+      const grad = ctx.createRadialGradient(fx, fy, fr * 0.15, fx, fy, fr);
+      grad.addColorStop(0, 'rgba(159, 18, 57, 0.22)');
+      grad.addColorStop(0.75, 'rgba(159, 18, 57, 0.10)');
+      grad.addColorStop(1, 'rgba(159, 18, 57, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.setLineDash([14, 10]);
+      ctx.strokeStyle = `rgba(251, 113, 133, ${(0.45 + pulse * 0.22).toFixed(3)})`;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '700 32px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(254, 205, 211, 0.92)';
+      ctx.fillText('局部缺血受損區（細胞凋亡）', fx, fy + fr + 48);
+      ctx.restore();
+    }
+
+    // Brainstem Autonomic Center callout ring in Vegetative State
+    if (state.injuryMode === 'vegetative' && macroNet.brainstemCenter) {
+      const bs = macroNet.brainstemCenter;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.8);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bs.x, bs.y, 260 + pulse * 18, 0, Math.PI * 2);
+      ctx.setLineDash([10, 8]);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${(0.48 + pulse * 0.25).toFixed(3)})`;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '700 30px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.92)';
+      ctx.fillText('腦幹自律中樞（呼吸・心跳）', bs.x, bs.y + 315);
+      ctx.restore();
+    }
 
     // Ambient action potentials only run in auto-guided mode (quiet when idle in sandbox)
     if (state.mode === 'auto' && !state.isPaused) {
@@ -2796,10 +3174,14 @@
     for (let i = 0; i < state.ripples.length; i++) {
       const rp = state.ripples[i];
       const p = rp.age / rp.maxAge;
-      const radius = 24 + p * 210;
+      const radius = 24 + p * (rp.isDamaged ? 95 : 210);
       ctx.beginPath();
       ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(56, 217, 245, ${(1 - p) * 0.78})`;
+      ctx.strokeStyle = rp.isDamaged
+        ? `rgba(251, 113, 133, ${(1 - p) * 0.65})`
+        : rp.isGold
+          ? `rgba(251, 191, 36, ${(1 - p) * 0.78})`
+          : `rgba(56, 217, 245, ${(1 - p) * 0.78})`;
       ctx.lineWidth = 2.6 * (1 - p * 0.5);
       ctx.stroke();
     }
@@ -2865,14 +3247,32 @@
         }
         ctx.stroke();
         ctx.restore();
-      } else if (ce.fusionAge < 0.75) {
-        const burstT = clamp(ce.fusionAge / 0.75, 0, 1);
-        const r = 10 + burstT * 28;
+      } else {
+        // Synaptic terminal bouton & unidirectional arrow at postsynaptic dendrite tip
+        const ang = Math.atan2(ce.by - ce.cy, ce.bx - ce.cx);
+        const arrowScale = Math.min(2.4, 1 / Math.max(0.32, state.camZoom));
+        ctx.save();
+        ctx.translate(ce.bx, ce.by);
+        ctx.rotate(ang);
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.95)';
         ctx.beginPath();
-        ctx.arc(ce.bx, ce.by, r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(165, 243, 252, ${((1 - burstT) * 0.85).toFixed(3)})`;
-        ctx.lineWidth = 2.0 * (1 - burstT * 0.5);
-        ctx.stroke();
+        ctx.moveTo(2 * arrowScale, 0);
+        ctx.lineTo(-10 * arrowScale, -5.5 * arrowScale);
+        ctx.lineTo(-7.5 * arrowScale, 0);
+        ctx.lineTo(-10 * arrowScale, 5.5 * arrowScale);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        if (ce.fusionAge < 0.75) {
+          const burstT = clamp(ce.fusionAge / 0.75, 0, 1);
+          const r = 10 + burstT * 28;
+          ctx.beginPath();
+          ctx.arc(ce.bx, ce.by, r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(165, 243, 252, ${((1 - burstT) * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 2.0 * (1 - burstT * 0.5);
+          ctx.stroke();
+        }
       }
     }
 
@@ -2903,6 +3303,21 @@
 
       const tipR = (state.wireDrag.targetNode ? 22 : 15) / Math.max(0.25, state.camZoom);
       ctx.drawImage(SPRITES.sparkCyan, tx - tipR, ty - tipR, tipR * 2, tipR * 2);
+
+      const dragAng = Math.atan2(ty - cy, tx - cx);
+      const arrS = 1 / Math.max(0.28, state.camZoom);
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(dragAng);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(4 * arrS, 0);
+      ctx.lineTo(-10 * arrS, -6 * arrS);
+      ctx.lineTo(-7 * arrS, 0);
+      ctx.lineTo(-10 * arrS, 6 * arrS);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
     // Hebbian primed neuron ring (click another neuron to wire!)
@@ -3087,11 +3502,11 @@
 
     // Update dynamic macro network synaptogenesis continuously (not only the target neuron!)
     const globalPlasticity = clamp((state.displayProgress - 0.16) / 0.84, 0, 1) * 0.88 + state.myelinLevel * 0.12;
-    let connectedCount = state.isFused ? 1 : 0;
+    let connectedCount = (state.isFused && !state.heroADamaged && !state.heroBDamaged) ? 1 : 0;
     const allEdges = macroNet.allEdges;
     for (let i = 0; i < allEdges.length; i++) {
       const e = allEdges[i];
-      const unlocked = e.isBaseline || e.manualBoost > 0.5 || globalPlasticity >= e.unlockThreshold;
+      const unlocked = !e.damaged && (e.isBaseline || e.manualBoost > 0.5 || globalPlasticity >= e.unlockThreshold);
       const targetG = unlocked ? 1 : 0;
       if (Math.abs(e.growth - targetG) > 0.002) {
         const rate = targetG > e.growth ? (e.manualBoost > 0.5 ? 4.2 : 1.8) : 2.6;
@@ -3099,7 +3514,22 @@
       } else {
         e.growth = targetG;
       }
-      if (e.growth >= 0.99) connectedCount++;
+      if (!e.damaged && e.growth >= 0.99) connectedCount++;
+    }
+
+    // Autonomous brainstem heartbeat/breathing rhythm in Vegetative State
+    if (state.injuryMode === 'vegetative') {
+      state.autonomicTimer += dt;
+      if (state.autonomicTimer >= 1.25) {
+        state.autonomicTimer = 0;
+        for (let i = 0; i < macroNet.midNodes.length; i++) {
+          const n = macroNet.midNodes[i];
+          if (n.isBrainstem && !n.damaged) {
+            n.activation = 1.0;
+            state.ripples.push({ x: n.x, y: n.y, age: 0, maxAge: 1.0, isGold: true });
+          }
+        }
+      }
     }
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];

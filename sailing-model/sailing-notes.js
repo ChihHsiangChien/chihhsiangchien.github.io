@@ -75,17 +75,17 @@ export const SAILING_NOTES = [
     level: 'core',
     levelLabel: '核心操船 · 上風策略',
     kicker: '04 / NO-GO ZONE & VMG',
-    title: '禁航區與 Z 字形搶風',
-    analogy: '就像爬陡坡不能直直往上衝而要走之字形山路：帆船無法直指來風 ±40° 內的「禁航區」，必須走約 45° 的 Z 字形折帆（Tacking）靠近上風終點。',
+    title: '航海禁區與 Z 字形搶風',
+    analogy: '就像爬陡坡不能直直往上衝而要走之字形山路：帆船無法直指來風 ±40° 內的「航海禁區」，必須走約 45° 的 Z 字形折帆（Tacking）靠近上風終點。',
     summary:
-      '船首一旦進入正對來風的紅色 ±40° 禁航區，帆面升力歸零並劇烈拍動（In Irons）。這也是「有效上風速度（VMG）」的重要性：把船頭保持在約 45° 全速前進，上風推進反而比硬擠 35° 快得多！',
+      '船首一旦進入正對來風的紅色 ±40° 航海禁區，帆面升力歸零並劇烈拍動（In Irons）。這也是「有效上風速度（VMG）」的重要性：把船頭保持在約 45° 全速前進，上風推進反而比硬擠 35° 快得多！',
     steps: [
       '先點擊下方「45° 迎風」建立 5–7 kn 船速，記住左側儀表的 VMG 數值。',
-      '拖曳左側戰術雷達把船首轉向 0° 禁航區，感受帆面空拍與船速驟降。',
-      '點擊下方「↶ Tack 迎風換舷」，觀察 3D 動畫如何帶著慣性俐落切過禁航區換到另一舷。',
+      '拖曳左側戰術雷達把船首轉向 0° 航海禁區，感受帆面空拍與船速驟降。',
+      '點擊下方「↶ Tack 迎風換舷」，觀察 3D 動畫如何帶著慣性俐落切過航海禁區換到另一舷。',
     ],
-    pitfall: '切記在禁航區失速後船舵會無效！執行 Tack 前一定要先確保有足夠初始船速。',
-    goalHint: '點擊下方「Tack 迎風換舷」示範一次，或完成切過 0° 禁航區的轉向動作',
+    pitfall: '切記在航海禁區失速後船舵會無效！執行 Tack 前一定要先確保有足夠初始船速。',
+    goalHint: '點擊下方「Tack 迎風換舷」示範一次，或完成切過 0° 航海禁區的轉向動作',
     preset: { windFrom: 45, heading: 0, windSpeed: 14, auto: true, showApparent: true, showForces: true, view: 'orbit' },
   },
   {
@@ -231,7 +231,7 @@ export function renderLessonIllustration(noteId) {
           <g transform="translate(155, 108)">
             <circle r="66" fill="rgba(56,214,245,0.06)" stroke="rgba(110,195,224,0.28)" stroke-width="1.2"/>
             <path d="M0 0 L-42 -51 A66 66 0 0 1 42 -51 Z" fill="rgba(255,94,108,0.24)" stroke="#ff5e6c" stroke-width="1"/>
-            <text y="-38" text-anchor="middle" fill="#ff7a85" font-size="9.5" font-weight="700">禁航區 ±40°</text>
+            <text y="-38" text-anchor="middle" fill="#ff7a85" font-size="9.5" font-weight="700">航海禁區 ±40°</text>
             <text x="68" y="-30" fill="#e9f4fa" font-size="10">45° 迎風 (收緊)</text>
             <text x="74" y="4" fill="#2ee6a6" font-size="10" font-weight="700">90° 側風 (半放)</text>
             <text x="66" y="42" fill="#ffb443" font-size="10">135° 側順風 (大放)</text>
@@ -287,12 +287,12 @@ export function renderLessonIllustration(noteId) {
 
     case 'note-04':
       return `
-        <svg viewBox="0 0 540 190" role="img" aria-label="禁航區與 Z 字形搶風路徑圖解">
+        <svg viewBox="0 0 540 190" role="img" aria-label="航海禁區與 Z 字形搶風路徑圖解">
           <rect width="540" height="190" rx="10" fill="#04101b"/>
           <text x="150" y="22" text-anchor="middle" fill="#38d6f5" font-size="11" font-weight="700">▼ 真風從正北吹來</text>
           <!-- No-go wedge -->
           <path d="M150 165 L95 45 A130 130 0 0 1 205 45 Z" fill="rgba(255,94,108,0.18)" stroke="#ff5e6c" stroke-dasharray="4 3"/>
-          <text x="150" y="76" text-anchor="middle" fill="#ff7a85" font-size="10.5" font-weight="700">禁航區 ±40°</text>
+          <text x="150" y="76" text-anchor="middle" fill="#ff7a85" font-size="10.5" font-weight="700">航海禁區 ±40°</text>
           <text x="150" y="92" text-anchor="middle" fill="#ff7a85" font-size="9.5">直衝會失速空拍</text>
           <!-- Zigzag Beat Path -->
           <polyline points="150,165 230,115 108,65 150,35" fill="none" stroke="#2ee6a6" stroke-width="2.8"/>
@@ -357,7 +357,7 @@ export function renderLessonIllustration(noteId) {
             <text x="118" y="40" text-anchor="middle" fill="#38d6f5" font-size="10">▼ 來風</text>
             <path d="M62 130 C76 80 160 80 174 130" fill="none" stroke="#2ee6a6" stroke-width="2.6" stroke-dasharray="4 3"/>
             <path d="M174 130l-7-6m7 6l1-9" stroke="#2ee6a6" stroke-width="2" fill="none"/>
-            <text x="118" y="144" text-anchor="middle" fill="#8fb0c2" font-size="10">需保持車速切過禁航區</text>
+            <text x="118" y="144" text-anchor="middle" fill="#8fb0c2" font-size="10">需保持車速切過航海禁區</text>
           </g>
           <!-- Right: Jibe + Boom Sweep Danger -->
           <g transform="translate(284, 16)">
@@ -497,12 +497,12 @@ export function evaluateLessonGoal(noteId, state, derived, ctx = {}) {
 
     case 'note-04':
       if (ctx.lastManeuverKind === 'tack') {
-        return { done: true, statusText: '✓ 漂亮完成 Tack 迎風換舷！已體驗帶速切過禁航區。' };
+        return { done: true, statusText: '✓ 漂亮完成 Tack 迎風換舷！已體驗帶速切過航海禁區。' };
       }
       if (absTwa < 40) {
-        return { done: false, statusText: '已進入紅色禁航區失速！點擊下方「↶ Tack 迎風換舷」脫困。' };
+        return { done: false, statusText: '已進入紅色航海禁區失速！點擊下方「↶ Tack 迎風換舷」脫困。' };
       }
-      return { done: false, statusText: '試著轉入 0° 禁航區看船速歸零，再點擊下方「↶ Tack 迎風換舷」。' };
+      return { done: false, statusText: '試著轉入 0° 航海禁區看船速歸零，再點擊下方「↶ Tack 迎風換舷」。' };
 
     case 'note-05':
       if (!state?.auto && derived?.jibStatus?.id === 'flow' && (derived?.targetSpeed ?? 0) > 4.5) {

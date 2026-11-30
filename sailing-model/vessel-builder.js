@@ -735,6 +735,66 @@ export function createVessel(heelGroup) {
   const mainGrid = createDeformableGrid(12, 16, sailMat);
   mainRig.add(mainGrid.mesh);
 
+  // Bernoulli airflow & pressure-differential ("機翼升力 / 氣流壓差") visualization
+  const airflowGroup = new THREE.Group();
+  airflowGroup.visible = false;
+  airflowGroup.userData = { enabled: false };
+  mainRig.add(airflowGroup);
+
+  const airflowLevels = [0.24, 0.48, 0.72];
+  const airflowCurvePts = 18;
+  const leewardMat = new THREE.LineBasicMaterial({ color: '#38d6f5', transparent: true, opacity: 0.78 });
+  const windwardMat = new THREE.LineBasicMaterial({ color: '#ff9a4d', transparent: true, opacity: 0.72 });
+  const leewardArrowMat = new THREE.MeshBasicMaterial({ color: '#5be8ff', transparent: true, opacity: 0.95 });
+  const windwardArrowMat = new THREE.MeshBasicMaterial({ color: '#ff9a4d', transparent: true, opacity: 0.9 });
+  const liftMat = new THREE.MeshBasicMaterial({ color: '#2ee6a6', transparent: true, opacity: 0.95 });
+
+  const makeStreamLine = (mat) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(airflowCurvePts * 3), 3));
+    const line = new THREE.Line(geo, mat);
+    line.frustumCulled = false;
+    airflowGroup.add(line);
+    return line;
+  };
+
+  const makeFlowArrow = (mat, length = 0.55) => {
+    const g = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, length, 8), mat);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = -length * 0.5;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.26, 10), mat);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = 0.13;
+    g.add(shaft, head);
+    airflowGroup.add(g);
+    return g;
+  };
+
+  const airflowStreams = airflowLevels.map((vFrac) => ({
+    vFrac,
+    leeLine: makeStreamLine(leewardMat),
+    windLine: makeStreamLine(windwardMat),
+    leeArrows: [0, 0.5].map((phase) => ({ phase, mesh: makeFlowArrow(leewardArrowMat, 0.62) })),
+    windArrows: [0, 0.5].map((phase) => ({ phase, mesh: makeFlowArrow(windwardArrowMat, 0.36) })),
+  }));
+
+  // Net lift vector perpendicular to the sail chord (pointing from windward high-P to leeward low-P)
+  const liftArrowGroup = new THREE.Group();
+  const liftShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 12), liftMat);
+  liftShaft.rotation.z = -Math.PI / 2;
+  liftShaft.position.x = 0.5;
+  const liftHead = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 14), liftMat);
+  liftHead.rotation.z = -Math.PI / 2;
+  liftHead.position.x = 1.2;
+  const liftBaseRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.14, 0.24, 20),
+    new THREE.MeshBasicMaterial({ color: '#2ee6a6', side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+  );
+  liftBaseRing.rotation.y = Math.PI / 2;
+  liftArrowGroup.add(liftShaft, liftHead, liftBaseRing);
+  airflowGroup.add(liftArrowGroup);
+
   const jibOrigin = new THREE.Vector3(0, 1.88, -6.4);
   const forestayTop = new THREE.Vector3(0, 15.6, -1.25);
   const jibAxis = forestayTop.clone().sub(jibOrigin).normalize();
@@ -898,6 +958,116 @@ export function createVessel(heelGroup) {
     jibSheet.geometry.attributes.position.needsUpdate = true;
   }
 
+  function setAirflowVisible(visible) {
+    const flag = Boolean(visible);
+    airflowGroup.visible = flag;
+    airflowGroup.userData.enabled = flag;
+  }
+
+  function updateAirflow(state = {}, derived = {}, time = 0) {
+    if (!airflowGroup.visible) return;
+
+    const twa = derived?.twa ?? 45;
+    const tackSide = derived?.tackSide ?? (Math.abs(twa) > 1.2 ? Math.sign(twa) : 1);
+    const camberRatio = clamp((state?.camber ?? 45) / 100, 0.05, 0.35);
+    const reef = state?.reef ?? 0;
+    const windSpeed = state?.windSpeed ?? 12;
+    const quality = clamp(derived?.quality ?? 0.8, 0.05, 1);
+    const noGo = Boolean(derived?.noGo);
+    const windNorm = clamp(windSpeed / 16, 0.2, 1.5);
+    const effQuality = noGo ? 0.12 : quality;
+
+    const footLen = 5.45;
+    const height = 13.0 * (1 - 0.17 * reef);
+    const twistRad = (state?.twist ?? 12) * DEG2RAD;
+
+    const evalStreamPoint = (vFrac, u, isLeeward, out) => {
+      const chord = footLen * (1 - 0.86 * Math.pow(vFrac, 1.15));
+      const y = 0.08 + vFrac * height;
+      const localTwist = -tackSide * twistRad * Math.pow(vFrac, 1.35);
+      const cosT = Math.cos(localTwist);
+      const sinT = Math.sin(localTwist);
+
+      const uClamped = clamp(u, 0, 1);
+      const draft = Math.sin(Math.PI * Math.pow(uClamped, 0.72));
+      const belly = camberRatio * chord * draft * (0.4 + 0.6 * Math.sin(Math.PI * (0.15 + 0.7 * vFrac)));
+      const offset = isLeeward ? 0.34 : 0.32;
+      const xSail = -tackSide * belly;
+      const xRaw = xSail + (isLeeward ? -tackSide * offset : tackSide * (offset + belly * 0.25));
+      const zRaw = -0.35 + u * (chord + 0.85);
+
+      out[0] = xRaw * cosT + zRaw * sinT;
+      out[1] = y;
+      out[2] = -xRaw * sinT + zRaw * cosT;
+    };
+
+    const p0 = [0, 0, 0];
+    const p1 = [0, 0, 0];
+    const speedLee = (noGo ? 0.35 : 0.85) * windNorm;
+    const speedWind = speedLee * 0.54;
+
+    airflowStreams.forEach((stream, sIdx) => {
+      const leeArr = stream.leeLine.geometry.attributes.position.array;
+      const windArr = stream.windLine.geometry.attributes.position.array;
+      for (let k = 0; k < airflowCurvePts; k++) {
+        const u = k / (airflowCurvePts - 1);
+        evalStreamPoint(stream.vFrac, u, true, p0);
+        leeArr[k * 3] = p0[0];
+        leeArr[k * 3 + 1] = p0[1];
+        leeArr[k * 3 + 2] = p0[2];
+
+        evalStreamPoint(stream.vFrac, u, false, p1);
+        windArr[k * 3] = p1[0];
+        windArr[k * 3 + 1] = p1[1];
+        windArr[k * 3 + 2] = p1[2];
+      }
+      stream.leeLine.geometry.attributes.position.needsUpdate = true;
+      stream.windLine.geometry.attributes.position.needsUpdate = true;
+
+      const updateArrows = (arrows, isLeeward, speed) => {
+        arrows.forEach((item) => {
+          const u = ((time * speed + item.phase + sIdx * 0.17) % 1 + 1) % 1;
+          const uNext = Math.min(1, u + 0.04);
+          evalStreamPoint(stream.vFrac, u, isLeeward, p0);
+          evalStreamPoint(stream.vFrac, uNext, isLeeward, p1);
+          item.mesh.position.set(p0[0], p0[1], p0[2]);
+          item.mesh.lookAt(
+            mainRig.localToWorld(
+              _boomEnd.set(p1[0], p1[1], p1[2])
+            )
+          );
+          const arrowScale = isLeeward ? 0.85 + 0.35 * effQuality : 0.72 + 0.15 * effQuality;
+          item.mesh.scale.setScalar(arrowScale);
+        });
+      };
+
+      updateArrows(stream.leeArrows, true, speedLee);
+      updateArrows(stream.windArrows, false, speedWind);
+    });
+
+    // Position and orient the perpendicular Lift vector at mid-sail center of effort
+    const midV = 0.45;
+    const midChord = footLen * (1 - 0.86 * Math.pow(midV, 1.15));
+    const midY = 0.08 + midV * height;
+    const midTwist = -tackSide * twistRad * Math.pow(midV, 1.35);
+    const cosM = Math.cos(midTwist);
+    const sinM = Math.sin(midTwist);
+    const liftZLocal = midChord * 0.36;
+    const liftBelly = -tackSide * camberRatio * midChord * 0.9;
+
+    liftArrowGroup.position.set(
+      liftBelly * cosM + liftZLocal * sinM,
+      midY,
+      -liftBelly * sinM + liftZLocal * cosM
+    );
+    // Point perpendicular to sail chord toward leeward (-tackSide local X)
+    liftArrowGroup.rotation.y = (tackSide > 0 ? Math.PI : 0) + midTwist;
+    const liftLen = noGo ? 0.35 : clamp(0.65 + effQuality * windNorm * 1.45, 0.45, 2.6);
+    liftArrowGroup.scale.set(liftLen, 1, 1);
+    liftMat.color.set(noGo ? '#ff5e6c' : '#2ee6a6');
+    liftMat.opacity = noGo ? 0.55 : 0.95;
+  }
+
   const labelAnchors = [
     ['主帆 · Mainsail', new THREE.Vector3(0, 8.8, 1.5)],
     ['前帆 · Jib', new THREE.Vector3(0, 5.8, -3.5)],
@@ -918,6 +1088,9 @@ export function createVessel(heelGroup) {
     mainSheet,
     jibSheet,
     spinRig,
+    airflowGroup,
+    setAirflowVisible,
+    updateAirflow,
     updateMainsail,
     updateJib,
     updateRopes,

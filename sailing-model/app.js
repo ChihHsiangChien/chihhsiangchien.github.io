@@ -21,6 +21,8 @@ import {
   UNITS_PER_NM,
   VOYAGE_ROUTES,
   VOYAGE_ROUTE_LIST,
+  CAPTAIN_LABS,
+  CAPTAIN_LAB_MAP,
   createVoyageSession,
   stepVoyagePhysics,
   buildVoyageWorld,
@@ -44,6 +46,8 @@ const defaults = {
   traveller: 0,
   reef: 0,
   speed: 0,
+  rudderAngle: 0,
+  turnRate: 0,
   auto: true,
   spinnaker: false,
   spinHoist: 0,
@@ -62,6 +66,11 @@ let showTrue = true;
 let showApparent = false;
 let showForces = false;
 let showLabels = false;
+let showAirflow = false;
+let beginnerMode = false;
+let noGoDuration = 0;
+let dualStickOpen = false;
+let activeLab = null;
 let showSeaMarks = true;
 let practiceWorldX = 0;
 let practiceWorldZ = 0;
@@ -300,6 +309,10 @@ $('miniExpandAll').addEventListener('click', () => {
 
 // Operable mini controls when right console is collapsed
 $('miniAutoBtn').addEventListener('click', () => {
+  if (activeLab?.sailLocked) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定！', 'info', 2600);
+    return;
+  }
   soundFX.click();
   state.auto = !state.auto;
   maneuver = null;
@@ -322,6 +335,10 @@ $('miniWindUp').addEventListener('click', () => {
 });
 
 function nudgeMiniSail(key, delta) {
+  if (activeLab?.sailLocked) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定！', 'info', 2600);
+    return;
+  }
   soundFX.click();
   state.auto = false;
   maneuver = null;
@@ -425,6 +442,10 @@ function cancelManeuver() {
 }
 
 function setParameter(key, value) {
+  if (activeLab?.sailLocked && (key === 'main' || key === 'jib')) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定，請專心練習轉舵！', 'info', 2600);
+    return;
+  }
   cancelManeuver();
   state[key] = value;
   forceDeform = true;
@@ -449,7 +470,7 @@ function syncInputs() {
   }
   $('windFromOut').textContent = `${String(Math.round(state.windFrom)).padStart(3, '0')}° ${cardinalDirs[Math.round(state.windFrom / 45) % 8]}`;
   $('headingOut').textContent = `${String(Math.round(state.heading)).padStart(3, '0')}°`;
-  $('windSpeedOut').textContent = `${state.windSpeed} kn`;
+  $('windSpeedOut').textContent = `${Math.round(state.windSpeed)} kn`;
   $('mainOut').textContent = `${Math.round(state.main)}°`;
   $('jibOut').textContent = `${Math.round(state.jib)}°`;
   $('twistOut').textContent = `${state.twist}°`;
@@ -496,17 +517,29 @@ document.querySelectorAll('.presets button').forEach((btn) => {
 });
 
 $('autoTrim').onclick = () => {
+  if (activeLab?.sailLocked) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定！', 'info', 2600);
+    return;
+  }
   soundFX.click();
   forceDeform = true;
   setAuto(true);
   updateReadouts();
 };
 $('manualTrim').onclick = () => {
+  if (activeLab?.sailLocked) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定！', 'info', 2600);
+    return;
+  }
   soundFX.click();
   setAuto(false);
   updateReadouts();
 };
 $('alignTrim').onclick = () => {
+  if (activeLab?.sailLocked) {
+    showVoyageAlert('目前為實驗 B（定角 45° 控舵），帆角已鎖定！', 'info', 2600);
+    return;
+  }
   soundFX.click();
   forceDeform = true;
   state.main = Math.round(clamp(derived.ideal.main - state.traveller, 0, 85));
@@ -581,11 +614,15 @@ let activeDialPointerId = null;
 let helmSteerDir = 0;
 let activeHelmPointerId = null;
 
+let rcRudderInput = 0;
+
 function resetTransientInput() {
   dialDragging = false;
   activeDialPointerId = null;
   helmSteerDir = 0;
   activeHelmPointerId = null;
+  rcRudderInput = 0;
+  if ($('rcRightKnob')) $('rcRightKnob').style.transform = 'translate(-50%, -50%)';
   document.querySelectorAll('.steer-btn').forEach((btn) => btn.classList.remove('active'));
 }
 
@@ -664,6 +701,15 @@ $('forceVector').onclick = () => {
   showForces = !showForces;
   $('forceVector').classList.toggle('active', showForces);
 };
+if ($('airflowToggleBtn')) {
+  $('airflowToggleBtn').onclick = () => {
+    soundFX.click();
+    showAirflow = !showAirflow;
+    $('airflowToggleBtn').classList.toggle('active', showAirflow);
+    $('airflowToggleBtn').setAttribute('aria-pressed', String(showAirflow));
+    vessel.setAirflowVisible(showAirflow);
+  };
+}
 
 // Spinnaker Controls
 function getSpinPose() {
@@ -738,26 +784,18 @@ function startManeuver(kind) {
     return;
   }
 
-  let absTwa = Math.abs(derived.twa);
-  let targetAbs = kind === 'tack' ? 45 : 135;
-  if (kind === 'tack' && absTwa > 65) {
-    state.heading = wrap360(state.windFrom - tackSide * 45);
-    derived = evaluateSailingState(state);
-    syncInputs();
-  } else if (kind === 'gybe' && absTwa < 110) {
-    state.heading = wrap360(state.windFrom - tackSide * 135);
-    derived = evaluateSailingState(state);
-    syncInputs();
-  } else {
-    targetAbs = clamp(absTwa, kind === 'tack' ? 42 : 120, kind === 'tack' ? 52 : 150);
-  }
-
-  const fromSide = Math.abs(derived.twa) > 1 ? Math.sign(derived.twa) : tackSide;
-  const targetHeading = wrap360(state.windFrom + fromSide * targetAbs);
-  const delta = wrap180(targetHeading - state.heading);
+  const absTwa = Math.abs(derived.twa);
+  const fromSide = absTwa > 1 ? Math.sign(derived.twa) : (tackSide || 1);
+  const targetAbs = clamp(absTwa, kind === 'tack' ? 42 : 120, kind === 'tack' ? 52 : 150);
+  const delta =
+    kind === 'tack'
+      ? fromSide * (absTwa + targetAbs)
+      : -fromSide * ((180 - absTwa) + (180 - targetAbs));
   spinStartSide = fromSide;
   spinStartClew = getRestClew(fromSide, state.spinSheet);
   lastManeuverKind = kind;
+  followStern = false;
+  cameraTween = null;
 
   maneuver = {
     kind,
@@ -795,6 +833,8 @@ function startVoyageManeuver(kind) {
   }
   soundFX.click();
   lastManeuverKind = kind === 'headup' ? null : kind;
+  followStern = false;
+  cameraTween = null;
   maneuver = {
     ...res,
     t: 0,
@@ -834,12 +874,12 @@ function stepManeuver(dt) {
     if (m.kind === 'tack') {
       $('maneuverTitle').textContent = 'TACK · 迎風換舷';
       $('maneuverPhase').textContent =
-        m.t < 2 ? '1. 保持船速' : m.t < 5 ? '2. 船首進入禁航區' : m.t < 8 ? '3. 前帆換側收緊' : '4. 新舷建立船速';
+        m.t < 2 ? '1. 保持船速' : m.t < 5 ? '2. 船首進入航海禁區' : m.t < 8 ? '3. 前帆換側收緊' : '4. 新舷建立船速';
       $('maneuverNote').textContent =
         m.t < 2
           ? '1 / 保持速度，確認換舷就緒。'
           : m.t < 5
-          ? '2 / 逐漸迎風，船首進入禁航區；前帆卸載，準備鬆開舊繚繩。'
+          ? '2 / 逐漸迎風，船首進入航海禁區；前帆卸載，準備鬆開舊繚繩。'
           : m.t < 8
           ? '3 / 船首過風，前帆換側；收緊新背風側繚繩。'
           : '4 / 新航向稍落風建立速度，再微調帆角。';
@@ -2511,6 +2551,26 @@ function updateReadouts() {
     spinFloating.hidden = true;
   }
 
+  if ($('rcLeftReadout')) {
+    $('rcLeftReadout').textContent = activeLab?.sailLocked
+      ? `${Math.round(state.main)}° (鎖定)`
+      : `${Math.round(state.main)}°`;
+  }
+  if ($('rcRightReadout')) {
+    const rDeg = Math.round(state.rudderAngle || 0);
+    const brakePct = Math.round(derived.rudderBrakePct || 0);
+    $('rcRightReadout').textContent =
+      brakePct > 4 ? `${rDeg > 0 ? '+' : ''}${rDeg}° · 煞車 -${brakePct}%` : `${rDeg > 0 ? '+' : ''}${rDeg}°`;
+  }
+  if (activeLab?.rudderBrakeDemo && voyageSession?.active && !maneuver) {
+    const rDeg = Math.round(state.rudderAngle || 0);
+    const brakePct = Math.round(derived.rudderBrakePct || 0);
+    $('maneuverNote').textContent =
+      brakePct > 4
+        ? `實驗 C 煞車監測：舵角 ${rDeg > 0 ? '+' : ''}${rDeg}° · 煞車阻力 -${brakePct}% · 船速 ${state.speed.toFixed(1)} kn`
+        : `實驗 C 煞車監測：舵角 ${rDeg > 0 ? '+' : ''}${rDeg}° · 無顯著煞車阻力 · 船速 ${state.speed.toFixed(1)} kn`;
+  }
+
   if (typeof updateLessonMission === 'function') {
     updateLessonMission();
   }
@@ -2528,6 +2588,8 @@ let lastSyncedMain = state.main;
 let lastSyncedJib = state.jib;
 let lastSyncedHeading = state.heading;
 let lastSyncedHoist = state.spinHoist;
+let lastSyncedWindSpeed = state.windSpeed;
+let lastSyncedWindFrom = state.windFrom;
 
 // Reusable scratch vectors for updateVectors (zero per-frame allocations)
 const _trueDir = new THREE.Vector3();
@@ -2724,21 +2786,25 @@ function frame(now) {
     heelGroup.rotation.x = Math.cos(time * 1.15) * 0.012;
   }
 
+  const prevHeadingForRate = state.heading;
+  const rudderInput = helmSteerDir !== 0 ? helmSteerDir : rcRudderInput;
   const rudderTarget = maneuver
     ? Math.sign(maneuver.delta) * 0.42 * Math.sin(Math.PI * clamp(maneuver.t / maneuver.duration, 0, 1))
-    : helmSteerDir !== 0
-      ? -helmSteerDir * 0.42
+    : rudderInput !== 0
+      ? -rudderInput * 0.56
       : 0;
   vessel.rudderRig.rotation.y += (rudderTarget - vessel.rudderRig.rotation.y) * clamp(dt * 5, 0, 1);
 
-  if (helmSteerDir !== 0) {
+  if (Math.abs(rudderInput) > 0.02) {
     cancelManeuver();
-    state.heading = wrap360(state.heading + helmSteerDir * 32 * dt);
+    state.heading = wrap360(state.heading + rudderInput * 32 * dt);
     derived = evaluateSailingState(state);
     if (Math.abs(derived.twa) > 1.2 && Math.abs(derived.twa) < 178.8) {
       tackSide = Math.sign(derived.twa);
     }
   }
+  state.rudderAngle = vessel.rudderRig.rotation.y / DEG2RAD;
+  state.turnRate = dt > 0 ? Math.abs(wrap180(state.heading - prevHeadingForRate)) / dt : 0;
 
   vessel.mainRig.rotation.y = -tackSide * boomAngle;
   vessel.jibRig.quaternion.setFromAxisAngle(vessel.jibAxis, -tackSide * jibAngle);
@@ -2847,6 +2913,16 @@ function frame(now) {
   }
 
   const inVoyage = !!(voyageSession && voyageSession.active);
+  if (derived.noGo && !inVoyage && !maneuver) {
+    noGoDuration += dt;
+  } else {
+    noGoDuration = 0;
+  }
+  const noGoPill = $('noGoRecoveryPill');
+  if (noGoPill) {
+    noGoPill.hidden = !(noGoDuration > 1.5 && !inVoyage && !maneuver);
+  }
+
   if (inVoyage) {
     practiceMarks.group.visible = false;
     stepVoyageFrame(dt);
@@ -2878,6 +2954,7 @@ function frame(now) {
   waterUniforms.uHeadingRad.value = hRad;
 
   updateVectors(dt);
+  vessel.updateAirflow(state, derived, reducedMotion ? 0 : time);
 
   if (cameraTween) {
     cameraTween.t += dt / cameraTween.duration;
@@ -2886,7 +2963,7 @@ function frame(now) {
     camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
     controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
     if (p >= 1) cameraTween = null;
-  } else if (followStern && (activeViewMode === 'orbit' || (activeViewMode === 'top' && !maneuver))) {
+  } else if (followStern && !maneuver && (activeViewMode === 'orbit' || activeViewMode === 'top')) {
     computeViewPose(activeViewMode, state.heading, _followPos, _followLook);
     if (reducedMotion) {
       camera.position.copy(_followPos);
@@ -2910,12 +2987,16 @@ function frame(now) {
       Math.abs(state.main - lastSyncedMain) >= 0.2 ||
       Math.abs(state.jib - lastSyncedJib) >= 0.2 ||
       Math.abs(state.heading - lastSyncedHeading) >= 0.2 ||
-      Math.abs(state.spinHoist - lastSyncedHoist) >= 0.01;
+      Math.abs(state.spinHoist - lastSyncedHoist) >= 0.01 ||
+      Math.abs(state.windSpeed - lastSyncedWindSpeed) >= 0.5 ||
+      Math.abs(state.windFrom - lastSyncedWindFrom) >= 0.5;
     if (changed) {
       lastSyncedMain = state.main;
       lastSyncedJib = state.jib;
       lastSyncedHeading = state.heading;
       lastSyncedHoist = state.spinHoist;
+      lastSyncedWindSpeed = state.windSpeed;
+      lastSyncedWindFrom = state.windFrom;
       syncInputs();
     }
     updateReadouts();
@@ -2994,11 +3075,15 @@ function updateVoyageHudReadouts(distNm, bearingDeg) {
   const route = voyageSession.route;
   const wp = route.waypoints[Math.min(voyageSession.wpIndex, route.waypoints.length - 1)];
   $('voyageRouteBadge').textContent = route.code;
-  $('voyageWpLabel').textContent = `${wp.id} · ${wp.label}`;
+  $('voyageWpLabel').textContent = voyageSession.rcPool
+    ? `第 ${voyageSession.rcPool.lap}/${voyageSession.rcPool.totalLaps} 圈 · ${wp.id}`
+    : `${wp.id} · ${wp.label}`;
   $('voyageDist').textContent = distNm.toFixed(2);
   $('voyageBrg').textContent = `${String(Math.round(bearingDeg)).padStart(3, '0')}°`;
   $('voyageTime').textContent = formatVoyageClock(voyageSession.elapsedSec);
-  $('voyageGroundings').textContent = String(voyageSession.groundings);
+  $('voyageGroundings').textContent = String(
+    voyageSession.rcPool ? voyageSession.rcPool.penalties : voyageSession.groundings
+  );
 }
 
 function renderVoyageChart() {
@@ -3213,6 +3298,24 @@ function stepVoyageFrame(dt) {
     state.speed = 0.4;
     showVoyageAlert(`⚠️ 觸及 ${vStep.grounded.name}！已推離淺灘 (觸礁 +1)`, 'danger', 4200);
   }
+  if (vStep.penaltyNotice) {
+    soundFX.error();
+    state.heading = vStep.penaltyNotice.resetHeading;
+    state.speed = 0.5;
+    derived = evaluateSailingState(state);
+    if (Math.abs(derived.twa) > 1.2 && Math.abs(derived.twa) < 178.8) {
+      tackSide = Math.sign(derived.twa);
+    }
+    syncInputs();
+    showVoyageAlert(`⚠️ ${vStep.penaltyNotice.message}`, 'danger', 4200);
+  }
+  if (vStep.lapCompleted) {
+    soundFX.success();
+    showVoyageAlert(`🏁 完成第 ${Math.max(1, vStep.lapNumber - 1)} / ${vStep.totalLaps} 圈！`, 'good', 3200);
+  }
+  if (vStep.labFeedback) {
+    showVoyageAlert(vStep.labFeedback, 'info', 4500);
+  }
 
   updateVoyageHudReadouts(vStep.distToWpNm, vStep.bearingDeg);
 
@@ -3264,7 +3367,7 @@ function openVoyagePicker() {
   if (!dlg.open) dlg.showModal();
 }
 
-function startVoyage(routeId) {
+function startVoyage(routeId, options = {}) {
   resetTransientInput();
   if (!voyageBackupState) {
     voyageBackupState = {
@@ -3287,19 +3390,25 @@ function startVoyage(routeId) {
   }
 
   cancelManeuver();
-  voyageSession = createVoyageSession(routeId);
+  voyageSession = createVoyageSession(routeId, options);
   voyageWorld = buildVoyageWorld(THREE, voyageSession.route);
   voyageContainer.add(voyageWorld.group);
-  voyageContainer.position.set(0, 0, 0);
+  voyageContainer.position.set(-voyageSession.x, 0, -voyageSession.z);
 
   const route = voyageSession.route;
-  state.windFrom = route.windFrom;
-  state.windSpeed = route.windSpeed;
-  state.heading = route.startHeading;
+  state.windFrom = options.windFrom ?? route.windFrom;
+  state.windSpeed = options.windSpeed ?? route.windSpeed;
+  state.heading = options.startHeading ?? route.startHeading;
   state.reef = 0;
   state.spinnaker = false;
   state.spinHoist = 0;
-  setAuto(true);
+  if (options.autoTrim === false) {
+    setAuto(false);
+    if (options.fixedMain != null) state.main = options.fixedMain;
+    if (options.fixedJib != null) state.jib = options.fixedJib;
+  } else {
+    setAuto(true);
+  }
   forceDeform = true;
   derived = evaluateSailingState(state);
   if (Math.abs(derived.twa) > 1 && Math.abs(derived.twa) < 179) {
@@ -3317,6 +3426,7 @@ function startVoyage(routeId) {
   $('freeHelmRow').hidden = true;
   $('voyageHelmRow').hidden = false;
   $('voyageAlert').hidden = true;
+  if ($('captainLabBar')) $('captainLabBar').hidden = !route.isPoolArena;
   $('maneuverNote').textContent = '遠航舵機模式：長按 ← / → 左右鍵或左右舵平順轉向；實戰 Tack / Jibe 直接在原海域連續換舷。';
 
   document.querySelectorAll('#voyageHud .warp-btn').forEach((btn) => {
@@ -3338,6 +3448,12 @@ function startVoyage(routeId) {
 function exitVoyage(restoreState = true) {
   cancelManeuver();
   resetTransientInput();
+  activeLab = null;
+  syncSailLockUI();
+  if ($('captainLabBar')) {
+    $('captainLabBar').hidden = true;
+    document.querySelectorAll('.captain-lab-pill').forEach((b) => b.classList.remove('active'));
+  }
   if (voyageAlertTimer) {
     clearTimeout(voyageAlertTimer);
     voyageAlertTimer = null;
@@ -3477,6 +3593,390 @@ window.addEventListener('keyup', (e) => {
 
 rafId = requestAnimationFrame(frame);
 
+// ============================================================================
+// Beginner Mode, 4-Step Welcome Tour, No-Go Recovery & Glossary Tooltips
+// ============================================================================
+
+const BEGINNER_STORAGE_KEY = 'zephyr45_beginner_mode';
+const TOUR_STORAGE_KEY = 'zephyr45_tour_seen';
+
+function setBeginnerMode(enabled, persist = true) {
+  beginnerMode = !!enabled;
+  document.body.classList.toggle('beginner-mode', beginnerMode);
+  const btn = $('beginnerModeBtn');
+  if (btn) {
+    btn.classList.toggle('active', beginnerMode);
+    btn.setAttribute('aria-pressed', String(beginnerMode));
+  }
+  if (beginnerMode) {
+    showLabels = true;
+    showForces = true;
+    setAuto(true);
+    $('toggleLabels')?.classList.add('active');
+    $('toggleLabels')?.setAttribute('aria-pressed', 'true');
+    $('forceVector')?.classList.add('active');
+    if (activeTab === 'spin' || activeTab === 'adv') {
+      setActiveTab('wind');
+    }
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(BEGINNER_STORAGE_KEY, beginnerMode ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  updateReadouts();
+}
+
+if ($('beginnerModeBtn')) {
+  $('beginnerModeBtn').addEventListener('click', () => {
+    soundFX.click();
+    setBeginnerMode(!beginnerMode);
+  });
+}
+
+try {
+  if (localStorage.getItem(BEGINNER_STORAGE_KEY) === '1') {
+    setBeginnerMode(true, false);
+  }
+} catch {
+  // Ignore storage errors
+}
+
+// 4-Step Welcome Tour
+const TOUR_STEPS = [
+  {
+    title: '歡迎登上光華號！',
+    body: '先看左側風向雷達：藍色箭頭是風吹來的方向，10 點到 2 點鐘方向的紅色扇形「航海禁區」不能正對航行，否則帆會失速。',
+  },
+  {
+    title: '看懂風向線（Telltales）',
+    body: '前帆上的紅綠小布條就是風的眼睛！開啟「自動調帆」可由系統幫你對準風向，或切到「02 調帆」手動體會迎風收帆、順風放帆。',
+  },
+  {
+    title: '舵柄轉向與落風脫困',
+    body: '用畫面下方「左舵 / 右舵」或鍵盤 ← / → 轉向。如果不小心頂風失速，畫面會跳出「落風脫困 46°」按鈕一鍵救回！',
+  },
+  {
+    title: '新手試航與第 1 課',
+    body: '想直接體驗航行可點「遠航挑戰 → ROUTE 00 新手試航」，或點右側教練卡的「新手必看：第 1 課」邊看 3D 邊闖關。',
+  },
+];
+
+let tourStepIndex = 0;
+function renderTourStep() {
+  const overlay = $('beginnerTourOverlay');
+  if (!overlay) return;
+  const step = TOUR_STEPS[tourStepIndex];
+  $('tourStepBadge').textContent = `新手導覽 · ${tourStepIndex + 1} / ${TOUR_STEPS.length}`;
+  $('tourStepTitle').textContent = step.title;
+  $('tourStepBody').textContent = step.body;
+  $('tourPrevBtn').disabled = tourStepIndex === 0;
+  $('tourNextBtn').textContent = tourStepIndex === TOUR_STEPS.length - 1 ? '開始航行 ✓' : '下一步 →';
+  document.querySelectorAll('#tourDots span').forEach((dot, idx) => {
+    dot.classList.toggle('active', idx === tourStepIndex);
+  });
+}
+
+function closeBeginnerTour(markSeen = true) {
+  const overlay = $('beginnerTourOverlay');
+  if (!overlay) return;
+  overlay.hidden = true;
+  if (markSeen) {
+    try {
+      localStorage.setItem(TOUR_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+if ($('beginnerTourOverlay')) {
+  $('tourPrevBtn')?.addEventListener('click', () => {
+    soundFX.click();
+    if (tourStepIndex > 0) {
+      tourStepIndex -= 1;
+      renderTourStep();
+    }
+  });
+  $('tourNextBtn')?.addEventListener('click', () => {
+    soundFX.click();
+    if (tourStepIndex < TOUR_STEPS.length - 1) {
+      tourStepIndex += 1;
+      renderTourStep();
+    } else {
+      closeBeginnerTour(true);
+    }
+  });
+  $('tourSkipBtn')?.addEventListener('click', () => {
+    soundFX.click();
+    closeBeginnerTour(true);
+  });
+  $('tourCloseBtn')?.addEventListener('click', () => {
+    soundFX.click();
+    closeBeginnerTour(true);
+  });
+}
+
+// No-Go Zone Floating Recovery Pill
+if ($('noGoRecoverBtn')) {
+  $('noGoRecoverBtn').addEventListener('click', () => {
+    if (maneuver || pendingManeuver) return;
+    const sign = Math.abs(derived.twa) > 1 ? Math.sign(derived.twa) : tackSide || 1;
+    const res = computeTacticalManeuver('headup', state.windFrom, state.heading, sign);
+    soundFX.click();
+    if (res.ok) {
+      maneuver = { ...res, t: 0, tactical: true, spin: false, route: state.spinRoute };
+    } else {
+      const targetHeading = wrap360(state.windFrom - sign * 46);
+      maneuver = {
+        kind: 'headup',
+        from: state.heading,
+        delta: wrap180(targetHeading - state.heading),
+        fromSide: sign,
+        duration: 2.2,
+        t: 0,
+        tactical: true,
+        spin: false,
+        route: state.spinRoute,
+      };
+    }
+    noGoDuration = 0;
+    $('noGoRecoveryPill').hidden = true;
+    $('maneuverNote').textContent = '落風脫困中：船首轉向 46° 最佳迎風角，帆面即將重新受風加速！';
+  });
+}
+
+// Glossary Popover (?) Tooltips & Coach Beginner CTA
+const GLOSSARY_ENTRIES = {
+  sog: {
+    title: 'SOG · 對地船速（節 kn）',
+    body: '就像汽車時速表，只是單位換成「節（knots）」，1 節 ≈ 時速 1.85 公里。下方 VMG 代表「真正朝迎風方向推進的有效速度」。',
+  },
+  heel: {
+    title: 'HEEL · 船身橫傾角',
+    body: '風吹在帆上會讓船微微側斜，就像騎腳踏車過彎壓車。10°–18° 是健康有動力的角度；超過 23° 表示風太強，建議縮帆或放帆減壓。',
+  },
+  awa: {
+    title: 'AWA · 視風角度',
+    body: `把手伸出移動中的車窗外，會感覺風從更前方吹來！${ASA_COURSES.asa101.units[1]?.analogy || '視風是「真實風」加上「船前進產生的風」後的合成風向。'}`,
+  },
+  aws: {
+    title: 'AWS · 視風風速',
+    body: '船上的風速計實際量到的風速。迎風航行時船速會疊加進去，所以感覺風比靜止時更大；順風航行時感覺風會變小。',
+  },
+  'main-trim': {
+    title: '主帆開角（Main Trim）',
+    body: '主帆就像船的油門踏板：迎風航行時要收緊（角度小），順風航行時要放出（角度大）讓風推著走。',
+  },
+  'jib-trim': {
+    title: '前帆開角（Jib Trim）',
+    body: '前帆是主帆的前導翼！觀察前帆上的紅綠風向線，兩側同時向後飄直代表氣流最順暢、推力最大。',
+  },
+};
+
+function hideGlossaryPopover() {
+  const pop = $('glossaryPopover');
+  if (pop) pop.hidden = true;
+}
+
+document.querySelectorAll('.glossary-help-btn[data-glossary]').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundFX.click();
+    const key = btn.dataset.glossary;
+    const entry = GLOSSARY_ENTRIES[key];
+    const pop = $('glossaryPopover');
+    if (!entry || !pop) return;
+    $('glossaryTitle').textContent = entry.title;
+    $('glossaryBody').textContent = entry.body;
+    pop.hidden = false;
+    const rect = btn.getBoundingClientRect();
+    const popW = Math.min(280, window.innerWidth - 24);
+    const left = clamp(rect.left - popW * 0.5 + rect.width * 0.5, 12, window.innerWidth - popW - 12);
+    const top = rect.bottom + 8 + 130 > window.innerHeight ? Math.max(12, rect.top - 135) : rect.bottom + 8;
+    pop.style.left = `${left.toFixed(0)}px`;
+    pop.style.top = `${top.toFixed(0)}px`;
+  });
+});
+
+$('glossaryCloseBtn')?.addEventListener('click', hideGlossaryPopover);
+document.addEventListener('click', (e) => {
+  const pop = $('glossaryPopover');
+  if (pop && !pop.hidden && !e.target.closest('#glossaryPopover') && !e.target.closest('.glossary-help-btn')) {
+    hideGlossaryPopover();
+  }
+});
+
+if ($('coachBeginnerBtn')) {
+  $('coachBeginnerBtn').addEventListener('click', () => {
+    const unit0 = ASA_COURSES.asa101?.units?.[0];
+    if (!unit0) return;
+    courseActiveUnit.asa101 = 0;
+    if (unit0.preset) applyPreset(unit0.preset);
+    activateUnitMission('asa101', 0);
+  });
+}
+
+// ============================================================================
+// RC Dual-Stick Touch Overlay & Captain's Labs A–E
+// ============================================================================
+
+function setDualStickOpen(open) {
+  dualStickOpen = !!open;
+  if ($('rcDualStickOverlay')) $('rcDualStickOverlay').hidden = !dualStickOpen;
+  if ($('rcDualStickBtn')) {
+    $('rcDualStickBtn').classList.toggle('active', dualStickOpen);
+    $('rcDualStickBtn').setAttribute('aria-pressed', String(dualStickOpen));
+  }
+}
+
+if ($('rcDualStickBtn')) {
+  $('rcDualStickBtn').addEventListener('click', () => {
+    soundFX.click();
+    setDualStickOpen(!dualStickOpen);
+  });
+}
+
+function bindStickPad(padEl, knobEl, onMove, onRelease) {
+  if (!padEl || !knobEl) return;
+  let pointerId = null;
+  const updateFromEvent = (e) => {
+    const rect = padEl.getBoundingClientRect();
+    const norm = clamp(((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -1, 1);
+    const maxOffset = Math.max(16, rect.width * 0.34);
+    knobEl.style.transform = `translate(calc(-50% + ${(norm * maxOffset).toFixed(1)}px), -50%)`;
+    onMove(norm);
+  };
+  padEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (pointerId !== null) return;
+    pointerId = e.pointerId;
+    try {
+      padEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
+    updateFromEvent(e);
+  });
+  padEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId === pointerId) updateFromEvent(e);
+  });
+  const release = (e) => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    if (onRelease) onRelease();
+  };
+  padEl.addEventListener('pointerup', release);
+  padEl.addEventListener('pointercancel', release);
+  padEl.addEventListener('lostpointercapture', release);
+}
+
+bindStickPad(
+  $('rcLeftStick'),
+  $('rcLeftKnob'),
+  (norm) => {
+    if (activeLab?.sailLocked) {
+      if ($('rcLeftReadout')) $('rcLeftReadout').textContent = `${Math.round(state.main)}° (鎖定)`;
+      return;
+    }
+    const sailDeg = Math.round(clamp(5 + ((norm + 1) * 0.5) * 80, 5, 85));
+    setAuto(false);
+    cancelManeuver();
+    state.main = sailDeg;
+    state.jib = clamp(sailDeg + 4, 5, 80);
+    forceDeform = true;
+    derived = evaluateSailingState(state);
+    syncInputs();
+    updateReadouts();
+  },
+  null
+);
+
+bindStickPad(
+  $('rcRightStick'),
+  $('rcRightKnob'),
+  (norm) => {
+    cancelManeuver();
+    rcRudderInput = Math.abs(norm) < 0.08 ? 0 : norm;
+  },
+  () => {
+    rcRudderInput = 0;
+    if ($('rcRightKnob')) $('rcRightKnob').style.transform = 'translate(-50%, -50%)';
+  }
+);
+
+const activeLabVariantIdx = {};
+
+function syncSailLockUI() {
+  const locked = !!activeLab?.sailLocked;
+  ['main', 'jib', 'autoTrim', 'manualTrim', 'alignTrim'].forEach((id) => {
+    if ($(id)) $(id).disabled = locked;
+  });
+}
+
+function launchCaptainLab(letterOrId) {
+  const key = letterOrId.startsWith('lab_') ? letterOrId : `lab_${String(letterOrId).toLowerCase()}`;
+  const lab = CAPTAIN_LAB_MAP[key];
+  if (!lab) return;
+  soundFX.click();
+
+  let variant = null;
+  if (lab.variants?.length) {
+    if (activeLab?.id === lab.id) {
+      activeLabVariantIdx[lab.id] = ((activeLabVariantIdx[lab.id] || 0) + 1) % lab.variants.length;
+    } else {
+      activeLabVariantIdx[lab.id] = 0;
+    }
+    variant = lab.variants[activeLabVariantIdx[lab.id]];
+  }
+
+  activeLab = lab;
+  syncSailLockUI();
+
+  const startPos = variant?.startPos ?? lab.startPos;
+  const startHeading = variant?.startHeading ?? lab.startHeading;
+  const resetMode = variant?.resetMode ?? lab.resetMode;
+  const tip = variant?.tip ?? lab.tip;
+
+  startVoyage(lab.routeId, {
+    startPos,
+    startHeading,
+    windFrom: lab.windFrom,
+    windSpeed: lab.windSpeed,
+    autoTrim: lab.autoTrim,
+    fixedMain: lab.fixedMain,
+    fixedJib: lab.fixedJib,
+    resetMode,
+    labId: lab.id,
+  });
+  document.querySelectorAll('.captain-lab-pill').forEach((btn) => {
+    btn.classList.toggle('active', `lab_${String(btn.dataset.lab || '').toLowerCase()}` === lab.id);
+  });
+  const displayTip = variant?.label ? `[${variant.label}] ${tip}（再點一次可切換對照組）` : tip;
+  $('maneuverNote').textContent = displayTip;
+  showVoyageAlert(displayTip, 'info', 6000);
+  if ($('captainLabModal')?.open) $('captainLabModal').close();
+}
+
+const openLabModal = () => {
+  soundFX.click();
+  resetTransientInput();
+  const dlg = $('captainLabModal');
+  if (dlg && !dlg.open) dlg.showModal();
+};
+
+$('captainLabBtn')?.addEventListener('click', openLabModal);
+$('captainLabMoreBtn')?.addEventListener('click', openLabModal);
+$('closeCaptainLabModal')?.addEventListener('click', () => $('captainLabModal')?.close());
+$('captainLabModal')?.addEventListener('click', (e) => {
+  if (e.target === $('captainLabModal')) $('captainLabModal').close();
+});
+document.querySelectorAll('.captain-lab-pill[data-lab], .captain-lab-launch[data-lab]').forEach((btn) => {
+  btn.addEventListener('click', () => launchCaptainLab(btn.dataset.lab));
+});
+
 // Deep-link support from root index.html (?tab=voyage | asa101 | asa103 | quiz101 | quiz103 | quiz | sim)
 const urlTab = new URLSearchParams(window.location.search).get('tab');
 if (urlTab === 'voyage') {
@@ -3494,5 +3994,15 @@ if (urlTab === 'voyage') {
 } else if (urlTab === 'quiz') {
   openDrawer('quiz');
 } else if (urlTab === 'sim') {
-  openDrawer('sim');
+  setActiveTab('wind');
+} else {
+  try {
+    if (localStorage.getItem(TOUR_STORAGE_KEY) !== '1' && $('beginnerTourOverlay')) {
+      tourStepIndex = 0;
+      renderTourStep();
+      $('beginnerTourOverlay').hidden = false;
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
