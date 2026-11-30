@@ -84,6 +84,107 @@ function createSailTexture(isSpinnaker = false) {
   return tex;
 }
 
+function createNameplateTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Subtle gold trim line between boat name and school name
+  ctx.strokeStyle = 'rgba(255, 210, 120, 0.78)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(96, 152);
+  ctx.lineTo(928, 152);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+
+  ctx.fillStyle = '#ffe9b8';
+  ctx.font = '700 98px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+  ctx.fillText('光華號', 512, 88);
+
+  ctx.fillStyle = '#7fe7ff';
+  ctx.font = '600 44px "Space Grotesk", "Noto Sans TC", sans-serif';
+  ctx.fillText('GHJHS · Hsinchu', 512, 198);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildHullNameplates() {
+  const group = new THREE.Group();
+  const tex = createNameplateTexture();
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+  });
+
+  // Stern transom nameplate (facing +Z)
+  const transomPlate = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.52), mat);
+  transomPlate.position.set(0, 1.06, 6.19);
+  group.add(transomPlate);
+
+  // Sample hull surface along mid-aft topside (z from -0.4 to 3.35) so lettering hugs the curve
+  const hullSpan = [
+    [-0.4, 1.97, -0.44, 1.72, 0.77],
+    [0.5, 2.04, -0.45, 1.71, 0.75],
+    [1.55, 2.01, -0.42, 1.70, 0.76],
+    [2.6, 1.97, -0.38, 1.70, 0.78],
+    [3.35, 1.90, -0.32, 1.70, 0.80],
+  ];
+  const sLow = 0.65;
+  const sHigh = 0.92;
+
+  const makeSideStrip = (sideSign) => {
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const n = hullSpan.length;
+    for (let i = 0; i < n; i++) {
+      const [z, halfB, yKeel, ySheer, p] = hullSpan[i];
+      // Starboard (+X): +Z is left, -Z is right; Port (-X): -Z is left, +Z is right
+      const u = sideSign > 0 ? 1 - i / (n - 1) : i / (n - 1);
+      [sLow, sHigh].forEach((s, rowIdx) => {
+        const x = sideSign * (halfB * Math.pow(s, 0.62) + 0.045);
+        const y = yKeel + (ySheer - yKeel) * Math.pow(s, p * 1.45);
+        positions.push(x, y, z);
+        uvs.push(u, rowIdx === 0 ? 0 : 1);
+      });
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      if (sideSign > 0) {
+        indices.push(a, b, c, b, d, c);
+      } else {
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    return new THREE.Mesh(geo, mat);
+  };
+
+  group.add(makeSideStrip(1), makeSideStrip(-1));
+  return group;
+}
+
 function buildHullGeometry() {
   const stations = [
     [-6.65, 0.02, 0.72, 2.04, 1.3],
@@ -504,6 +605,7 @@ export function createVessel(heelGroup) {
   hullMesh.castShadow = true;
   hullMesh.receiveShadow = true;
   root.add(hullMesh);
+  root.add(buildHullNameplates());
 
   const deckMesh = new THREE.Mesh(buildDeckGeometry(), deckMat);
   deckMesh.receiveShadow = true;

@@ -2217,7 +2217,7 @@ const spinCornerNodes = ['01 Tack · 前下角', '02 Head · 帆頭', '03 Clew �
 window.__sailingAppReady = true;
 $('loadMessage').hidden = true;
 $('loadMessage').style.display = 'none';
-$('assetStatus').textContent = 'ZEPHYR 45 模型就緒';
+$('assetStatus').textContent = '光華號模型就緒';
 
 // ============================================================================
 // View Mode Switching & Camera Tweening
