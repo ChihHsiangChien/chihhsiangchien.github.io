@@ -14,12 +14,7 @@ import {
   computeDousePose,
   SPIN_HATCH,
 } from './sailing-physics.js';
-import {
-  SAILING_NOTES,
-  LESSON_LEVELS,
-  renderLessonIllustration,
-  evaluateLessonGoal,
-} from './sailing-notes.js';
+import { evaluateLessonGoal } from './sailing-notes.js';
 import { ASA_COURSES, ASA_QUIZ_BANKS, COLREGS_SCENARIOS, renderQuizDiagram, renderUnitIllustration } from './asa-curriculum.js';
 import { createVessel } from './vessel-builder.js';
 import {
@@ -193,17 +188,165 @@ document.querySelectorAll('.console-tabs .tab-btn').forEach((btn) => {
   });
 });
 
+let leftPodCollapsed = false;
+let helmCollapsed = false;
+let topBarCollapsed = false;
+
+function updateAllPanelsButton() {
+  const allCollapsed = consoleCollapsed && leftPodCollapsed && helmCollapsed;
+  const btn = $('toggleAllPanels');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(allCollapsed));
+    btn.textContent = allCollapsed ? '⊞ 全展開' : '⛶ 全收合';
+  }
+}
+
 function setConsoleCollapsed(collapsed) {
   consoleCollapsed = collapsed;
   $('rightConsole').classList.toggle('collapsed', collapsed);
   $('toggleConsole').setAttribute('aria-expanded', String(!collapsed));
   $('toggleConsole').textContent = collapsed ? '⟨ 展開面板' : '收合面板 ⟩';
+  if ($('toggleRightPod')) $('toggleRightPod').setAttribute('aria-expanded', String(!collapsed));
+  updateAllPanelsButton();
+}
+
+function setLeftPodCollapsed(collapsed) {
+  leftPodCollapsed = collapsed;
+  $('leftPod').classList.toggle('collapsed', collapsed);
+  if ($('toggleLeftPod')) $('toggleLeftPod').setAttribute('aria-expanded', String(!collapsed));
+  updateAllPanelsButton();
+}
+
+function setHelmCollapsed(collapsed) {
+  helmCollapsed = collapsed;
+  $('helmDock').classList.toggle('collapsed', collapsed);
+  const label = collapsed ? '▴ 展開' : '− 收合';
+  [$('toggleHelm'), $('toggleVoyageHelm')].forEach((b) => {
+    if (!b) return;
+    b.setAttribute('aria-expanded', String(!collapsed));
+    b.textContent = label;
+  });
+  updateAllPanelsButton();
+}
+
+function setTopBarCollapsed(collapsed) {
+  topBarCollapsed = collapsed;
+  $('topBar').classList.toggle('collapsed', collapsed);
+  $('topBarMini').hidden = !collapsed;
+  document.body.classList.toggle('topbar-collapsed', collapsed);
+  if ($('toggleTopBar')) $('toggleTopBar').setAttribute('aria-expanded', String(!collapsed));
+}
+
+function setAllPanelsCollapsed(collapsed) {
+  setConsoleCollapsed(collapsed);
+  setLeftPodCollapsed(collapsed);
+  setHelmCollapsed(collapsed);
 }
 
 $('toggleConsole').addEventListener('click', () => {
   soundFX.click();
   setConsoleCollapsed(!consoleCollapsed);
 });
+
+$('toggleRightPod').addEventListener('click', () => {
+  soundFX.click();
+  setConsoleCollapsed(true);
+});
+
+$('expandRightPod').addEventListener('click', () => {
+  soundFX.click();
+  setConsoleCollapsed(false);
+});
+
+$('toggleLeftPod').addEventListener('click', () => {
+  soundFX.click();
+  setLeftPodCollapsed(true);
+});
+
+$('expandLeftPod').addEventListener('click', () => {
+  soundFX.click();
+  setLeftPodCollapsed(false);
+});
+
+[$('toggleHelm'), $('toggleVoyageHelm')].forEach((btn) => {
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    soundFX.click();
+    setHelmCollapsed(!helmCollapsed);
+  });
+});
+
+$('toggleTopBar').addEventListener('click', () => {
+  soundFX.click();
+  setTopBarCollapsed(true);
+});
+
+$('expandTopBar').addEventListener('click', () => {
+  soundFX.click();
+  setTopBarCollapsed(false);
+});
+
+$('toggleAllPanels').addEventListener('click', () => {
+  soundFX.click();
+  const shouldCollapse = !(consoleCollapsed && leftPodCollapsed && helmCollapsed);
+  setAllPanelsCollapsed(shouldCollapse);
+});
+
+$('miniExpandAll').addEventListener('click', () => {
+  soundFX.click();
+  setTopBarCollapsed(false);
+  setAllPanelsCollapsed(false);
+});
+
+// Operable mini controls when right console is collapsed
+$('miniAutoBtn').addEventListener('click', () => {
+  soundFX.click();
+  state.auto = !state.auto;
+  maneuver = null;
+  syncInputs();
+  updateReadouts();
+});
+
+$('miniWindDown').addEventListener('click', () => {
+  soundFX.click();
+  state.windSpeed = clamp(state.windSpeed - 2, 0, 30);
+  syncInputs();
+  updateReadouts();
+});
+
+$('miniWindUp').addEventListener('click', () => {
+  soundFX.click();
+  state.windSpeed = clamp(state.windSpeed + 2, 0, 30);
+  syncInputs();
+  updateReadouts();
+});
+
+function nudgeMiniSail(key, delta) {
+  soundFX.click();
+  state.auto = false;
+  maneuver = null;
+  state[key] = clamp(Math.round(state[key] + delta), 5, 90);
+  syncInputs();
+  updateReadouts();
+}
+
+$('miniMainDown').addEventListener('click', () => nudgeMiniSail('main', -5));
+$('miniMainUp').addEventListener('click', () => nudgeMiniSail('main', 5));
+$('miniJibDown').addEventListener('click', () => nudgeMiniSail('jib', -5));
+$('miniJibUp').addEventListener('click', () => nudgeMiniSail('jib', 5));
+
+$('miniReefBtn').addEventListener('click', () => {
+  soundFX.click();
+  state.reef = (state.reef + 1) % 3;
+  syncInputs();
+  updateReadouts();
+});
+
+// Auto-collapse side panels on iPad Portrait / narrow tablets for spacious 3D view
+if (window.innerWidth >= 701 && window.innerWidth <= 1024) {
+  setConsoleCollapsed(true);
+  setLeftPodCollapsed(true);
+}
 
 let colregsAnimId = null;
 function stopColregsAnim() {
@@ -234,7 +377,7 @@ document.querySelectorAll('.drawer-tabs .dtab-btn').forEach((btn) => {
   });
 });
 
-function openDrawer(initialTab = 'sim') {
+function openDrawer(initialTab = 'asa101') {
   resetTransientInput();
   setDrawerTab(initialTab);
   $('drawerBackdrop').hidden = false;
@@ -249,10 +392,6 @@ function closeDrawer() {
   $('lessonsDrawer').setAttribute('aria-hidden', 'true');
 }
 
-$('openLessons').addEventListener('click', () => {
-  soundFX.click();
-  openDrawer('sim');
-});
 $('openAcademy').addEventListener('click', () => {
   soundFX.click();
   openDrawer('asa101');
@@ -799,33 +938,20 @@ function applyPreset(preset) {
   closeDrawer();
 }
 
-const NOTES_STORAGE_KEY = 'zephyr45_notes_done';
-let activeLessonFilter = 'all';
-let activeMissionNote = null;
+let activeMissionUnit = null;
 let lastManeuverKind = null;
 let missionAutoAwarded = false;
 
-function loadDoneNotes() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(NOTES_STORAGE_KEY) || '[]'));
-  } catch {
-    return new Set();
-  }
-}
-
-function setNoteDone(noteId, isDone = true) {
-  try {
-    const done = loadDoneNotes();
-    if (isDone) done.add(noteId);
-    else done.delete(noteId);
-    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify([...done]));
-  } catch {
-    // Ignore storage errors
+function refreshCourseUI(courseKey) {
+  const containerId = courseKey === 'asa101' ? 'asa101List' : 'asa103List';
+  if (typeof renderCoursePanel === 'function') {
+    renderCoursePanel(courseKey, containerId);
   }
 }
 
 function updateLessonMission() {
-  if (!activeMissionNote) return;
+  if (!activeMissionUnit) return;
+  const { courseKey, unit } = activeMissionUnit;
   const ctx = {
     showApparent,
     showForces,
@@ -834,7 +960,7 @@ function updateLessonMission() {
     lastManeuverKind,
     voyageActive: !!(typeof voyageSession !== 'undefined' && voyageSession && voyageSession.active),
   };
-  const evalRes = evaluateLessonGoal(activeMissionNote.id, state, derived, ctx);
+  const evalRes = evaluateLessonGoal(unit.missionId || unit.id, state, derived, ctx);
   const statusEl = $('missionStatus');
   if (statusEl) {
     statusEl.textContent = evalRes.statusText;
@@ -842,31 +968,49 @@ function updateLessonMission() {
   }
   if (evalRes.done && !missionAutoAwarded) {
     missionAutoAwarded = true;
-    setNoteDone(activeMissionNote.id, true);
+    markUnitDone(unit.id);
     soundFX.success();
-    renderLessonsPanel();
+    refreshCourseUI(courseKey);
   }
   const markBtn = $('missionMarkDone');
   if (markBtn) {
-    const isDone = loadDoneNotes().has(activeMissionNote.id);
+    const isDone = loadDoneUnits().has(unit.id);
     markBtn.textContent = isDone ? '✓ 已學會' : '✓ 標記學會';
     markBtn.classList.toggle('done', isDone);
   }
 }
 
-function activateLessonMission(note) {
-  activeMissionNote = note;
-  lastManeuverKind = null;
-  missionAutoAwarded = loadDoneNotes().has(note.id);
-  $('missionBadge').textContent = `${note.levelLabel}`;
-  $('missionTitle').textContent = `${note.num} · ${note.title}`;
-  $('missionSteps').innerHTML = note.steps.map((s) => `<li>${s}</li>`).join('');
+function findNextMissionUnit(courseKey, unitIndex) {
+  const units = ASA_COURSES[courseKey]?.units || [];
+  for (let i = unitIndex + 1; i < units.length; i += 1) {
+    if (units[i].preset) return { courseKey, unitIndex: i, unit: units[i] };
+  }
+  if (courseKey === 'asa101') {
+    const u103 = ASA_COURSES.asa103?.units || [];
+    for (let i = 0; i < u103.length; i += 1) {
+      if (u103[i].preset) return { courseKey: 'asa103', unitIndex: i, unit: u103[i] };
+    }
+  }
+  return null;
+}
 
-  const idx = SAILING_NOTES.findIndex((n) => n.id === note.id);
+function activateUnitMission(courseKey, unitIndex) {
+  const course = ASA_COURSES[courseKey];
+  const unit = course?.units?.[unitIndex];
+  if (!unit) return;
+  activeMissionUnit = { courseKey, unitIndex, unit };
+  lastManeuverKind = null;
+  missionAutoAwarded = loadDoneUnits().has(unit.id);
+  $('missionBadge').textContent = `${course.code} · ${unit.code}`;
+  $('missionTitle').textContent = unit.title;
+  const steps = unit.steps?.length ? unit.steps : [unit.summary];
+  $('missionSteps').innerHTML = steps.map((s) => `<li>${s}</li>`).join('');
+
+  const nextTarget = findNextMissionUnit(courseKey, unitIndex);
   const nextBtn = $('missionNextBtn');
-  if (idx >= 0 && idx < SAILING_NOTES.length - 1) {
+  if (nextTarget) {
     nextBtn.hidden = false;
-    nextBtn.textContent = `下一篇 (${SAILING_NOTES[idx + 1].num}) →`;
+    nextBtn.textContent = `下一單元 (${ASA_COURSES[nextTarget.courseKey].code} ${nextTarget.unit.code}) →`;
   } else {
     nextBtn.hidden = true;
   }
@@ -876,17 +1020,15 @@ function activateLessonMission(note) {
     $('lessonMissionCard').hidden = false;
   }
   updateLessonMission();
-  renderLessonsPanel();
 }
 
 function closeLessonMission() {
-  activeMissionNote = null;
+  activeMissionUnit = null;
   lastManeuverKind = null;
   $('lessonMissionCard').hidden = true;
   if (typeof voyageSession === 'undefined' || !voyageSession || !voyageSession.active) {
     $('coachCard').hidden = false;
   }
-  renderLessonsPanel();
 }
 
 $('closeMissionCard').addEventListener('click', () => {
@@ -895,131 +1037,31 @@ $('closeMissionCard').addEventListener('click', () => {
 });
 
 $('missionMarkDone').addEventListener('click', () => {
-  if (!activeMissionNote) return;
+  if (!activeMissionUnit) return;
   soundFX.success();
-  const doneSet = loadDoneNotes();
-  const nextDone = !doneSet.has(activeMissionNote.id);
-  setNoteDone(activeMissionNote.id, nextDone);
+  const { courseKey, unit } = activeMissionUnit;
+  const doneSet = loadDoneUnits();
+  const nextDone = !doneSet.has(unit.id);
+  setUnitDone(unit.id, nextDone);
   missionAutoAwarded = nextDone;
   updateLessonMission();
-  renderLessonsPanel();
+  refreshCourseUI(courseKey);
 });
 
 $('missionNextBtn').addEventListener('click', () => {
-  if (!activeMissionNote) return;
-  const idx = SAILING_NOTES.findIndex((n) => n.id === activeMissionNote.id);
-  if (idx >= 0 && idx < SAILING_NOTES.length - 1) {
-    const nextNote = SAILING_NOTES[idx + 1];
-    applyPreset(nextNote.preset);
-    activateLessonMission(nextNote);
+  if (!activeMissionUnit) return;
+  const nextTarget = findNextMissionUnit(activeMissionUnit.courseKey, activeMissionUnit.unitIndex);
+  if (nextTarget) {
+    courseActiveUnit[nextTarget.courseKey] = nextTarget.unitIndex;
+    refreshCourseUI(nextTarget.courseKey);
+    applyPreset(nextTarget.unit.preset);
+    if (nextTarget.unit.missionId) {
+      activateUnitMission(nextTarget.courseKey, nextTarget.unitIndex);
+    } else {
+      closeLessonMission();
+    }
   }
 });
-
-function renderLessonsPanel() {
-  const header = $('lessonHeader');
-  const list = $('lessonList');
-  if (!header || !list) return;
-
-  const doneSet = loadDoneNotes();
-  const doneCount = SAILING_NOTES.filter((n) => doneSet.has(n.id)).length;
-  const pct = (doneCount / SAILING_NOTES.length) * 100;
-
-  header.innerHTML = `
-    <div class="lesson-progress-top">
-      <span>初學者跟練進度</span>
-      <b>${doneCount} / ${SAILING_NOTES.length} 篇</b>
-    </div>
-    <div class="course-progress-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
-    <div class="lesson-filter-pills" role="group" aria-label="筆記難度篩選">
-      ${LESSON_LEVELS.map(
-        (lv) => `<button class="lesson-filter-btn ${activeLessonFilter === lv.id ? 'active' : ''}" data-level="${lv.id}" type="button">${lv.label}</button>`
-      ).join('')}
-    </div>
-  `;
-
-  header.querySelectorAll('.lesson-filter-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      soundFX.click();
-      activeLessonFilter = btn.dataset.level;
-      renderLessonsPanel();
-    });
-  });
-
-  const visibleNotes =
-    activeLessonFilter === 'all' ? SAILING_NOTES : SAILING_NOTES.filter((n) => n.level === activeLessonFilter);
-
-  list.innerHTML = visibleNotes
-    .map((note) => {
-      const isDone = doneSet.has(note.id);
-      const isActive = activeMissionNote?.id === note.id;
-      return `
-        <article class="lesson-card ${isActive ? 'active' : ''}" data-note-id="${note.id}">
-          <div class="lesson-head-row">
-            <span class="eyebrow">${note.kicker}</span>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <span class="lesson-level-badge">${note.levelLabel}</span>
-              ${isDone ? '<span class="lesson-done-pill">✓ 已完成</span>' : ''}
-            </div>
-          </div>
-          <h3>${note.title}</h3>
-          <div class="lesson-svg-box">${renderLessonIllustration(note.id)}</div>
-          <div class="lesson-analogy"><b>白話比喻</b>${note.analogy}</div>
-          <p>${note.summary}</p>
-          <ol class="lesson-steps">
-            ${note.steps.map((s) => `<li>${s}</li>`).join('')}
-          </ol>
-          <div class="lesson-pitfall">💡 ${note.pitfall}</div>
-          <div class="lesson-card-actions">
-            <button class="lesson-btn" data-practice="${note.id}" type="button">載入情境並開始跟練 ↗</button>
-            ${(note.actions || [])
-              .map((a) => `<button class="lesson-sub-btn" data-note-action="${a.id}" type="button">${a.label}</button>`)
-              .join('')}
-            <button class="lesson-sub-btn ${isDone ? 'done' : ''}" data-toggle-done="${note.id}" type="button">
-              ${isDone ? '✓ 已標記完成' : '標記學會'}
-            </button>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
-
-  list.querySelectorAll('[data-practice]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const note = SAILING_NOTES.find((n) => n.id === btn.dataset.practice);
-      if (!note) return;
-      applyPreset(note.preset);
-      activateLessonMission(note);
-    });
-  });
-
-  list.querySelectorAll('[data-toggle-done]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      soundFX.click();
-      const id = btn.dataset.toggleDone;
-      setNoteDone(id, !loadDoneNotes().has(id));
-      renderLessonsPanel();
-      if (activeMissionNote?.id === id) updateLessonMission();
-    });
-  });
-
-  list.querySelectorAll('[data-note-action]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      soundFX.click();
-      const act = btn.dataset.noteAction;
-      if (act === 'colregs') {
-        const colIdx = ASA_COURSES.asa101.units.findIndex((u) => u.id === '101-03');
-        if (colIdx >= 0) courseActiveUnit.asa101 = colIdx;
-        renderCoursePanel('asa101');
-        setDrawerTab('asa101');
-      } else if (act === 'voyage') {
-        closeDrawer();
-        openVoyagePicker();
-      }
-    });
-  });
-}
-
-renderLessonsPanel();
 
 const DONE_STORAGE_KEY = 'zephyr45_asa_done';
 const courseActiveUnit = { asa101: 0, asa103: 0 };
@@ -1032,14 +1074,19 @@ function loadDoneUnits() {
   }
 }
 
-function markUnitDone(unitId) {
+function setUnitDone(unitId, isDone = true) {
   try {
     const done = loadDoneUnits();
-    done.add(unitId);
+    if (isDone) done.add(unitId);
+    else done.delete(unitId);
     localStorage.setItem(DONE_STORAGE_KEY, JSON.stringify([...done]));
   } catch {
     // Ignore storage errors
   }
+}
+
+function markUnitDone(unitId) {
+  setUnitDone(unitId, true);
 }
 
 function mountMiniLab(tool, host) {
@@ -1404,6 +1451,12 @@ function renderCoursePanel(courseKey, containerId) {
 
       <div class="unit-visual-box">${renderUnitIllustration(unit.id)}</div>
 
+      ${
+        unit.analogy
+          ? `<div class="lesson-analogy"><b>白話比喻</b>${unit.analogy}</div>`
+          : ''
+      }
+
       <p style="margin:0;font-size:13px;color:var(--muted);line-height:1.65;">${unit.summary}</p>
 
       ${
@@ -1413,6 +1466,12 @@ function renderCoursePanel(courseKey, containerId) {
       }
 
       <ul class="asa-points" style="margin:0;">${unit.keyPoints.map((pt) => `<li>${pt}</li>`).join('')}</ul>
+
+      ${
+        unit.steps?.length
+          ? `<ol class="lesson-steps">${unit.steps.map((s) => `<li>${s}</li>`).join('')}</ol>`
+          : ''
+      }
 
       <div id="miniLabHost"></div>
 
@@ -1440,7 +1499,8 @@ function renderCoursePanel(courseKey, containerId) {
       <div class="unit-footer-nav">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${idx > 0 ? '<button class="quiz-back-link" id="unitPrevBtn" type="button">← 上一單元</button>' : ''}
-          ${unit.preset ? '<button class="lesson-btn" id="unit3dBtn" type="button">在 3D 模型中演練 ↗</button>' : ''}
+          ${unit.preset ? `<button class="lesson-btn" id="unit3dBtn" type="button">${unit.missionId ? '在 3D 模型中跟練 ↗' : '在 3D 模型中演練 ↗'}</button>` : ''}
+          ${(unit.actions || []).map((a) => `<button class="lesson-sub-btn" data-unit-action="${a.id}" type="button">${a.label}</button>`).join('')}
         </div>
         <button class="quiz-start-btn" id="unitNextBtn" type="button">
           ${idx + 1 < course.units.length ? '標記完成・下一單元 →' : '完成課程・挑戰測驗 →'}
@@ -1506,10 +1566,25 @@ function renderCoursePanel(courseKey, containerId) {
   const simBtn = container.querySelector('#unit3dBtn');
   if (simBtn && unit.preset) {
     simBtn.addEventListener('click', () => {
-      markUnitDone(unit.id);
-      applyPreset(unit.preset);
+      if (unit.missionId) {
+        applyPreset(unit.preset);
+        activateUnitMission(courseKey, idx);
+      } else {
+        markUnitDone(unit.id);
+        applyPreset(unit.preset);
+      }
     });
   }
+
+  container.querySelectorAll('[data-unit-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundFX.click();
+      if (btn.dataset.unitAction === 'voyage') {
+        closeDrawer();
+        openVoyagePicker();
+      }
+    });
+  });
 
   container.querySelector('#unitNextBtn').addEventListener('click', () => {
     soundFX.success();
@@ -1557,21 +1632,21 @@ function renderQuizLobby() {
   const tracks = [
     {
       key: 'asa101',
-      code: 'ASA 101 · 12 題',
-      title: '基礎龍骨帆船模擬認證測驗',
-      desc: '涵蓋索具術語、禁航區、風向線調帆、換舷安全、COLREGs 避碰、MOB 與航海繩結。',
+      code: '基礎龍骨 · 30 題',
+      title: '基礎龍骨帆船模擬測驗',
+      desc: '依真實考綱編寫：涵蓋索具、PFD 安全裝備、七大航向、失速脫困、調帆、換舷口令、COLREGs、MOB 與繩結。',
     },
     {
       key: 'asa103',
-      code: 'ASA 103 · 12 題',
-      title: '基礎沿岸巡航模擬認證測驗',
-      desc: '涵蓋錨鏈 Scope 計算、螺旋槳橫推、IALA-B 浮標、TVMDC 換算、潮汐十二分法、夜航燈號、霧號與 VHF 分級。',
+      code: '沿岸巡航 · 30 題',
+      title: '基礎沿岸巡航模擬測驗',
+      desc: '依真實考綱編寫：涵蓋自排水駕駛艙、緊急舵柄、柴油引擎、滅火分級、IALA-B 浮標、TVMDC、潮汐、燈號與霧號。',
     },
     {
       key: 'combined',
-      code: 'ASA 101+103 · 15 題',
-      title: '綜合巡航實力總複習挑戰',
-      desc: '隨機精選 101 與 103 混合題組，以 80% 及格標準一次檢驗完整航海知識。',
+      code: '全階綜合 · 30 題',
+      title: '綜合巡航實力模擬考試',
+      desc: '從 60 題全真模擬題庫隨機抽取 30 題，以 80% 及格標準全面檢驗完整航海知識。',
     },
   ];
 
@@ -1579,7 +1654,7 @@ function renderQuizLobby() {
     <div class="quiz-wrap">
       <div class="quiz-lobby-intro">
         <span class="block-label">CERTIFICATION PRACTICE</span>
-        <h3>ASA 筆試模擬測驗（及格標準 80%）</h3>
+        <h3>航海知識模擬測驗（及格標準 80%）</h3>
         <p>每題均附完整中文解析，部分題目可直接切換至 3D 帆船場景對照驗證。選擇測驗卷立即開始：</p>
       </div>
       <div class="quiz-tracks">
@@ -1612,12 +1687,12 @@ function startQuiz(track, customQuestions = null) {
   if (customQuestions) {
     questions = customQuestions;
   } else if (track === 'asa101') {
-    questions = [...ASA_QUIZ_BANKS.asa101];
+    questions = [...ASA_QUIZ_BANKS.asa101].sort(() => Math.random() - 0.5);
   } else if (track === 'asa103') {
-    questions = [...ASA_QUIZ_BANKS.asa103];
+    questions = [...ASA_QUIZ_BANKS.asa103].sort(() => Math.random() - 0.5);
   } else {
     const pool = [...ASA_QUIZ_BANKS.asa101, ...ASA_QUIZ_BANKS.asa103].sort(() => Math.random() - 0.5);
-    questions = pool.slice(0, 15);
+    questions = pool.slice(0, 30);
   }
   quizSession = {
     track,
@@ -1732,7 +1807,7 @@ function renderQuizReport() {
       <div class="quiz-report-head">
         <span class="block-label">ASSESSMENT RESULT</span>
         <div class="score-badge ${passed ? 'pass' : 'fail'}">${pct}%</div>
-        <h3>${passed ? '恭喜通過 ASA 筆試標準（≥ 80%）！' : '尚未達 80% 標準，建議複習錯題後再戰！'}</h3>
+        <h3>${passed ? '恭喜通過模擬測驗標準（≥ 80%）！' : '尚未達 80% 標準，建議複習錯題後再戰！'}</h3>
         <p style="margin:4px 0 0;color:var(--muted);font-size:12.5px;">答對 ${correct} / ${total} 題</p>
       </div>
 
@@ -2361,13 +2436,16 @@ function updateReadouts() {
   $('spinDiagramClew').setAttribute('cx', clewPt.x.toFixed(1));
   $('spinDiagramClew').setAttribute('cy', clewPt.y.toFixed(1));
 
-  // Left Pod Telemetry Tiles
+  // Left Pod Telemetry Tiles + Collapsed Mini Readouts
   $('speedValue').textContent = state.speed.toFixed(1);
+  if ($('miniSpeed')) $('miniSpeed').textContent = state.speed.toFixed(1);
   const speedRatio = clamp(state.speed / 8.6, 0, 1);
   $('speedArc').setAttribute('stroke-dashoffset', (53.4 * (1 - speedRatio)).toFixed(1));
   $('vmgValue').textContent = `VMG ${derived.vmg >= 0 ? '+' : ''}${derived.vmg.toFixed(1)} kn`;
 
-  $('awaValue').textContent = String(Math.round(Math.abs(derived.awa.angle)));
+  const awaRounded = String(Math.round(Math.abs(derived.awa.angle)));
+  $('awaValue').textContent = awaRounded;
+  if ($('miniAwa')) $('miniAwa').textContent = awaRounded;
   const awaSideEl = $('awaSide');
   if (Math.abs(derived.awa.angle) < 3) {
     awaSideEl.textContent = '正對船首';
@@ -2381,7 +2459,20 @@ function updateReadouts() {
   }
   $('awsValue').textContent = derived.awa.speed.toFixed(1);
 
-  $('heelValue').textContent = String(Math.round(heel));
+  const heelRounded = String(Math.round(heel));
+  $('heelValue').textContent = heelRounded;
+  if ($('miniHeel')) $('miniHeel').textContent = heelRounded;
+  if ($('miniAutoBtn')) {
+    $('miniAutoBtn').classList.toggle('active', state.auto);
+    $('miniAutoBtn').setAttribute('aria-pressed', String(state.auto));
+    $('miniAutoBtn').textContent = state.auto ? '自動調帆' : '手動調帆';
+  }
+  if ($('miniWindOut')) $('miniWindOut').textContent = `${Math.round(state.windSpeed)}kn`;
+  if ($('miniMainOut')) $('miniMainOut').textContent = `${Math.round(state.main)}°`;
+  if ($('miniJibOut')) $('miniJibOut').textContent = `${Math.round(state.jib)}°`;
+  if ($('miniReefBtn')) {
+    $('miniReefBtn').textContent = state.reef === 0 ? '全帆' : state.reef === 1 ? '1段縮帆' : '2段縮帆';
+  }
   $('heelIcon').style.transform = `rotate(${(tackSide * heel).toFixed(1)}deg)`;
   $('heelMessage').textContent =
     heel < 5
@@ -3256,8 +3347,8 @@ function exitVoyage(restoreState = true) {
   $('voyageHelmRow').hidden = true;
   $('freeHelmRow').hidden = false;
   $('maneuverNote').textContent = '← / → 左右鍵可連續轉舵；Tack 讓船首過風，Jibe 先收主帆再過風。';
-  $('lessonMissionCard').hidden = !activeMissionNote;
-  $('coachCard').hidden = !!activeMissionNote;
+  $('lessonMissionCard').hidden = !activeMissionUnit;
+  $('coachCard').hidden = !!activeMissionUnit;
 
   if (voyageWorld) {
     voyageContainer.remove(voyageWorld.group);

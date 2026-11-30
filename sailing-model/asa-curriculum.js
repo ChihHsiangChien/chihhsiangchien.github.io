@@ -5,8 +5,8 @@
 
 export const ASA_COURSES = {
   asa101: {
-    code: 'ASA 101',
-    title: '基礎龍骨帆船駕駛認證',
+    code: 'LEVEL 01',
+    title: '基礎龍骨帆船駕駛',
     subtitle: 'Basic Keelboat Sailing · 白天平靜水域、無引擎輔助之單桅帆船操控與避碰規則',
     passScore: 80,
     units: [
@@ -18,6 +18,14 @@ export const ASA_COURSES = {
         enTitle: 'Hull, Rigging & Sail Anatomy',
         summary:
           '熟悉龍骨帆船各部位英文與中文名稱，是海上聽懂船長口令、安全操作索具的第一步。靜態索具支撐桅桿，動態索具則用來升帆與調整帆角。',
+        analogy:
+          '想像坐在船尾往前看：左邊永遠是「左舷（紅）」、右邊永遠是「右舷（綠）」；風先吹到的那一側叫「迎風側」，另一側則是「背風側」。',
+        steps: [
+          '確認頂部中央工具列的「構造」標籤已開啟，拖曳旋轉 3D 船體認識主帆、前帆與龍骨。',
+          '點擊頂部工具列的「龍骨」視角，觀察水下重鉛球如何像不倒翁一樣抵抗風的傾覆力。',
+          '切換不同受風角度，觀察帆永遠會往背風側擺出。',
+        ],
+        missionId: 'note-01',
         beginnerTip:
           '記憶口訣：Port（左舷）與 Left 都是 4 個字母，對應左舷紅燈（Red Port Wine）；Halyard 負責「升／降」，Sheet 負責「收／放角度」。',
         keyPoints: [
@@ -57,6 +65,14 @@ export const ASA_COURSES = {
         enTitle: 'Points of Sail & The No-Go Zone',
         summary:
           '帆船無法直接迎著正風前進。船首距離真風左右各約 40°–45° 的扇形區域稱為禁航區（No-Go Zone），想往正上風航行必須以 Z 字形搶風（Beating）。',
+        analogy:
+          '迎風航行時，帆就像垂直立在水面上的「飛機機翼」，靠兩側氣壓差產生向前的吸力；只有正順風時才像「撐開的大雨傘」被風推著跑。',
+        steps: [
+          '依次點擊下方「45° 迎風」→「90° 側風」→「180° 正順風」，對比藍色航向角 TWA 與自動主帆角度。',
+          '留意紅色 3D「帆力」向量如何由側面升力轉成純向前推力（頂部工具列可切換顯示）。',
+          '試著開啟琥珀色「視風」向量並調高風速，觀察船速提升後視風角（AWA）如何向船首前轉。',
+        ],
+        missionId: 'note-02',
         beginnerTip:
           '初學常見誤區：看到船慢下來就死拉帆繩！如果船首已經太靠近風（進入禁航區），越收帆越不動，必須先「落風（Bear Away）」離開禁航區建立速度。',
         keyPoints: [
@@ -96,7 +112,15 @@ export const ASA_COURSES = {
         title: '調帆原則與風向線判讀',
         enTitle: 'Sail Trim & Telltale Reading',
         summary:
-          '「猶豫不決時，先放帆（When in doubt, let it out）。」ASA 101 強調透過前帆前緣的雙側風向線（Telltales）與帆緣抖動，讓氣流順暢貼附帆面產生最大推力。',
+          '「猶豫不決時，先放帆（When in doubt, let it out）。」本單元強調透過前帆前緣的雙側風向線（Telltales）與視風角（AWA）判讀，讓氣流順暢貼附帆面產生最大推力。',
+        analogy:
+          '貼在前帆前緣兩側的紅／綠小毛線就像賽車氣流煙霧：兩邊同時乖乖向後飄平時阻力最小；而船跑起來後感受到的「視風」，就像騎腳踏車時覺得風更從斜前方吹來。',
+        steps: [
+          '載入後已切至「手動調帆」，先觀察右側「02 主前帆調整」與前帆過鬆時的晃動。',
+          '將「前帆開角」大幅放到 65° 以上，觀察 3D 帆面上的紅色迎風線劇烈上飄。',
+          '接著逐步「收回前帆」至約 18°–28° 區間，直到兩側風向線都往後平順飄直且船速飆升！',
+        ],
+        missionId: 'note-05',
         beginnerTip:
           '兩條線口訣：「紅跳收、綠垂放」—— 迎風側紅線亂跳表示太鬆，要收帆；背風側綠線下垂代表太緊失速，要放帆！',
         keyPoints: [
@@ -139,6 +163,14 @@ export const ASA_COURSES = {
         enTitle: 'Tacking, Jibing & Crew Commands',
         summary:
           '換舷是改變受風側的關鍵動作。Tack 由船首過風較柔和，Jibe 由船尾過風且必須先收近主帆再控制過帆，防止帆桁高速甩動打傷船員。',
+        analogy:
+          'Tack 是開門迎風轉彎，帆面只是溫柔從一側飄到另一側；Jibe 則是背對強風轉彎，如果不先收短門縫，沉重的帆桁會像彈弓一樣突然暴衝甩過駕駛艙！',
+        steps: [
+          '在「俯視」角度下觀察主帆桁在船尾的位置，確認目前是左舷還是右舷受風。',
+          '點擊下方「↷ Jibe 順風換舷」，注意動畫先收緊主帆桁至中心線、船尾過風後再受控放出。',
+          '可再切至 45° 迎風點擊「↶ Tack 迎風換舷」，對比兩者船首／船尾過風的差異。',
+        ],
+        missionId: 'note-06',
         beginnerTip:
           '安全第一：Jibe 時絕對不能讓大家站在帆桁掃掠區！先收主帆到中心線附近，聽到 "Jibe-ho!" 後立刻低頭看清帆桁位置。',
         keyPoints: [
@@ -207,13 +239,13 @@ export const ASA_COURSES = {
         title: '安全停船、落水救援與必考繩結',
         enTitle: 'Heaving-To, MOB & Essential Knots',
         summary:
-          '遇到突發狀況能平穩停船（Heave-To）及正確救援落水人員（MOB），加上熟練打好 7 大基礎航海繩結，是取得 ASA 101 認證的核心實作能力。',
+          '遇到突發狀況能平穩停船（Heave-To）及正確救援落水人員（MOB），加上熟練打好 7 大基礎航海繩結，是龍骨帆船駕駛的核心實作能力。',
         beginnerTip:
           '落水救援三大黃金動作：1. 指派專人手指全程盯緊落水者（絕不移開視線）→ 2. 丟出漂浮救生圈 → 3. 從下風側接近並卸帆停船。',
         keyPoints: [
           '頂風漂停（Heaving-To）：迎風換舷時故意不鬆開前帆繚繩（讓前帆反吹 Backwinded），同時將舵推向迎風側並鎖住，船隻會平穩緩慢漂流。',
           '人員落水救援（MOB）：第一時間大喊 "Man overboard!"、指派專人持續目視落水者（Pointer）、拋出漂浮物，並以 Quick-Stop 或 Figure-8 航線從下風側接近並停船。',
-          'ASA 101 必考繩結：八字結（Figure-8 止滑）、平結（Square Knot 綁帆布）、稱人結（Bowline 繫前帆繚繩）、雙套結（Clove Hitch）、繞一圈雙半結（Round Turn & Two Half Hitches）、羊角結（Cleat Hitch 繫泊）。',
+          '必考基礎繩結：八字結（Figure-8 止滑）、平結（Square Knot 綁帆布）、稱人結（Bowline 繫前帆繚繩）、雙套結（Clove Hitch）、繞一圈雙半結（Round Turn & Two Half Hitches）、羊角結（Cleat Hitch 繫泊）。',
         ],
         terms: [
           ['Heaving-To', '頂風漂停'],
@@ -233,8 +265,8 @@ export const ASA_COURSES = {
   },
 
   asa103: {
-    code: 'ASA 103',
-    title: '基礎沿岸巡航認證',
+    code: 'LEVEL 02',
+    title: '基礎沿岸巡航',
     subtitle: 'Basic Coastal Cruising · 30–45 呎帶輔助動力巡航帆船、海圖導航、夜間燈號與強風應變',
     passScore: 80,
     units: [
@@ -245,7 +277,7 @@ export const ASA_COURSES = {
         title: '輔助引擎系統、螺旋槳效應與錨泊',
         enTitle: 'Auxiliary Diesel, Prop Walk & Anchoring',
         summary:
-          '進入沿岸巡航尺度後，船上配有船內柴油引擎、抽水與電瓶系統。進出港靠泊與下錨計算（Scope）是 ASA 103 最重要的安全技能。',
+          '進入沿岸巡航尺度後，船上配有船內柴油引擎、抽水與電瓶系統。進出港靠泊與下錨計算（Scope）是沿岸巡航最重要的安全技能。',
         beginnerTip:
           '千萬別忘記：錨鏈比（Scope）是用「漲潮最高水深＋船首乾舷高度」去乘，不是只算現在水深！下方的計算機可立即驗證。',
         interactiveTool: 'scope',
@@ -277,6 +309,14 @@ export const ASA_COURSES = {
         enTitle: 'Heavy Weather Trim, Reefing & Helm Balance',
         summary:
           '當風力增強導致側傾超過 20°、船首不斷想自動轉向迎風（Weather Helm）時，與其死拉方向舵煞車，不如透過縮帆、調整扭轉與滑軌恢復平衡。',
+        analogy:
+          '強風就像拿著大雨傘迎風站立：如果不把傘縮小（縮帆）或打開一點邊角透氣（增加帆頂扭轉），身體就會被吹得東倒西歪甚至抓不住舵！',
+        steps: [
+          '載入 22 kt 強風情境後，觀察左側側傾儀表是否偏高（超過 20°）且船身明顯傾斜。',
+          '切到右側「04 進階帆形」，點擊「一段縮帆」或「二段縮帆」，觀察帆面積減小後船身回正。',
+          '試著調高「帆頂扭轉」並把主帆滑軌下放至背風側，感受減壓控傾的效果。',
+        ],
+        missionId: 'note-07',
         beginnerTip:
           '縮帆黃金原則：「當你開始思考該不該縮帆的時候，就是該縮帆的時候了！」提早縮帆反而讓船更直、舵更輕、跑得更快。',
         keyPoints: [
@@ -316,6 +356,24 @@ export const ASA_COURSES = {
         enTitle: 'Coastal Charts, Aids to Navigation & Tides',
         summary:
           '閱讀紙本或電子海圖、辨識美規 IALA-B 浮標系統、進行真航向與羅經航向換算（TVMDC），以及估算任意時刻潮高，是沿岸巡航領航的基石。',
+        analogy:
+          '海上導航就像在沒有紅綠燈的公路上開車：靠浮標區分航道左右、靠海圖與 GPS 方位角（BRG）繞過暗礁，再搭配「遠航挑戰」把所有技巧串成真實航線！',
+        steps: [
+          '先用下方互動換算器練習 TVMDC 真/磁/羅經航向換算。',
+          '點擊「啟動遠航挑戰 ↗」或右上角「遠航挑戰」，任選一條沿岸航線啟航。',
+          '在實戰中對照 GPS 海圖儀與 3D 浮標，使用 ← / → 轉舵與換舷繞標進港。',
+        ],
+        missionId: 'note-09',
+        actions: [{ id: 'voyage', label: '啟動遠航挑戰 ↗' }],
+        preset: {
+          windFrom: 50,
+          heading: 0,
+          windSpeed: 13,
+          auto: true,
+          showApparent: true,
+          showForces: false,
+          view: 'orbit',
+        },
         beginnerTip:
           '三個必背數字與口訣：1) 緯度 1′ ＝ 1 海浬；2) 紅右歸航（Red Right Returning）；3) TVMDC 順推「西加東減」。試用下方互動換算器多練習幾次！',
         interactiveTool: 'tvmdc',
@@ -406,6 +464,14 @@ export const ASA_COURSES = {
         enTitle: 'Downwind Cruising, Preventer & Spinnaker',
         summary:
           '長距離順風巡航時，架設防止索（Boom Preventer）可杜絕意外過帆；使用不對稱球帆並掌握內繞／外繞換舷路徑，能大幅提升側順風航速。',
+        analogy:
+          '球帆「內繞」就像人從門框和門板之間的窄縫側身鑽過去；「外繞」則是繞到屋子外面一大圈再回來——雖然路徑長，但絕不會卡在門縫裡！',
+        steps: [
+          '展開右側「03 球帆與內外繞」分頁，觀察從中艙艙口升帆的 Tack → Head → Clew 三步驟。',
+          '切換「內繞」與「外繞」模式，觀察金色球帆後下角（Clew）的 3D 軌跡差異。',
+          '點擊「升帆並示範 Jibe」或下方「↷ Jibe 順風換舷」，觀察球帆隨船尾過風換邊的流暢軌跡。',
+        ],
+        missionId: 'note-08',
         beginnerTip:
           '記住順風雙守則：1) 沒解開防止索絕不轉舵 Jibe；2) 球帆升帆順序 Tack → Head → Clew，收帆剛好顛倒（先收 Clew 卸風力）！',
         keyPoints: [
@@ -443,7 +509,7 @@ export const ASA_QUIZ_BANKS = {
   asa101: [
     {
       id: 'q101-01',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '船體與索具術語',
       prompt: '在帆船上，用來固定並支撐桅桿左右兩側穩定度的鋼纜稱為下列何者？',
       options: [
@@ -457,7 +523,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-02',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '帆面幾何構造',
       prompt: '三角形主帆中，連接於桅桿後緣、最前方的邊緣與最底部的邊緣分別稱為什麼？',
       options: [
@@ -471,7 +537,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-03',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '航向與禁航區',
       prompt: '一般重型龍骨帆船的禁航區（No-Go Zone）大約涵蓋船首對正真風來向左右各幾度的範圍？',
       options: [
@@ -486,7 +552,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-04',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '調帆與風向線',
       diagram: 'telltales-luff',
       prompt: '保持航向不變時，觀察到前帆前緣「迎風側（紅色）」風向線向上劇烈飄動，背風側仍貼附，代表什麼狀態？該如何調整？',
@@ -502,7 +568,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-05',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '避碰規則 · 異舷受風',
       diagram: 'colregs-opposite',
       prompt: '如圖所示，真風從上方吹來，藍船 A 為「左舷受風（主帆在右舷）」，綠船 B 為「右舷受風（主帆在左舷）」，兩船航線有碰撞風險時誰必須讓路？',
@@ -517,7 +583,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-06',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '避碰規則 · 同舷受風',
       diagram: 'colregs-same',
       prompt: '如圖所示，兩艘帆船皆為「右舷受風（同舷受風）」並有碰撞危險，誰是讓路船（Give-way Vessel）？',
@@ -532,7 +598,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-07',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '追越規則',
       prompt: '一艘航速較快的帆船從正後方（大於正橫後 22.5° 扇區）追越一艘行駛中的動力船，誰必須承擔讓路責任？',
       options: [
@@ -546,7 +612,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-08',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '帆船與動力船避讓例外',
       prompt: '一般情況下動力船應避讓帆船，但在下列哪一種狀況下「帆船反而必須避讓」？',
       options: [
@@ -560,7 +626,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-09',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '換舷操縱與安全口令',
       prompt: '執行順風換舷（Jibe）時，為什麼在讓船尾轉過正順風之前必須先「收緊主帆」？',
       options: [
@@ -575,7 +641,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-10',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '頂風漂停技術',
       prompt: '想要在海上讓帆船進入平穩低速漂流的「頂風漂停（Heaving-To）」狀態，正確的操作是？',
       options: [
@@ -589,7 +655,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-11',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '人員落水救援（MOB）',
       prompt: '發現船員不慎落水時，使用帆船接近並救起落水者的安全標準位置為何？',
       options: [
@@ -603,7 +669,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q101-12',
-      level: 'ASA 101',
+      level: '基礎龍骨帆船',
       topic: '基礎航海繩結',
       prompt: '下列哪一種繩結最適合用來將前帆繚繩（Jib Sheet）綁在前帆後下角（Clew），因為它既牢固、受力後也不會咬死打不開？',
       options: [
@@ -615,12 +681,267 @@ export const ASA_QUIZ_BANKS = {
       answer: 2,
       explanation: '稱人結（Bowline）能做出不會滑動的圈套，即使承受巨大帆力後仍可輕易將背圈推開解結，是綁繫前帆繚繩的經典首選。',
     },
+    {
+      id: 'q101-13',
+      level: '基礎龍骨帆船',
+      topic: '船體部位與方向',
+      prompt: '面對船首站立時，船隻的「左舷」與「船尾」在航海術語中分別稱為什麼？',
+      options: [
+        'Starboard 與 Bow',
+        'Port 與 Stern',
+        'Leeward 與 Transom',
+        'Abeam 與 Forward',
+      ],
+      answer: 1,
+      explanation: '面對船首（Bow）時，左側為 Port（左舷，紅燈，與 Left 同為 4 個字母），右側為 Starboard（右舷，綠燈），後方為 Stern（船尾）。',
+    },
+    {
+      id: 'q101-14',
+      level: '基礎龍骨帆船',
+      topic: '龍骨（Keel）功能',
+      prompt: '現代龍骨帆船水下那片沉重的水翼構造（Keel），最主要的兩項物理功能為何？',
+      options: [
+        '提供向前推進力與儲存淡水',
+        '提供抵抗側滑的橫向阻力（Lateral Resistance）與扶正穩性（Ballast Stability）',
+        '用來掛載備用引擎與錨鏈',
+        '用來調整主帆帆腹深度',
+      ],
+      answer: 1,
+      explanation: '龍骨一方面阻止船身在側風下橫向漂移（Leeway），另一方面藉由底部的壓艙鉛球抵抗風力造成的傾覆力矩。',
+      preset: { windFrom: 90, heading: 0, windSpeed: 12, auto: true, view: 'hull' },
+    },
+    {
+      id: 'q101-15',
+      level: '基礎龍骨帆船',
+      topic: '動態索具（Running Rigging）',
+      prompt: '用來將主帆與前帆「升起至桅頂」或「降下」的繩索，在航海術語中稱為？',
+      options: [
+        'Sheets（繚繩）',
+        'Halyards（升帆索）',
+        'Shrouds（側支索）',
+        'Topping Lifts（帆桁吊索）',
+      ],
+      answer: 1,
+      explanation: 'Halyard 專門負責升降帆面；Sheet（繚繩）則負責在航行中控制帆面迎風角度的收放。',
+    },
+    {
+      id: 'q101-16',
+      level: '基礎龍骨帆船',
+      topic: '安全裝備法規',
+      prompt: '依據海上安全法規（如 USCG 標準），航行中的休閒帆船上對於救生衣（PFD）的基本配備要求為何？',
+      options: [
+        '只需替不會游泳的乘客準備即可',
+        '船上每位人員都必須有一件尺寸合適、可穿戴且易於取用的合格救生衣（PFD）',
+        '只要船艙內有一組救生圈即可替代',
+        '僅限夜間航行才需要攜帶',
+      ],
+      answer: 1,
+      explanation: '法規要求船上每名乘員皆須配置一件經認證、尺寸相符且隨手可取的穿戴式救生衣（Wearable PFD），並建議隨時檢查扣環與浮力狀態。',
+    },
+    {
+      id: 'q101-17',
+      level: '基礎龍骨帆船',
+      topic: '基礎航海繩結',
+      prompt: '若需要將兩條「粗細相同」的繩索暫時綁接在一起（例如綁收帆帶），應使用下列哪一種繩結？',
+      options: [
+        '平結（Square Knot / Reef Knot）',
+        '羊角結（Cleat Hitch）',
+        '雙套結（Clove Hitch）',
+        '八字結（Figure-Eight Knot）',
+      ],
+      answer: 0,
+      explanation: '平結（Square/Reef Knot）適合連接兩條等粗細繩索；八字結用於繩端止滑；雙套結用於暫時固定於圓柱；羊角結用於繫泊羊角。',
+    },
+    {
+      id: 'q101-18',
+      level: '基礎龍骨帆船',
+      topic: '繩端止滑結',
+      prompt: '在升帆索或繚繩尾端打上哪一種繩結，可以防止繩尾從滑輪或導纜孔中整個滑脫出去？',
+      options: [
+        '平結（Square Knot）',
+        '稱人結（Bowline）',
+        '八字結（Figure-Eight Knot）',
+        '雙套結（Clove Hitch）',
+      ],
+      answer: 2,
+      explanation: '八字結（Figure-Eight Knot）是最標準的止滑結（Stopper Knot），體積夠大不會穿過滑輪，且受力後比單結更容易解開。',
+    },
+    {
+      id: 'q101-19',
+      level: '基礎龍骨帆船',
+      topic: '受風側術語',
+      prompt: '當真風從你的「右舷」吹向船身，使主帆桁自然擺在「左舷」時，這艘船目前處於什麼受風狀態？',
+      options: [
+        '左舷受風（Port Tack）',
+        '右舷受風（Starboard Tack）',
+        '正順風失速（In Irons）',
+        '側滑狀態（Leeway）',
+      ],
+      answer: 1,
+      explanation: '受風舷以「風先吹到的那一側」定義（也可看主帆桁在相反側）：風從右舷來、帆桁在左舷，即為右舷受風（Starboard Tack）。',
+      preset: { windFrom: 90, heading: 0, windSpeed: 12, auto: true, view: 'orbit' },
+    },
+    {
+      id: 'q101-20',
+      level: '基礎龍骨帆船',
+      topic: '航向分類',
+      prompt: '當風向幾乎垂直（約 90°）吹向船隻側面，使船身獲得極佳橫向與向前速度時，這個航向稱為什麼？',
+      options: [
+        '迎風搶風（Close-Hauled）',
+        '橫風航行（Beam Reach）',
+        '正順風（Dead Run）',
+        '禁航區（No-Go Zone）',
+      ],
+      answer: 1,
+      explanation: '風從船身正橫（Beam，約 90°）吹來稱為 Beam Reach（橫風航行），通常是單體龍骨帆船最快、最穩定的航向之一。',
+      preset: { windFrom: 90, heading: 0, windSpeed: 12, auto: true, view: 'orbit' },
+    },
+    {
+      id: 'q101-21',
+      level: '基礎龍骨帆船',
+      topic: '失速狀態術語',
+      prompt: '當帆船不小心轉入正對來風的禁航區，導致船速完全歸零、帆面劇烈空拍且方向舵失去轉向效應時，這個狀態稱為什麼？',
+      options: [
+        'In Irons（頂風停滯）',
+        'Broaching（橫甩失控）',
+        'Heaving-To（頂風漂停）',
+        'Wing-on-Wing（蝴蝶帆）',
+      ],
+      answer: 0,
+      explanation: 'In Irons 指船首正對來風停滯失速；脫困方式是將前帆或主帆向一側推開（反吹 Backwind）並配合舵角倒退轉出禁航區。',
+    },
+    {
+      id: 'q101-22',
+      level: '基礎龍骨帆船',
+      topic: '調帆黃金法則',
+      prompt: '在維持航向不變的情況下，最標準、最不會「憋死（Stall）」帆面的調帆原則是什麼？',
+      options: [
+        '把所有繚繩死命拉到最緊為止',
+        '先放帆直到帆前緣剛出現抖動（Luff），再微幅收回至抖動消失（When in doubt, let it out）',
+        '永遠固定在 45° 不做任何調整',
+        '先降下前帆再調主帆',
+      ],
+      answer: 1,
+      explanation: '「猶豫時先放帆（When in doubt, let it out）」是調帆鐵則：放到前緣剛開始 Luff 再微收，能確保氣流以最佳攻角貼附帆面。',
+    },
+    {
+      id: 'q101-23',
+      level: '基礎龍骨帆船',
+      topic: '轉向動作定義',
+      prompt: '航行中把船首轉向「更靠近來風方向」與「更遠離來風方向」，這兩個動作分別稱為什麼？',
+      options: [
+        'Bearing Away（靠近風）與 Heading Up（遠離風）',
+        'Heading Up（靠近風）與 Bearing Away / Falling Off（遠離風）',
+        'Tacking（靠近風）與 Reefing（遠離風）',
+        'Luffing（靠近風）與 Heaving-To（遠離風）',
+      ],
+      answer: 1,
+      explanation: 'Heading Up（迎風轉）讓船首更靠近風，需同時收緊繚繩；Bearing Away / Falling Off（落風轉）讓船首遠離風，需同時放鬆繚繩。',
+    },
+    {
+      id: 'q101-24',
+      level: '基礎龍骨帆船',
+      topic: '換舷口令與流程',
+      prompt: '舵手準備執行迎風換舷（Tack）時，在推舵轉向過風的那一瞬間，標準口令應該喊什麼？',
+      options: [
+        '"Jibe-ho!"',
+        '"Helm’s a-lee!"（或 "Tacking!"）',
+        '"Man overboard!"',
+        '"Let go the anchor!"',
+      ],
+      answer: 1,
+      explanation: '標準 Tack 口令流程：舵手問 "Ready about?" → 船員確認後答 "Ready!" → 舵手喊 "Helm’s a-lee!"（或 "Tacking!"）並轉舵讓船首過風。',
+    },
+    {
+      id: 'q101-25',
+      level: '基礎龍骨帆船',
+      topic: '碰撞風險判斷（COLREGs Rule 7）',
+      prompt: '在海上發現另一艘船正在接近，如何用羅經方位（Bearing）快速判斷是否存在「碰撞風險」？',
+      options: [
+        '只要對方船隻看起來很小就沒有風險',
+        '連續觀察對方的羅經方位幾乎沒有變化（Constant Bearing, Decreasing Range），即存在碰撞風險',
+        '對方航速比你慢就絕不會相撞',
+        '只有正對面航行才會有碰撞風險',
+      ],
+      answer: 1,
+      explanation: '航海鐵則 CBDR（Constant Bearing, Decreasing Range）：若來船方位角持續不變且距離越來越近，代表兩船正走在必定相撞的航線上，必須及早採取避讓行動。',
+    },
+    {
+      id: 'q101-26',
+      level: '基礎龍骨帆船',
+      topic: '同舷帆船避讓（無法確定時）',
+      prompt: '在夜間或遠距離中，你處於「左舷受風（Port Tack）」，看見上風處一艘帆船接近卻無法判斷對方是左舷還是右舷受風時，你應該如何處置？',
+      options: [
+        '維持航向並加速搶先通過',
+        '假設對方為右舷受風船，由自己主動及早讓路',
+        '鳴放一短聲要求對方轉彎',
+        '立即下錨停船',
+      ],
+      answer: 1,
+      explanation: 'COLREGs 第 12 條明定：若你在左舷受風而無法確定上風來船的受風舷，你必須視為對方擁有優先權並主動讓路。',
+    },
+    {
+      id: 'q101-27',
+      level: '基礎龍骨帆船',
+      topic: '動力船交會規則（Crossing）',
+      prompt: '兩艘動力船（或開引擎航行中的帆船）航線交叉且有碰撞危機時，哪一艘船必須讓路（Give-way）？',
+      options: [
+        '看見對方位於自己「左舷」的船必須讓路',
+        '看見對方位於自己「右舷」的船必須讓路，並應避免從對方船首前方橫越',
+        '體型較小的船永遠優先',
+        '兩船同時向左轉向',
+      ],
+      answer: 1,
+      explanation: '交叉相遇規則（Rule 15）：看到他船在自己右舷（Starboard side）者為讓路船，應及早向右轉或減速從其船尾後方通過。',
+    },
+    {
+      id: 'q101-28',
+      level: '基礎龍骨帆船',
+      topic: '正對迎面交會（Head-On）',
+      prompt: '兩艘動力船（或使用引擎推進的帆船）幾乎正對面迎頭相遇時，COLREGs 規定雙方應如何避讓？',
+      options: [
+        '各自向「左舷」轉向，從右舷擦身而過',
+        '各自向「右舷」轉向（Alter course to starboard），讓彼此由左舷對左舷通過',
+        '較大船直行、較小船倒車',
+        '兩船同時關閉引擎漂流',
+      ],
+      answer: 1,
+      explanation: '迎面交會規則（Rule 14）：雙方應各自向右舷轉向（Port-to-Port passing），切勿一個向左、一個向右造成對撞。',
+    },
+    {
+      id: 'q101-29',
+      level: '基礎龍骨帆船',
+      topic: '順風蝴蝶帆（Wing-on-Wing）',
+      prompt: '在正順風（Dead Run）航行時，將主帆與前帆分別展開在船身左右兩側以最大化受風面積，這種帆型稱為什麼？',
+      options: [
+        'Wing-on-Wing（蝴蝶帆）',
+        'Heaving-To（頂風漂停）',
+        'Reefing（縮帆）',
+        'Close-Hauled（迎風搶風）',
+      ],
+      answer: 0,
+      explanation: '正順風時若兩帆同側，主帆會遮擋前帆；展開成 Wing-on-Wing 可讓兩面帆同時吃風，但須嚴防海浪推擺導致意外 Jibe。',
+    },
+    {
+      id: 'q101-30',
+      level: '基礎龍骨帆船',
+      topic: '浮標與基本歸航口訣',
+      prompt: '在採用 IALA-B 系統的水道中，當你從外海進港（Returning from sea）時，紅色浮標應該留在船隻的哪一側？',
+      options: [
+        '左舷（Port）',
+        '右舷（Starboard）',
+        '船尾後方',
+        '左右皆可',
+      ],
+      answer: 1,
+      explanation: '口訣「Red Right Returning（紅右歸航）」：進港時將紅色偶數三角錐浮標保持在右舷，綠色奇數平頂浮標保持在左舷。',
+    },
   ],
 
   asa103: [
     {
       id: 'q103-01',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '錨泊計算（Anchoring Scope）',
       diagram: 'anchor-scope',
       prompt: '你預計在漲潮最高水深 20 英尺的錨地過夜，你的船首導纜孔距離水面乾舷高度（Freeboard）為 4 英尺。若依平靜天候標準 7:1 錨鏈比（Scope），至少應放出多長的錨鏈／錨繩？',
@@ -635,7 +956,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-02',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '螺旋槳效應（Prop Walk）',
       prompt: '一艘配備常見「右旋螺旋槳（順時針正轉）」的巡航帆船，在靜水中原地打「倒車（Reverse）」剛開始啟動時，船尾通常會明顯偏往哪一側？',
       options: [
@@ -649,7 +970,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-03',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '輔助柴油引擎檢查',
       prompt: '發動巡航船的船內柴油引擎後，駕駛者應立刻到船尾檢查哪一項現象，以確認引擎冷卻系統正常運作？',
       options: [
@@ -663,7 +984,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-04',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: 'IALA-B 浮標導航規則',
       diagram: 'buoy-return',
       prompt: '在採用 IALA-B（美規／台灣適用）的水道中，當你從外海「進港（Returning）」時，應該讓什麼顏色與編號的浮標位於你的「右舷」？',
@@ -678,7 +999,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-05',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '海圖距離量測',
       prompt: '在標準墨卡托海圖（Mercator Chart）上量測兩座燈塔之間的航海距離（海浬 nm）時，必須使用哪一側的刻度尺？',
       options: [
@@ -692,7 +1013,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-06',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '羅經航向換算（TVMDC）',
       prompt: '某航段在海圖上的真航向（True）為 090°，當地磁差（Variation）為 10° W，該航向下的船隻自差（Deviation）為 3° E。請問舵手應看磁羅經（Compass）保持幾度航行？',
       options: [
@@ -706,7 +1027,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-07',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '潮汐十二分法（Rule of Twelfths）',
       prompt: '若低潮水深 2 公尺、6 小時後高潮水深 8 公尺（總潮差 6 公尺）。依據潮汐「1-2-3-3-2-1」十二分法估算，在低潮過後第 2 小時結束時，總水深約為多少？',
       options: [
@@ -720,7 +1041,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-08',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '夜間航行燈號判讀',
       diagram: 'night-lights-sail',
       prompt: '夜間航行時，你看見正前方海面同時出現「左紅、右綠」兩盞舷燈，但完全沒有上方白色桅燈，代表對方是什麼船隻且朝哪裡行駛？',
@@ -735,7 +1056,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-09',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '聲號與霧號規定',
       prompt: '在能見度極差的大霧中，你聽見附近每隔約兩分鐘傳來「一長聲接兩短聲（－ • •）」的號角聲，且沒有引擎聲，最可能是下列何者？',
       options: [
@@ -749,7 +1070,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-10',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '強風穩性與減帆應變',
       prompt: '風速突然增強至 24 節，船隻側傾超過 25° 且出現強烈迎風舵（Weather Helm）使航速下降。除了放開滑軌或縮主帆，還有哪項調帆能釋放上部風壓？',
       options: [
@@ -764,7 +1085,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-11',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: 'VHF 無線電緊急分級',
       prompt: '在海上發生引擎故障無法推進，雖然船體沒有進水、船員也沒有立即生命危險，但你正慢慢漂向礁石區需要拖帶協助，在 VHF 第 16 頻道應使用哪一級呼叫？',
       options: [
@@ -778,7 +1099,7 @@ export const ASA_QUIZ_BANKS = {
     },
     {
       id: 'q103-12',
-      level: 'ASA 103',
+      level: '基礎沿岸巡航',
       topic: '順風防止索與不對稱球帆',
       prompt: '在側順風架設「防止索（Boom Preventer）」保護主帆桁不意外擺回後，若決定要進行順風換舷（Jibe），第一件事必須先做什麼？',
       options: [
@@ -790,6 +1111,258 @@ export const ASA_QUIZ_BANKS = {
       answer: 1,
       explanation: '若未先解開防止索就強制 Jibe，主帆桁過風後會被防止索死死拉在舊舷，造成主帆反向充風（Backwinded）進而壓倒船隻甚至折斷帆桁或桅桿。',
       preset: { windFrom: 0, heading: 225, windSpeed: 12, auto: true, spinnaker: true, spinRoute: 'inside', view: 'top' },
+    },
+    {
+      id: 'q103-13',
+      level: '基礎沿岸巡航',
+      topic: '船體排水與安全構造',
+      prompt: '巡航帆船駕駛艙設計為「自排水駕駛艙（Self-bailing Cockpit）」的主要目的為何？',
+      options: [
+        '用來收集雨水作為飲用水',
+        '駕駛艙地板高於水線，讓湧入的海水或雨水能經由排水孔（Scuppers）自然排出船外，不會淹進船艙',
+        '讓船尾在順風時可以自動加速',
+        '方便從駕駛艙直接更換龍骨',
+      ],
+      answer: 1,
+      explanation: '自排水駕駛艙高於水線且設有排水孔（Scuppers），即使海浪打入駕駛艙也能迅速排空，確保船體浮力與艙內乾燥。',
+    },
+    {
+      id: 'q103-14',
+      level: '基礎沿岸巡航',
+      topic: '靜態索具調整',
+      prompt: '用來微調支索與側支索（Stays & Shrouds）螺紋張力的五金配件稱為什麼？',
+      options: [
+        '絞盤（Winch）',
+        '鬆緊螺絲／花蘭螺絲（Turnbuckle）',
+        '羊角（Cleat）',
+        '斜拉器（Boom Vang）',
+      ],
+      answer: 1,
+      explanation: 'Turnbuckle（鬆緊螺絲）裝設於支索下端與船體鍊板（Chainplate）之間，可旋轉調整鋼纜張力並以開口銷固定。',
+    },
+    {
+      id: 'q103-15',
+      level: '基礎沿岸巡航',
+      topic: '應急操舵裝置',
+      prompt: '在海上若主舵輪（Wheel Steering）的鋼纜或連桿突然斷裂失效，應立即使用哪一項應急裝備接上舵軸操控方向？',
+      options: [
+        '撈鉤（Boathook）',
+        '緊急舵柄（Emergency Tiller）',
+        '備用前帆繚繩',
+        '海錨（Drogue）',
+      ],
+      answer: 1,
+      explanation: '舵輪巡航帆船皆配有一支緊急舵柄（Emergency Tiller），可直接插入駕駛艙地板蓋下的舵軸頂端手動轉舵進港。',
+    },
+    {
+      id: 'q103-16',
+      level: '基礎沿岸巡航',
+      topic: '艙底空間（Bilge）',
+      prompt: '船體內部最低處、通常用來匯集滲水與冷凝水並安裝抽水幫浦的空間稱為什麼？',
+      options: [
+        '艙底（Bilge）',
+        '船尾儲藏艙（Lazarette）',
+        '錨鏈艙（Anchor Locker）',
+        '前艙（V-berth）',
+      ],
+      answer: 0,
+      explanation: 'Bilge（艙底）是船殼內最低部位，航行前應檢查艙底積水狀況與自動／手動抽水幫浦（Bilge Pump）是否正常。',
+    },
+    {
+      id: 'q103-17',
+      level: '基礎沿岸巡航',
+      topic: '船內柴油引擎操作',
+      prompt: '將船內輔助柴油引擎由「前進檔（Forward）」切換至「倒車檔（Reverse）」時，最關鍵的護機操作步驟為何？',
+      options: [
+        '趁高轉速時一口氣猛推過去',
+        '在空檔（Neutral）暫停 1–2 秒，讓引擎回到怠速與螺旋槳減速後再入檔',
+        '先拔掉鑰匙再換檔',
+        '同時拉下熄火拉桿',
+      ],
+      answer: 1,
+      explanation: '直接高速換向會對變速箱（Transmission）與推進軸造成巨大衝擊；在空檔略停回怠速再換檔是標準操作。',
+    },
+    {
+      id: 'q103-18',
+      level: '基礎沿岸巡航',
+      topic: '柴油引擎熄火方式',
+      prompt: '多數船用輔助柴油引擎（Diesel Engine）與汽油引擎不同，停車熄火的正確方式通常為何？',
+      options: [
+        '直接將電門鑰匙轉回 OFF 切斷火星塞點火',
+        '拉動「切斷供油拉桿（Fuel Shut-off）」或按下熄火鈕切斷燃油供應',
+        '把油門推到底讓它過載',
+        '關閉航海儀器總開關',
+      ],
+      answer: 1,
+      explanation: '柴油引擎靠高壓壓縮自燃，沒有火星塞點火系統，因此必須透過切斷燃油供應（Fuel Shut-off）才能熄火；僅轉回鑰匙可能只斷電卻無法停機。',
+    },
+    {
+      id: 'q103-19',
+      level: '基礎沿岸巡航',
+      topic: '滅火器分級',
+      prompt: '針對船上柴油、汽油、機油或酒精爐等「可燃性液體火災」，必須使用哪一級別的滅火器？',
+      options: [
+        'Type A（一般固體火災）',
+        'Type B（可燃液體與油脂火災）',
+        '清水加壓滅火筒',
+        '僅用濕毛巾覆蓋即可',
+      ],
+      answer: 1,
+      explanation: 'Type B 滅火器專用於油類與易燃液體火災（Type C 用於電氣火災），船上最常見為 ABC 乾粉或 B/C 泡沫／二氧化碳滅火器。',
+    },
+    {
+      id: 'q103-20',
+      level: '基礎沿岸巡航',
+      topic: '航行計畫（Float Plan）',
+      prompt: '出航進行沿岸巡航前，填寫「航行計畫（Float Plan）」並交給岸上可信賴聯絡人的最主要目的為何？',
+      options: [
+        '向港口申請減免停泊費',
+        '萬一逾期未歸或失聯時，讓搜救單位掌握船隻外觀、人數、預定航線與目的地',
+        '用來計算航程中的潮汐高度',
+        '作為購買免稅燃油的憑證',
+      ],
+      answer: 1,
+      explanation: 'Float Plan 記錄船名、船型、人員名單、路線與預計返港時間，是海上遇險啟動搜救時最關鍵的第一手資訊（返港後務必記得通知銷案）。',
+    },
+    {
+      id: 'q103-21',
+      level: '基礎沿岸巡航',
+      topic: '夜間燈號照射角度',
+      prompt: '依國際避碰規則，動力船的「白色桅燈（Masthead Light）」與「白色船尾燈（Sternlight）」各自涵蓋多少度的水平照射弧度？',
+      options: [
+        '桅燈 180°；船尾燈 180°',
+        '桅燈 225°（正前向兩側各 112.5°）；船尾燈 135°（正後向兩側各 67.5°）',
+        '桅燈 360°；船尾燈 90°',
+        '兩者皆為 112.5°',
+      ],
+      answer: 1,
+      explanation: '前向 225° 桅燈（與兩側各 112.5° 紅綠舷燈吻合）加上後方 135° 船尾燈，正好構成完整的 360° 水平視野辨識。',
+    },
+    {
+      id: 'q103-22',
+      level: '基礎沿岸巡航',
+      topic: '特殊船隻燈號（NUC / RAM）',
+      prompt: '夜間在海上看見正前方垂直懸掛「上紅、下紅」兩盞 360° 全周紅燈（日間為兩顆黑球），代表該船隻處於什麼狀態？',
+      options: [
+        '失控船（Not Under Command, NUC），因機械或舵機故障無法避讓',
+        '正在高速追越的遊艇',
+        '錨泊中的小型帆船',
+        '正在進行拖網捕魚的漁船',
+      ],
+      answer: 0,
+      explanation: '口訣「Red over red, the captain is dead」代表失控船（NUC）；若為「紅－白－紅」三盞垂直燈號則為操縱受限船（RAM），兩者皆享有極高避讓優先權。',
+    },
+    {
+      id: 'q103-23',
+      level: '基礎沿岸巡航',
+      topic: '機動操船聲號（In Sight）',
+      prompt: '在彼此視線可及的水道中，聽見前方的動力船鳴放「五聲以上連續短促號角（•••••）」，代表什麼意思？',
+      options: [
+        '我正在向左舷轉向',
+        '我正在打倒車',
+        '危險警告／疑惑訊號：我不明白你的意圖，或認為你的行動不足以避免碰撞',
+        '歡迎從我右舷超越',
+      ],
+      answer: 2,
+      explanation: 'COLREGs 第 34 條：1 短聲＝向右轉、2 短聲＝向左轉、3 短聲＝倒車推進、5 短聲以上＝危險／疑惑警告訊號。',
+    },
+    {
+      id: 'q103-24',
+      level: '基礎沿岸巡航',
+      topic: '錨泊船燈號與霧號',
+      prompt: '一艘長度小於 50 公尺的帆船在夜間下錨停泊時，必須點亮什麼燈號？',
+      options: [
+        '同時點亮紅綠舷燈與船尾燈',
+        '在最易見處點亮一盞 360° 全周白燈（All-round White Light）',
+        '點亮上紅下白兩盞燈',
+        '熄滅所有燈光以免耗電',
+      ],
+      answer: 1,
+      explanation: '長度未滿 50 公尺的錨泊船須展示一盞 360° 全周白燈（通常於桅頂），且不得再開啟紅綠舷燈以免誤導他船以為你在航行。',
+    },
+    {
+      id: 'q103-25',
+      level: '基礎沿岸巡航',
+      topic: 'IALA-B 合流浮標（Preferred Channel）',
+      prompt: '在航道分叉處看見一座「綠紅綠」水平相間條紋的浮標（最上方色帶為綠色），當你從外海進港想走「主要優先航道」時，應如何通過此浮標？',
+      options: [
+        '視為綠色浮標，進港時保持在自己的「左舷」',
+        '視為紅色浮標，進港時保持在自己的「右舷」',
+        '直接撞過去即可',
+        '代表禁止進入的危險礁石',
+      ],
+      answer: 0,
+      explanation: '合流／分道浮標（Preferred Channel Buoy）看「最上層色帶」的顏色：頂部為綠色就當作綠標（進港放左舷）以進入主航道；頂部為紅色就當作紅標（進港放右舷）。',
+    },
+    {
+      id: 'q103-26',
+      level: '基礎沿岸巡航',
+      topic: '非側面管制浮標（Regulatory Markers）',
+      prompt: '在沿岸水域看見白色圓柱浮標上印有橘色「空心菱形內部打叉（Crossed Diamond）」，代表什麼警告？',
+      options: [
+        '限速 5 節慢行區',
+        '禁航區／禁止船隻進入（Exclusion Area，如游泳區、水壩或軍事管制區）',
+        '前方有加油站與碼頭補給',
+        '適合下錨過夜的避風港',
+      ],
+      answer: 1,
+      explanation: '白底橘框標誌中：菱形打叉＝禁止進入（Keep Out）；空心菱形＝危險區（岩石、淺灘）；圓形＝速度或無浪管制；方形＝資訊指引。',
+    },
+    {
+      id: 'q103-27',
+      level: '基礎沿岸巡航',
+      topic: '航位推算（Dead Reckoning）',
+      prompt: '進行海圖航位推算（DR）時，若你的帆船維持穩定船速 6 節航行了 40 分鐘，這段期間共航行了多少海浬？',
+      options: [
+        '2.4 海浬',
+        '4.0 海浬',
+        '4.5 海浬',
+        '6.0 海浬',
+      ],
+      answer: 1,
+      explanation: '距離 ＝ 速度 × 時間（D = S × T）：6 節 × (40 / 60 小時) ＝ 4.0 海浬（記憶口訣：60 D Street，60 × 距離 ＝ 速度 × 分鐘數）。',
+    },
+    {
+      id: 'q103-28',
+      level: '基礎沿岸巡航',
+      topic: '羅經航向反推（CDMVT）',
+      prompt: '舵手實際看磁羅經（Compass）保持 205° 航行，已知該航向自差（Deviation）為 3° E、當地磁差（Variation）為 8° W，換算成海圖真航向（True）應為幾度？',
+      options: [
+        '200°',
+        '210°',
+        '194°',
+        '216°',
+      ],
+      answer: 0,
+      explanation: '從羅經反推回真航向（C→D→M→V→T）遵循「東加西減」：Magnetic ＝ 205° + 3°(E) ＝ 208°；True ＝ 208° − 8°(W) ＝ 200°。',
+    },
+    {
+      id: 'q103-29',
+      level: '基礎沿岸巡航',
+      topic: '重風操船與舵效（Weather Helm）',
+      prompt: '強風下主帆過大產生過強的「迎風舵（Excessive Weather Helm）」，不僅讓舵輪變重，還會造成什麼負面影響？',
+      options: [
+        '船首自動落風且船速加快',
+        '舵角大幅偏轉產生嚴重水阻煞車，甚至可能導致船身失控轉入禁航區（Rounding Up）',
+        '龍骨會自動縮進船底',
+        '前帆會自動轉換成不對稱球帆',
+      ],
+      answer: 1,
+      explanation: '微幅（3°–5°）迎風舵有助龍骨產生升力，但過度迎風舵迫使舵手長期打大舵角對抗，會大幅增加阻力、降速，陣風來時更可能失舵打橫（Broach / Round Up）。',
+    },
+    {
+      id: 'q103-30',
+      level: '基礎沿岸巡航',
+      topic: '不對稱球帆操作順序',
+      prompt: '準備從中艙艙口升起不對稱球帆（Asymmetric Spinnaker）時，三個帆角的正確操作順序為何？',
+      options: [
+        'Clew → Head → Tack',
+        'Tack（先拉出固定於船首）→ Head（升至桅頂）→ Clew（最後放出充帆）',
+        'Head → Clew → Tack',
+        '三個角同時拉緊',
+      ],
+      answer: 1,
+      explanation: '先固定 Tack 並升起 Head，最後才放 Clew 讓球帆充風展開；收帆時則相反，先釋放 Clew 或 Tack 卸除風力再降帆收回中艙。',
     },
   ],
 };

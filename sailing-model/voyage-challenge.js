@@ -13,7 +13,7 @@ export const BASE_TIME_SCALE = 1;
 export const VOYAGE_ROUTES = {
   upwind_beat: {
     id: 'upwind_beat',
-    code: 'ROUTE 01 · ASA 101',
+    code: 'ROUTE 01 · 基礎',
     title: '逆風折帆燈塔線',
     subtitle: 'Upwind Beat & Tack Timing',
     difficulty: '入門 · 逆風搶風航行',
@@ -36,7 +36,7 @@ export const VOYAGE_ROUTES = {
   },
   archipelago: {
     id: 'archipelago',
-    code: 'ROUTE 02 · ASA 101/103',
+    code: 'ROUTE 02 · 進階',
     title: '群島避礁繞標賽',
     subtitle: 'Island Slalom & Apparent Wind',
     difficulty: '進階 · 群島水道操舵',
@@ -60,7 +60,7 @@ export const VOYAGE_ROUTES = {
   },
   coastal_squall: {
     id: 'coastal_squall',
-    code: 'ROUTE 03 · ASA 103',
+    code: 'ROUTE 03 · 挑戰',
     title: '颮線與風向突變',
     subtitle: 'Squall Gusts & Cold Front Shift',
     difficulty: '挑戰 · 強陣風與鋒面過境',
@@ -93,13 +93,118 @@ export const VOYAGE_ROUTES = {
       gustShift: 18,
       label: '颮線強陣風區 · 注意側傾並適時釋帆'
     }
+  },
+  downwind_spinnaker: {
+    id: 'downwind_spinnaker',
+    code: 'ROUTE 04 · 進階',
+    title: '順風球帆海峽衝刺',
+    subtitle: 'Downwind Jibe & Spinnaker Run',
+    difficulty: '進階 · 順風換舷與球帆',
+    distanceNm: 1.35,
+    windFrom: 185,
+    windSpeed: 14,
+    startHeading: 335,
+    parSec: 100,
+    skills: ['側順風之字推進', '實戰 Jibe 換舷', '不對稱球帆加速'],
+    summary: '順風穿越海峽水道！正順風 180° 前帆易被主帆遮風，建議走約 135°–145° 側順風「之字形」並搭配實戰 Jibe 與球帆衝刺進港。',
+    waypoints: [
+      { id: 'WP1', label: '南口導航標', x: -95, z: -115, radius: 24 },
+      { id: 'WP2', label: '海峽東轉折標', x: 100, z: -235, radius: 24 },
+      { id: 'FIN', label: '北灣遊艇港', x: -10, z: -345, radius: 28, isFinish: true }
+    ],
+    islands: [
+      { name: '中洲沙洲', x: 5, z: -145, r: 30 },
+      { name: '東礁淺灘', x: 145, z: -155, r: 28 },
+      { name: '西岬岩島', x: -95, z: -270, r: 32, lighthouse: true }
+    ]
+  },
+  double_front_slalom: {
+    id: 'double_front_slalom',
+    code: 'ROUTE 05 · 挑戰',
+    title: '雙重鋒面群島穿礁',
+    subtitle: 'Multi-Shift Coastal Navigation',
+    difficulty: '挑戰 · 鋒面轉向與狹窄水道',
+    distanceNm: 1.75,
+    windFrom: 240,
+    windSpeed: 17,
+    startHeading: 15,
+    parSec: 135,
+    skills: ['狹窄群島避礁', '鋒面風向劇變應變', '強風調帆控傾'],
+    summary: '穿梭於四座礁岩島嶼構成的曲折水道。繞過 WP1 後冷鋒轉北並伴隨海峽颮線，考驗海圖判讀、即時調帆與果斷換舷。',
+    waypoints: [
+      { id: 'WP1', label: '西南角浮標', x: -85, z: -110, radius: 22 },
+      { id: 'WP2', label: '中央水道門', x: 75, z: -215, radius: 22 },
+      { id: 'WP3', label: '北礁迴轉標', x: -45, z: -335, radius: 22 },
+      { id: 'FIN', label: '東港燈塔終點', x: 75, z: -435, radius: 28, isFinish: true }
+    ],
+    islands: [
+      { name: '南礁', x: 20, z: -115, r: 32 },
+      { name: '西門島', x: -110, z: -230, r: 36, lighthouse: true },
+      { name: '中礁暗灘', x: 15, z: -285, r: 28 },
+      { name: '北角岩嶼', x: 115, z: -340, r: 35 }
+    ],
+    windShift: {
+      afterWp: 1,
+      toWindFrom: 350,
+      label: '鋒面過境 · 風向急轉 NNW (350°)'
+    },
+    squall: {
+      x: 25,
+      z: -255,
+      r: 72,
+      gustSpeed: 25,
+      gustShift: 15,
+      label: '海峽颮線陣風帶 · 注意側傾與暗礁'
+    }
+  },
+  gale_endurance: {
+    id: 'gale_endurance',
+    code: 'ROUTE 06 · MASTER',
+    title: '環島耐力與暴風試煉',
+    subtitle: 'Heavy Weather Offshore Endurance',
+    difficulty: '大師 · 21 kt 強風遠航',
+    distanceNm: 2.1,
+    windFrom: 45,
+    windSpeed: 21,
+    startHeading: 350,
+    parSec: 155,
+    skills: ['21–28 kt 強風操船', '一段／二段縮帆決策', '長距離四標耐力'],
+    summary: '頂著東北季風 21 kt 強風與 28 kt 狂風颮線的長距離耐力賽！適時啟用一段或二段縮帆並加大帆頂扭轉，穩住舵效繞過四個外海浮標。',
+    waypoints: [
+      { id: 'WP1', label: '東外海燈浮標', x: 115, z: -105, radius: 24 },
+      { id: 'WP2', label: '東北風場浮標', x: 145, z: -260, radius: 24 },
+      { id: 'WP3', label: '西北礁門浮標', x: -40, z: -375, radius: 24 },
+      { id: 'FIN', label: '深水避風終點港', x: -120, z: -490, radius: 30, isFinish: true }
+    ],
+    islands: [
+      { name: '東礁群', x: 20, z: -150, r: 34 },
+      { name: '北外礁', x: 65, z: -305, r: 38, lighthouse: true },
+      { name: '西淺灘', x: -135, z: -290, r: 34 },
+      { name: '港門岩', x: -35, z: -460, r: 30 }
+    ],
+    windShift: {
+      afterWp: 2,
+      toWindFrom: 15,
+      label: '強冷鋒南壓 · 風向轉 NNE (015°)'
+    },
+    squall: {
+      x: 85,
+      z: -275,
+      r: 85,
+      gustSpeed: 28,
+      gustShift: -18,
+      label: '暴風颮線區 (28 kt) · 建議立即縮帆！'
+    }
   }
 };
 
 export const VOYAGE_ROUTE_LIST = [
   VOYAGE_ROUTES.upwind_beat,
   VOYAGE_ROUTES.archipelago,
-  VOYAGE_ROUTES.coastal_squall
+  VOYAGE_ROUTES.coastal_squall,
+  VOYAGE_ROUTES.downwind_spinnaker,
+  VOYAGE_ROUTES.double_front_slalom,
+  VOYAGE_ROUTES.gale_endurance
 ];
 
 export function createVoyageSession(routeId) {

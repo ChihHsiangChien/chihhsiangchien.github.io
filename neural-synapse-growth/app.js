@@ -1,99 +1,35 @@
 (() => {
   'use strict';
 
-  // --- Stage & Copy Configuration (10 Stages: 1-8 Connection, 9-10 Myelination) ---
-  const STAGES = [
-    {
-      step: 1,
-      progress: 0.16,
-      myelin: 0,
-      pctText: '16%',
-      subtitleHtml: '<span class="sub-micro">你的大腦 · 放大 10000 倍</span>',
-      captionHtml: '學新東西時，神經元會伸出一條<span class="hl-cyan">新的路</span>',
-      holdMs: 3600
-    },
-    {
-      step: 2,
-      progress: 0.28,
-      myelin: 0,
-      pctText: '28%',
-      subtitleHtml: '第 <span class="sub-count">2</span> 次練習',
-      captionHtml: '每一次刻意練習，都在推動生長錐<span class="hl-cyan">向前探索</span>',
-      holdMs: 2400
-    },
-    {
-      step: 3,
-      progress: 0.42,
-      myelin: 0,
-      pctText: '42%',
-      subtitleHtml: '第 <span class="sub-count">3</span> 次練習',
-      captionHtml: '剛開始覺得卡頓，是因為神經迴路<span class="hl-cyan">還在鋪設</span>',
-      holdMs: 2400
-    },
-    {
-      step: 4,
-      progress: 0.57,
-      myelin: 0,
-      pctText: '57%',
-      subtitleHtml: '第 <span class="sub-count">4</span> 次練習',
-      captionHtml: '絲狀偽足像觸角一樣，感應目標神經元的<span class="hl-cyan">化學訊號</span>',
-      holdMs: 2400
-    },
-    {
-      step: 5,
-      progress: 0.71,
-      myelin: 0,
-      pctText: '71%',
-      subtitleHtml: '第 <span class="sub-count">5</span> 次練習',
-      captionHtml: '重複刺激越穩定，這條新路徑就越<span class="hl-cyan">粗壯清晰</span>',
-      holdMs: 2500
-    },
-    {
-      step: 6,
-      progress: 0.85,
-      myelin: 0,
-      pctText: '85%',
-      subtitleHtml: '第 <span class="sub-count">6</span> 次練習',
-      captionHtml: '最想放棄的時候，往往<span class="hl-coral">只差一點點</span>',
-      holdMs: 3200
-    },
-    {
-      step: 7,
-      progress: 0.94,
-      myelin: 0,
-      pctText: '94%',
-      subtitleHtml: '第 <span class="sub-count">7</span> 次練習',
-      captionHtml: '突觸間隙就在眼前，再堅持一下別讓連接<span class="hl-coral">退縮</span>',
-      holdMs: 2600
-    },
-    {
-      step: 8,
-      progress: 1.0,
-      myelin: 0,
-      pctText: '100%',
-      subtitleHtml: '第 <span class="sub-gold">8</span> 次 · <span class="sub-gold">連上了</span>',
-      captionHtml: '<span class="hl-gold">860 億</span>個神經元，都是這樣連上的',
-      holdMs: 6800
-    },
-    {
-      step: 9,
-      progress: 1.0,
-      myelin: 0.55,
-      pctText: '100%',
-      subtitleHtml: '第 <span class="sub-gold">9</span> 次 · <span class="sub-gold">髓鞘開始包覆</span>',
-      captionHtml: '連上後繼續練習，膠質細胞會替軸突包上<span class="hl-gold">髓鞘</span>絕緣層',
-      holdMs: 3600
-    },
-    {
-      step: 10,
-      progress: 1.0,
-      myelin: 1.0,
-      pctText: '100%',
-      subtitleHtml: '第 <span class="sub-gold">10</span> 次 · <span class="sub-gold">高速自動化</span>',
-      captionHtml: '動作電位在蘭氏結間<span class="hl-gold">跳躍傳導</span>，思考與動作變得直覺快速！',
-      holdMs: 5200
+  // --- Continuous Phase Copy Helper (Replaces rigid 10-step script) ---
+  function getPhaseInfo(progress, myelin) {
+    if (progress < 0.45) {
+      return {
+        subtitleHtml: '<span class="sub-micro">探索期 · 多數區域尚未連結</span>',
+        captionHtml: '點擊任意神經元放電或「拖曳牽線」，或按下<span class="hl-cyan">刺激學習</span>推動全網萌芽。',
+        inspireText: '剛開始覺得陌生很正常，因為這片星圖裡的路都還沒鋪好。'
+      };
     }
-  ];
+    if (progress < 0.995) {
+      return {
+        subtitleHtml: `可塑性延伸 <span class="sub-count">${Math.round(progress * 100)}%</span> · 多點同步試探`,
+        captionHtml: '不只主軸突在延伸，周圍神經元也陸續伸出試探分支；<span class="hl-cyan">跨區串聯</span>正在發生。',
+        inspireText: '每一次看似微小的重複，都在悄悄改寫大腦的地形。'
+      };
+    }
+    if (myelin < 0.35) {
+      return {
+        subtitleHtml: '<span class="sub-gold">迴路接通 · 突觸連鎖放電</span>',
+        captionHtml: '主迴路與多個區域已建立突觸連結！繼續刺激或點擊<span class="hl-gold">睡眠鞏固</span>可加速髓鞘化。',
+        inspireText: '通了！那一刻的豁然開朗，是大腦把星火連成星海的瞬間。'
+      };
+    }
+    return {
+      subtitleHtml: `<span class="sub-gold">髓鞘高速化 ${Math.round(myelin * 100)}%</span> · 跳躍傳導`,
+      captionHtml: '寡突膠質細胞替活躍軸突裹上<span class="hl-gold">髓鞘絕緣層</span>，訊號傳遞變得高速且穩定！',
+      inspireText: '曾經讓你苦惱的難題，如今已成為你大腦裡最閃耀的高速公路。'
+    };
+  }
 
   // --- Scientific Knowledge Card Content ---
   const KNOWLEDGE_TOPICS = {
@@ -698,12 +634,14 @@
     return accepted;
   }
 
-  function connectLayerEdges(rng, nodes, maxNeighborDist, minLinks, maxLinks, bendAmount) {
+  function connectLayerEdges(rng, nodes, maxNeighborDist, minLinks, maxLinks, bendAmount, layerTag) {
     const edges = [];
     const seen = new Set();
 
     for (let i = 0; i < nodes.length; i++) {
       const a = nodes[i];
+      a.activation = 0;
+      a.edgeIndices = [];
       const near = [];
       for (let j = 0; j < nodes.length; j++) {
         if (i === j) continue;
@@ -730,18 +668,38 @@
         const dy = b.y - a.y;
         const len = Math.hypot(dx, dy) || 1;
         const bend = (rng() - 0.5) * bendAmount;
+        const ring = Math.min(a.ring, b.ring);
+        const isBaseline = rng() < 0.14;
+        const unlockThreshold = isBaseline
+          ? 0
+          : clamp(0.08 + ring * 0.08 + rng() * 0.58, 0.08, 0.96);
+
+        const edgeIdx = edges.length;
         edges.push({
+          layer: layerTag,
+          aIdx: i,
+          bIdx: j,
           ax: a.x,
           ay: a.y,
           cx: mx + (-dy / len) * bend,
           cy: my + (dx / len) * bend,
           bx: b.x,
           by: b.y,
-          ring: Math.min(a.ring, b.ring),
+          ring,
           phase: rng(),
-          speed: 0.24 + rng() * 0.38
+          speed: 0.24 + rng() * 0.38,
+          isBaseline,
+          unlockThreshold,
+          growth: isBaseline ? 1 : 0,
+          manualBoost: 0
         });
       }
+    }
+
+    for (let eIdx = 0; eIdx < edges.length; eIdx++) {
+      const e = edges[eIdx];
+      nodes[e.aIdx].edgeIndices.push(eIdx);
+      nodes[e.bIdx].edgeIndices.push(eIdx);
     }
     return edges;
   }
@@ -751,21 +709,22 @@
     const midNodes = generateJitteredLayer(rng, 3900, 2850, 440, 400, 0.72, 230, 225, 142, false);
     const deepNodes = generateJitteredLayer(rng, 4050, 2950, 380, 350, 0.8, 185, 250, 180, true);
 
-    const midEdges = connectLayerEdges(rng, midNodes, 680, 2, 4, 105);
-    const deepEdges = connectLayerEdges(rng, deepNodes, 600, 2, 3, 90);
+    const midEdges = connectLayerEdges(rng, midNodes, 680, 2, 4, 105, 'mid');
+    const deepEdges = connectLayerEdges(rng, deepNodes, 600, 2, 3, 90, 'deep');
 
     const bridgeEdges = [];
-    const connectHeroToMid = (hero, maxBridges) => {
+    const connectHeroToMid = (hero, heroId, maxBridges) => {
       const candidates = [];
       for (let i = 0; i < midNodes.length; i++) {
         const n = midNodes[i];
         const d = Math.hypot(n.x - hero.cx, n.y - hero.cy);
-        if (d < 680) candidates.push({ n, d });
+        if (d < 680) candidates.push({ n, i, d });
       }
       candidates.sort((a, b) => a.d - b.d);
 
       for (let k = 0; k < Math.min(maxBridges, candidates.length); k++) {
         const target = candidates[k].n;
+        const targetIdx = candidates[k].i;
         let bestTip = { x: hero.cx, y: hero.cy };
         let bestD = Infinity;
         for (const tip of hero.tips) {
@@ -781,7 +740,11 @@
         const dy = target.y - bestTip.y;
         const len = Math.hypot(dx, dy) || 1;
         const bend = (rng() - 0.5) * 65;
+        const isBaseline = k === 0 && heroId === 'B';
         bridgeEdges.push({
+          layer: 'bridge',
+          heroId,
+          bIdx: targetIdx,
           ax: bestTip.x,
           ay: bestTip.y,
           cx: mx + (-dy / len) * bend,
@@ -790,70 +753,29 @@
           by: target.y,
           ring: 0,
           phase: rng(),
-          speed: 0.35 + rng() * 0.35
+          speed: 0.35 + rng() * 0.35,
+          isBaseline,
+          unlockThreshold: isBaseline ? 0 : clamp(0.18 + k * 0.12 + rng() * 0.14, 0.18, 0.86),
+          growth: isBaseline ? 1 : 0,
+          manualBoost: 0
         });
       }
     };
 
-    connectHeroToMid(heroA, 6);
-    connectHeroToMid(heroB, 6);
+    connectHeroToMid(heroA, 'A', 6);
+    connectHeroToMid(heroB, 'B', 6);
 
-    const deepRingPaths = Array.from({ length: 6 }, () => new Path2D());
-    const midRingPaths = Array.from({ length: 6 }, () => new Path2D());
-    const bridgePath = new Path2D();
-
-    for (const e of deepEdges) {
-      const p = deepRingPaths[e.ring];
-      p.moveTo(e.ax, e.ay);
-      p.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
-    }
-    for (const e of midEdges) {
-      const p = midRingPaths[e.ring];
-      p.moveTo(e.ax, e.ay);
-      p.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
-    }
-    for (const e of bridgeEdges) {
-      bridgePath.moveTo(e.ax, e.ay);
-      bridgePath.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
-    }
-
-    const pulseSource = [...bridgeEdges];
-    for (let i = 0; i < midEdges.length && pulseSource.length < 240; i++) {
-      pulseSource.push(midEdges[i]);
-    }
-    const pulseCount = pulseSource.length;
-    const pAx = new Float32Array(pulseCount);
-    const pAy = new Float32Array(pulseCount);
-    const pCx = new Float32Array(pulseCount);
-    const pCy = new Float32Array(pulseCount);
-    const pBx = new Float32Array(pulseCount);
-    const pBy = new Float32Array(pulseCount);
-    const pPhase = new Float32Array(pulseCount);
-    const pSpeed = new Float32Array(pulseCount);
-    const pRing = new Uint8Array(pulseCount);
-
-    for (let i = 0; i < pulseCount; i++) {
-      const e = pulseSource[i];
-      pAx[i] = e.ax;
-      pAy[i] = e.ay;
-      pCx[i] = e.cx;
-      pCy[i] = e.cy;
-      pBx[i] = e.bx;
-      pBy[i] = e.by;
-      pPhase[i] = e.phase;
-      pSpeed[i] = e.speed;
-      pRing[i] = e.ring;
-    }
+    const allEdges = [...deepEdges, ...midEdges, ...bridgeEdges];
 
     return {
       midNodes,
       deepNodes,
-      deepRingPaths,
-      midRingPaths,
-      bridgePath,
+      midEdges,
+      deepEdges,
+      bridgeEdges,
+      allEdges,
       totalNeurons: midNodes.length + deepNodes.length + 2,
-      totalEdges: midEdges.length + deepEdges.length + bridgeEdges.length + 1,
-      pulses: { count: pulseCount, pAx, pAy, pCx, pCy, pBx, pBy, pPhase, pSpeed, pRing }
+      totalEdges: allEdges.length + 1
     };
   }
 
@@ -1017,6 +939,13 @@
   const kcCloseBtn = document.getElementById('kcCloseBtn');
 
   const audioToggleBtn = document.getElementById('audioToggle');
+  const viewMicroBtn = document.getElementById('viewMicroBtn');
+  const viewOverviewBtn = document.getElementById('viewOverviewBtn');
+  const inspireToggleBtn = document.getElementById('inspireToggle');
+  const inspireBannerEl = document.getElementById('inspireBanner');
+  const inspireSubEl = document.getElementById('inspireSub');
+  const networkConnValueEl = document.getElementById('networkConnValue');
+  const panoramaHintEl = document.getElementById('panoramaHint');
   const moodToggleBtn = document.getElementById('moodToggle');
   const compareToggleBtn = document.getElementById('compareToggle');
   const labelToggleBtn = document.getElementById('labelToggle');
@@ -1025,6 +954,7 @@
   const presPrevBtn = document.getElementById('presPrevBtn');
   const presNextBtn = document.getElementById('presNextBtn');
   const presStepLabelEl = document.getElementById('presStepLabel');
+  const presViewBtn = document.getElementById('presViewBtn');
   const presExitBtn = document.getElementById('presExitBtn');
 
   const modeAutoBtn = document.getElementById('modeAutoBtn');
@@ -1033,8 +963,10 @@
   const decayBtn = document.getElementById('decayBtn');
   const practiceBtn = document.getElementById('practiceBtn');
   const resetBtn = document.getElementById('resetBtn');
-  const chipBtns = Array.from(document.querySelectorAll('.chip-btn'));
-  const stepDotBtns = Array.from(document.querySelectorAll('.step-dot'));
+  const plasticityFillEl = document.getElementById('plasticityFill');
+  const plasticityPctLabelEl = document.getElementById('plasticityPctLabel');
+  const myelinFillEl = document.getElementById('myelinFill');
+  const myelinPctLabelEl = document.getElementById('myelinPctLabel');
 
   // --- Background Offscreen Cache ---
   const bgCanvas = makeOffscreen(2, 2);
@@ -1042,25 +974,25 @@
 
   // --- Application State ---
   const state = {
-    stepIndex: 0,
-    mode: 'auto',
+    mode: 'interactive',
+    viewMode: 'micro',
+    showInspire: false,
     isPaused: false,
     showLabels: false,
     showCompare: false,
     isAnxious: false,
     isPresenting: false,
     activeTopic: null,
-    displayProgress: STAGES[0].progress,
-    targetProgress: STAGES[0].progress,
+    displayProgress: 0.16,
+    targetProgress: 0.16,
     myelinLevel: 0,
     targetMyelin: 0,
     pruningLevel: 0,
     spineStrength: 1.0,
     goldMix: 0,
-    networkFade: 0,
+    networkFade: 1,
     fusionAge: 0,
     isFused: false,
-    stepTimerMs: 0,
     lastPracticeTs: performance.now(),
     sleepReplayUntil: 0,
     decayNoticeUntil: 0,
@@ -1069,6 +1001,14 @@
     impulses: [],
     oldImpulses: [],
     oldPulseTimer: 0,
+    hoveredNode: null,
+    lastFiredNode: null,
+    lastFiredTs: 0,
+    wireDrag: { active: false, startNode: null, worldX: 0, worldY: 0, targetNode: null },
+    customEdges: [],
+    ripples: [],
+    macroSparks: [],
+    networkConnPct: 14,
     camX: -162,
     camY: 112,
     camZoom: 1.02,
@@ -1124,32 +1064,26 @@
   }
 
   function getCameraGoal() {
-    const idx = state.stepIndex;
-    if (state.showCompare && idx < 7) {
-      // Slightly wider framing to show both Mature Old Path and Growing New Path
+    if (state.viewMode === 'overview') {
+      return { x: 10, y: -32, zoom: 0.175 };
+    }
+    if (state.showCompare && !state.isFused) {
       return { x: -215, y: 55, zoom: 0.76 };
     }
-    if (idx === 0) {
-      return { x: -162, y: 112, zoom: 1.02 };
-    }
-    if (idx >= 1 && idx <= 6) {
-      const u = STAGES[idx].progress;
+    if (!state.isFused) {
+      const u = clamp(state.targetProgress, 0.16, 0.99);
       const tip = sampleAxon(u);
       const blendToTip = clamp((u - 0.16) / 0.69, 0, 1);
       return {
-        x: lerp(-120, tip.x - 10, blendToTip),
-        y: lerp(85, tip.y - 12, blendToTip),
-        zoom: lerp(1.02, 1.15, blendToTip)
+        x: lerp(-162, tip.x - 10, blendToTip),
+        y: lerp(112, tip.y - 12, blendToTip),
+        zoom: lerp(1.02, 1.14, blendToTip)
       };
     }
-    if (idx === 7) {
-      if (state.fusionAge < 0.85) {
-        return { x: 48, y: -92, zoom: 1.12 };
-      }
-      return { x: 10, y: -32, zoom: 0.175 };
+    if (state.targetMyelin < 0.2 && state.fusionAge < 1.8) {
+      return { x: 48, y: -92, zoom: 1.08 };
     }
-    // Steps 9-10: Zoom back in cleanly onto the Hero S-curve to inspect Myelin Sheath & Saltatory Conduction
-    return { x: -24, y: -6, zoom: 0.8 };
+    return { x: -24, y: -6, zoom: 0.78 };
   }
 
   function worldToScreen(wx, wy) {
@@ -1162,7 +1096,7 @@
 
   // --- Stage Transition & Knowledge Card Helpers ---
   function spawnAxonImpulse(fromStart = true) {
-    const speed = state.stepIndex >= 9 ? 2.35 : state.stepIndex >= 8 ? 1.55 : 0.85;
+    const speed = state.myelinLevel > 0.5 ? 2.35 : state.isFused ? 1.55 : 0.85;
     state.impulses.push({
       u: fromStart ? 0 : 0.05,
       speed,
@@ -1190,75 +1124,84 @@
     calloutBtns.forEach((btn) => btn.classList.remove('is-selected'));
   }
 
-  function goToStep(newIndex, options = {}) {
-    const { instant = false, emitImpulse = true } = options;
-    const clamped = clamp(newIndex, 0, STAGES.length - 1);
-    const stage = STAGES[clamped];
-    const prevIndex = state.stepIndex;
-
+  function resetSimulation(instant = true) {
     clearInputState();
-    state.stepIndex = clamped;
-    state.targetProgress = stage.progress;
-    state.targetMyelin = stage.myelin;
-    state.stepTimerMs = 0;
+    state.targetProgress = 0.16;
+    state.targetMyelin = 0;
+    state.isFused = false;
+    state.fusionAge = 0;
     state.lastPracticeTs = performance.now();
     state.decayNoticeUntil = 0;
+    state.impulses.length = 0;
+    state.customEdges.length = 0;
+    state.lastFiredNode = null;
+    state.ripples.length = 0;
+    state.macroSparks.length = 0;
     state.isUserCamera = false;
 
-    if (instant || clamped < prevIndex) {
-      state.impulses.length = 0;
-    }
-
-    if (clamped >= 7) {
-      if (!state.isFused) {
-        state.isFused = true;
-        state.fusionAge = instant ? 2.6 : 0;
-        if (!instant) audio.playConnectedChord();
-      } else if (clamped >= 8 && emitImpulse && !instant) {
-        spawnAxonImpulse(true);
-        audio.playImpulse(1.0);
-      }
-    } else {
-      state.isFused = false;
-      state.fusionAge = 0;
-      if (instant) {
-        state.goldMix = 0;
-        state.networkFade = 0;
-        state.myelinLevel = 0;
-      }
-      if (emitImpulse && !instant && clamped > 0) {
-        spawnAxonImpulse(true);
-        audio.playImpulse(stage.progress);
-      }
+    for (let i = 0; i < macroNet.allEdges.length; i++) {
+      const e = macroNet.allEdges[i];
+      e.manualBoost = 0;
+      if (instant) e.growth = e.isBaseline ? 1 : 0;
     }
 
     if (instant) {
-      state.displayProgress = stage.progress;
-      state.myelinLevel = stage.myelin;
+      state.displayProgress = 0.16;
+      state.myelinLevel = 0;
+      state.goldMix = 0;
       const goal = getCameraGoal();
       state.camX = goal.x;
       state.camY = goal.y;
       state.camZoom = goal.zoom;
-      if (clamped >= 7) {
-        state.goldMix = 1;
-        state.networkFade = clamped === 7 ? 1 : 0.45;
-      }
     }
-
+    state.networkFade = 1;
     syncUI();
   }
 
   let lastAdvanceTs = 0;
-  function advancePractice() {
+  function stimulateLearning(deltaP = 0.14, deltaM = 0.24) {
     const now = performance.now();
     if (now - lastAdvanceTs < 140) return;
     lastAdvanceTs = now;
+    state.lastPracticeTs = now;
+    state.decayNoticeUntil = 0;
+    state.isUserCamera = false;
 
-    if (state.stepIndex >= STAGES.length - 1) {
-      goToStep(0, { instant: true, emitImpulse: false });
-      return;
+    // Also stimulate 4 distributed neurons across the macro network so the whole brain learns together
+    const midLen = macroNet.midNodes.length;
+    for (let s = 0; s < 4 && midLen > 0; s++) {
+      const idx = Math.floor(Math.random() * midLen);
+      const n = macroNet.midNodes[idx];
+      n.activation = 1.0;
+      state.ripples.push({ x: n.x, y: n.y, age: 0, maxAge: 1.0, isGold: state.goldMix > 0.5 });
+      for (let k = 0; k < n.edgeIndices.length; k++) {
+        const e = macroNet.midEdges[n.edgeIndices[k]];
+        if (e.growth < 0.99 && e.manualBoost < 1) {
+          e.manualBoost = 1;
+          break;
+        }
+      }
     }
-    goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
+
+    if (state.targetProgress < 0.995) {
+      state.targetProgress = Math.min(1.0, state.targetProgress + deltaP);
+      if (state.targetProgress >= 0.995) {
+        state.targetProgress = 1.0;
+        if (!state.isFused) {
+          state.isFused = true;
+          state.fusionAge = 0;
+          audio.playConnectedChord();
+        }
+      } else {
+        spawnAxonImpulse(true);
+        audio.playImpulse(state.targetProgress);
+      }
+    } else {
+      state.targetMyelin = Math.min(1.0, state.targetMyelin + deltaM);
+      spawnAxonImpulse(true);
+      audio.playImpulse(1.0);
+    }
+    syncUI();
   }
 
   function triggerDecay() {
@@ -1268,18 +1211,14 @@
     state.sleepReplayUntil = 0;
     audio.playDecayTone();
 
-    if (state.stepIndex < 7) {
-      const drop = state.stepIndex >= 3 ? 2 : 1;
-      const nextStep = Math.max(0, state.stepIndex - drop);
-      goToStep(nextStep, { instant: false, emitImpulse: false });
+    if (!state.isFused) {
+      state.targetProgress = Math.max(0.16, state.targetProgress - 0.18);
       state.spineStrength = 0.36;
-      state.decayNoticeHtml = '中斷練習幾天，未強化的樹突棘與新路開始<span class="hl-coral">修剪退縮</span>……再練習一次救回來！';
+      state.decayNoticeHtml = '久未刺激，未連結穩固的樹突棘與新路開始<span class="hl-coral">修剪退縮</span>……再次刺激即可救回！';
       state.decayNoticeUntil = now + 3400;
     } else {
-      if (state.stepIndex > 7) {
-        goToStep(state.stepIndex - 1, { instant: false, emitImpulse: false });
-      }
-      state.decayNoticeHtml = '已連上並強化的突觸具有<span class="hl-gold">結構穩定性</span>，不會輕易消失！';
+      state.targetMyelin = Math.max(0, state.targetMyelin - 0.22);
+      state.decayNoticeHtml = '已接通的突觸具有<span class="hl-gold">結構穩定性</span>，不會輕易消失，僅髓鞘厚度略為下降。';
       state.decayNoticeUntil = now + 3400;
     }
     syncUI();
@@ -1295,20 +1234,21 @@
     state.sleepReplayUntil = now + 2900;
     audio.playSleepChord();
 
-    if (state.stepIndex < 6) {
-      goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
+    if (!state.isFused) {
+      state.targetProgress = Math.min(1.0, state.targetProgress + 0.12);
+      if (state.targetProgress >= 0.995) {
+        state.targetProgress = 1.0;
+        state.isFused = true;
+        state.fusionAge = 0;
+      }
       state.spineStrength = 1.0;
       state.decayNoticeHtml = '🌙 睡眠時大腦重播主幹，同時<span class="hl-cyan">修剪多餘岔路</span>、穩固樹突棘！';
       state.decayNoticeUntil = now + 3200;
-    } else if (state.stepIndex === 7) {
-      goToStep(8, { instant: false, emitImpulse: true });
-      state.spineStrength = 1.0;
-      state.decayNoticeHtml = '🌙 深層睡眠修剪雜訊岔路並強化突觸，促進<span class="hl-gold">髓鞘生成</span>！';
-      state.decayNoticeUntil = now + 3200;
     } else {
+      state.targetMyelin = Math.min(1.0, state.targetMyelin + 0.35);
       spawnAxonImpulse(true);
       state.spineStrength = 1.0;
-      state.decayNoticeHtml = '🌙 睡眠慢波整理完成，多餘岔路已修剪、主幹迴路更<span class="hl-gold">穩固清晰</span>！';
+      state.decayNoticeHtml = '🌙 深層睡眠修剪雜訊岔路並鞏固突觸，加速<span class="hl-gold">髓鞘絕緣層</span>包覆！';
       state.decayNoticeUntil = now + 3200;
     }
     syncUI();
@@ -1326,27 +1266,55 @@
   }
 
   function syncUI() {
-    const stage = STAGES[state.stepIndex];
+    const phase = getPhaseInfo(state.targetProgress, state.targetMyelin);
     const now = performance.now();
-    stageSubtitleEl.innerHTML = stage.subtitleHtml;
+    stageSubtitleEl.innerHTML = phase.subtitleHtml;
 
     if (now < state.decayNoticeUntil && state.decayNoticeHtml) {
       bottomCaptionEl.innerHTML = state.decayNoticeHtml;
-    } else if (state.isAnxious && state.stepIndex < 7) {
+    } else if (state.isAnxious && !state.isFused) {
       bottomCaptionEl.innerHTML = '高壓焦慮（皮質醇干擾）：訊號雜訊增加，生長錐變得<span class="hl-coral">猶豫不穩</span>；試著切換回專注！';
     } else {
-      bottomCaptionEl.innerHTML = stage.captionHtml;
+      bottomCaptionEl.innerHTML = phase.captionHtml;
     }
 
     const pctDisplay = Math.round(state.displayProgress * 100);
+    const myelinDisplay = Math.round(state.myelinLevel * 100);
     progressValueEl.textContent = `${pctDisplay}%`;
 
-    const isConnected = state.stepIndex >= 7;
-    progressPillEl.classList.toggle('is-hidden', isConnected);
-    progressPillEl.classList.toggle('is-near-target', state.stepIndex >= 5 && !isConnected);
-    breakthroughMarkEl.classList.toggle('is-visible', state.stepIndex === 7 && state.fusionAge > 0.35);
+    if (plasticityFillEl) plasticityFillEl.style.width = `${pctDisplay}%`;
+    if (plasticityPctLabelEl) plasticityPctLabelEl.textContent = `${pctDisplay}%`;
+    if (myelinFillEl) myelinFillEl.style.width = `${myelinDisplay}%`;
+    if (myelinPctLabelEl) myelinPctLabelEl.textContent = `${myelinDisplay}%`;
 
-    calloutMyelinEl.hidden = !(state.showLabels && state.stepIndex >= 8);
+    const isConnected = state.isFused;
+    const isOverviewCam = state.viewMode === 'overview' || state.camZoom < 0.42;
+    progressPillEl.classList.toggle('is-hidden', isConnected || isOverviewCam);
+    progressPillEl.classList.toggle('is-near-target', state.targetProgress >= 0.78 && !isConnected);
+    breakthroughMarkEl.classList.toggle('is-visible', isConnected && state.fusionAge > 0.35 && state.fusionAge < 3.4);
+
+    inspireBannerEl.hidden = !state.showInspire;
+    if (state.showInspire && inspireSubEl) {
+      inspireSubEl.textContent = phase.inspireText;
+    }
+    inspireToggleBtn.classList.toggle('is-active', state.showInspire);
+    inspireToggleBtn.setAttribute('aria-pressed', String(state.showInspire));
+
+    viewMicroBtn.classList.toggle('is-active', state.viewMode === 'micro');
+    viewMicroBtn.setAttribute('aria-pressed', String(state.viewMode === 'micro'));
+    viewOverviewBtn.classList.toggle('is-active', state.viewMode === 'overview');
+    viewOverviewBtn.setAttribute('aria-pressed', String(state.viewMode === 'overview'));
+    if (presViewBtn) {
+      presViewBtn.textContent = state.viewMode === 'overview' ? '切換微觀' : '切換全景';
+    }
+    if (panoramaHintEl) {
+      panoramaHintEl.hidden = !(isOverviewCam && !state.isPresenting);
+    }
+    if (networkConnValueEl) {
+      networkConnValueEl.textContent = `${state.networkConnPct}%`;
+    }
+
+    calloutMyelinEl.hidden = !(state.showLabels && state.myelinLevel > 0.15);
     if (isConnected) {
       calloutTargetTitleEl.textContent = '突觸連結已建立 ⓘ';
       calloutTargetSubEl.textContent = 'Synaptic Connection';
@@ -1360,38 +1328,25 @@
     modeInteractiveBtn.classList.toggle('is-active', state.mode === 'interactive');
     modeInteractiveBtn.setAttribute('aria-pressed', String(state.mode === 'interactive'));
 
-    sleepBtn.hidden = state.mode !== 'interactive';
-    decayBtn.hidden = state.mode !== 'interactive' || state.stepIndex === 0;
+    sleepBtn.hidden = false;
+    decayBtn.hidden = state.targetProgress <= 0.18 && state.customEdges.length === 0;
 
     practiceBtn.classList.remove('is-pulse', 'is-complete');
     if (state.mode === 'interactive') {
-      if (state.stepIndex >= STAGES.length - 1) {
-        practiceBtn.textContent = '↺ 再修一次新路';
+      if (state.targetMyelin >= 0.99) {
+        practiceBtn.textContent = '⚡ 持續強化全網';
         practiceBtn.classList.add('is-complete');
       } else {
-        practiceBtn.textContent = `⚡ 練習一次 (${stage.step}/${STAGES.length})`;
+        practiceBtn.textContent = '⚡ 刺激學習';
         practiceBtn.classList.add('is-pulse');
       }
     } else {
-      if (state.stepIndex >= STAGES.length - 1) {
-        practiceBtn.textContent = '↺ 重播';
-        practiceBtn.classList.add('is-complete');
-      } else {
-        practiceBtn.textContent = state.isPaused ? '▶ 繼續' : '⏸ 暫停';
-      }
+      practiceBtn.textContent = state.isPaused ? '▶ 繼續導覽' : '⏸ 暫停導覽';
     }
 
-    presStepLabelEl.textContent = `${stage.step} / ${STAGES.length}`;
-
-    chipBtns.forEach((btn) => {
-      btn.classList.toggle('is-active', Number(btn.dataset.step) === state.stepIndex);
-    });
-
-    stepDotBtns.forEach((dot) => {
-      const idx = Number(dot.dataset.step);
-      dot.classList.toggle('is-active', idx === state.stepIndex);
-      dot.classList.toggle('is-done', idx < state.stepIndex);
-    });
+    presStepLabelEl.textContent = isConnected
+      ? (state.targetMyelin > 0.1 ? `髓鞘 ${Math.round(state.targetMyelin * 100)}%` : '已接通')
+      : `${Math.round(state.targetProgress * 100)}%`;
   }
 
   function setPresenterMode(enabled) {
@@ -1421,9 +1376,170 @@
     syncUI();
   }
 
-  // --- Interactive Canvas Pan & Zoom + Click Gesture ---
+  function setViewMode(mode) {
+    state.viewMode = mode === 'overview' ? 'overview' : 'micro';
+    state.isUserCamera = false;
+    syncUI();
+  }
+
+  function setInspireMode(enabled) {
+    state.showInspire = Boolean(enabled);
+    syncUI();
+  }
+
+  function screenToWorld(sx, sy) {
+    const totalScale = getBaseScale() * state.camZoom;
+    return {
+      x: state.camX + (sx - state.viewW * 0.5) / totalScale,
+      y: state.camY + (sy - state.stageCenterY) / totalScale
+    };
+  }
+
+  function findNodeAtScreen(sx, sy) {
+    const w = screenToWorld(sx, sy);
+    const totalScale = getBaseScale() * state.camZoom;
+    const minWorldHit = 22 / Math.max(0.12, totalScale);
+
+    if (Math.hypot(w.x - NEURON_A.x, w.y - NEURON_A.y) <= Math.max(NEURON_A.radius * 1.15, minWorldHit)) {
+      return { kind: 'heroA', x: NEURON_A.x, y: NEURON_A.y, radius: NEURON_A.radius };
+    }
+    if (Math.hypot(w.x - NEURON_B.x, w.y - NEURON_B.y) <= Math.max(NEURON_B.radius * 1.15, minWorldHit)) {
+      return { kind: 'heroB', x: NEURON_B.x, y: NEURON_B.y, radius: NEURON_B.radius };
+    }
+    if (state.showCompare && Math.hypot(w.x - NEURON_OLD.x, w.y - NEURON_OLD.y) <= Math.max(NEURON_OLD.radius * 1.15, minWorldHit)) {
+      return { kind: 'heroOld', x: NEURON_OLD.x, y: NEURON_OLD.y, radius: NEURON_OLD.radius };
+    }
+
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < macroNet.midNodes.length; i++) {
+      const n = macroNet.midNodes[i];
+      const hitR = Math.max(n.size * 0.34, minWorldHit);
+      const d = Math.hypot(w.x - n.x, w.y - n.y);
+      if (d <= hitR && d < bestD) {
+        bestD = d;
+        best = { kind: 'mid', index: i, node: n, x: n.x, y: n.y, radius: n.size * 0.25 };
+      }
+    }
+    if (best) return best;
+
+    for (let i = 0; i < macroNet.deepNodes.length; i++) {
+      const n = macroNet.deepNodes[i];
+      const hitR = Math.max(n.size * 0.32, minWorldHit);
+      const d = Math.hypot(w.x - n.x, w.y - n.y);
+      if (d <= hitR && d < bestD) {
+        bestD = d;
+        best = { kind: 'deep', index: i, node: n, x: n.x, y: n.y, radius: n.size * 0.22 };
+      }
+    }
+    return best;
+  }
+
+  function isSameNodeHit(a, b) {
+    if (!a || !b) return false;
+    if (a.kind !== b.kind) return false;
+    if (a.index !== undefined && b.index !== undefined) return a.index === b.index;
+    return true;
+  }
+
+  function createCustomSynapse(nodeA, nodeB) {
+    if (!nodeA || !nodeB || isSameNodeHit(nodeA, nodeB)) return;
+    const existing = state.customEdges.find((ce) =>
+      (Math.hypot(ce.ax - nodeA.x, ce.ay - nodeA.y) < 8 && Math.hypot(ce.bx - nodeB.x, ce.by - nodeB.y) < 8) ||
+      (Math.hypot(ce.ax - nodeB.x, ce.ay - nodeB.y) < 8 && Math.hypot(ce.bx - nodeA.x, ce.by - nodeA.y) < 8)
+    );
+    if (existing) {
+      existing.growth = 1;
+      state.macroSparks.push({ edge: existing, t: 0, reverse: false, speed: 1.75 });
+      state.ripples.push({ x: nodeB.x, y: nodeB.y, age: 0, maxAge: 1.0, isGold: true });
+      return;
+    }
+
+    const mx = (nodeA.x + nodeB.x) * 0.5;
+    const my = (nodeA.y + nodeB.y) * 0.5;
+    const dx = nodeB.x - nodeA.x;
+    const dy = nodeB.y - nodeA.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const bend = (Math.sin(nodeA.x * 0.03 + nodeB.y * 0.03) * 0.22) * Math.min(len, 600);
+
+    const edge = {
+      ax: nodeA.x,
+      ay: nodeA.y,
+      cx: mx + (-dy / len) * bend,
+      cy: my + (dx / len) * bend,
+      bx: nodeB.x,
+      by: nodeB.y,
+      growth: 0.06,
+      phase: Math.random(),
+      speed: 0.55 + Math.random() * 0.35
+    };
+    state.customEdges.push(edge);
+    state.ripples.push({ x: nodeB.x, y: nodeB.y, age: 0, maxAge: 1.2, isGold: true });
+    if (nodeA.node) nodeA.node.activation = 1.0;
+    if (nodeB.node) nodeB.node.activation = 1.0;
+    state.macroSparks.push({ edge, t: 0, reverse: false, speed: 1.65 });
+    audio.playConnectedChord();
+  }
+
+  function stimulateNode(hit) {
+    if (!hit) return;
+    const now = performance.now();
+    state.ripples.push({ x: hit.x, y: hit.y, age: 0, maxAge: 1.15, isGold: state.goldMix > 0.5 });
+
+    // Hebbian co-activation: if another neuron was fired recently, wire them together!
+    if (state.lastFiredNode && !isSameNodeHit(state.lastFiredNode, hit) && (now - state.lastFiredTs) < 3800) {
+      createCustomSynapse(state.lastFiredNode, hit);
+    }
+    state.lastFiredNode = hit;
+    state.lastFiredTs = now;
+
+    if (hit.kind === 'heroA' || hit.kind === 'heroB' || hit.kind === 'heroOld') {
+      spawnAxonImpulse(true);
+      audio.playImpulse(clamp(state.displayProgress, 0.2, 1.0));
+      let wired = 0;
+      for (let i = 0; i < macroNet.bridgeEdges.length && wired < 2; i++) {
+        const e = macroNet.bridgeEdges[i];
+        if (e.manualBoost < 1 && e.growth < 0.99) {
+          e.manualBoost = 1;
+          wired++;
+        }
+      }
+      if (state.mode === 'interactive') {
+        stimulateLearning(0.08, 0.14);
+      }
+      return;
+    }
+
+    const node = hit.node;
+    const edges = hit.kind === 'mid' ? macroNet.midEdges : macroNet.deepEdges;
+    const nodes = hit.kind === 'mid' ? macroNet.midNodes : macroNet.deepNodes;
+    node.activation = 1.0;
+
+    // Wire up to 3 unlinked edges attached to this neuron, and fire sparks along connected ones
+    let newWires = 0;
+    for (let k = 0; k < node.edgeIndices.length; k++) {
+      const e = edges[node.edgeIndices[k]];
+      if (e.growth < 0.99 && e.manualBoost < 1 && newWires < 3) {
+        e.manualBoost = 1;
+        newWires++;
+      }
+      const fromA = e.aIdx === hit.index;
+      const neighborIdx = fromA ? e.bIdx : e.aIdx;
+      if (nodes[neighborIdx]) {
+        nodes[neighborIdx].activation = Math.max(nodes[neighborIdx].activation, 0.65);
+      }
+      if (state.macroSparks.length < 120) {
+        state.macroSparks.push({ edge: e, t: 0, reverse: !fromA, speed: 1.35 + Math.random() * 0.55 });
+      }
+    }
+
+    audio.playImpulse(clamp(0.35 + (hit.index % 7) * 0.09, 0.25, 0.95));
+  }
+
+  // --- Interactive Canvas Pan & Zoom + Drag-to-Wire Gesture ---
   const dragState = {
     activePointers: new Map(),
+    mode: 'pan',
     isDragging: false,
     wasDragged: false,
     startX: 0,
@@ -1435,17 +1551,19 @@
 
   function clearInputState() {
     dragState.activePointers.clear();
+    dragState.mode = 'pan';
     dragState.isDragging = false;
     dragState.wasDragged = false;
     dragState.lastPinchDist = 0;
+    state.wireDrag.active = false;
+    state.wireDrag.startNode = null;
+    state.wireDrag.targetNode = null;
     canvas.classList.remove('is-dragging');
   }
 
   function triggerPrimaryCanvasTap() {
     if (state.mode === 'interactive') {
-      advancePractice();
-    } else if (state.stepIndex >= STAGES.length - 1) {
-      goToStep(0, { instant: true, emitImpulse: false });
+      stimulateLearning();
     } else {
       state.isPaused = !state.isPaused;
       clearInputState();
@@ -1467,7 +1585,23 @@
       dragState.startY = e.clientY;
       dragState.lastX = e.clientX;
       dragState.lastY = e.clientY;
+
+      const hit = findNodeAtScreen(e.clientX, e.clientY);
+      if (hit) {
+        dragState.mode = 'wire';
+        state.wireDrag.startNode = hit;
+        state.wireDrag.active = false;
+        state.wireDrag.targetNode = null;
+        const w = screenToWorld(e.clientX, e.clientY);
+        state.wireDrag.worldX = w.x;
+        state.wireDrag.worldY = w.y;
+      } else {
+        dragState.mode = 'pan';
+      }
     } else if (dragState.activePointers.size === 2) {
+      dragState.mode = 'pan';
+      state.wireDrag.active = false;
+      state.wireDrag.startNode = null;
       const pts = Array.from(dragState.activePointers.values());
       dragState.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       dragState.wasDragged = true;
@@ -1475,6 +1609,12 @@
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (!dragState.isDragging && dragState.activePointers.size === 0) {
+      const hit = findNodeAtScreen(e.clientX, e.clientY);
+      state.hoveredNode = hit;
+      canvas.classList.toggle('is-hovering-node', Boolean(hit));
+    }
+
     if (!dragState.activePointers.has(e.pointerId)) return;
     dragState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1497,16 +1637,28 @@
       dragState.lastX = e.clientX;
       dragState.lastY = e.clientY;
 
-      if (!dragState.wasDragged && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
+      if (!dragState.wasDragged && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 7) {
         dragState.wasDragged = true;
-        canvas.classList.add('is-dragging');
+        if (dragState.mode === 'pan') {
+          canvas.classList.add('is-dragging');
+        } else if (dragState.mode === 'wire') {
+          state.wireDrag.active = true;
+        }
       }
 
       if (dragState.wasDragged) {
-        const totalScale = getBaseScale() * state.camZoom;
-        state.camX -= dx / totalScale;
-        state.camY -= dy / totalScale;
-        state.isUserCamera = true;
+        if (dragState.mode === 'wire' && state.wireDrag.active) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          state.wireDrag.worldX = w.x;
+          state.wireDrag.worldY = w.y;
+          const target = findNodeAtScreen(e.clientX, e.clientY);
+          state.wireDrag.targetNode = (target && !isSameNodeHit(target, state.wireDrag.startNode)) ? target : null;
+        } else {
+          const totalScale = getBaseScale() * state.camZoom;
+          state.camX -= dx / totalScale;
+          state.camY -= dy / totalScale;
+          state.isUserCamera = true;
+        }
       }
     }
   });
@@ -1522,11 +1674,30 @@
     }
     if (dragState.activePointers.size === 0) {
       const shouldTap = dragState.isDragging && !dragState.wasDragged;
+      const wasWiring = dragState.mode === 'wire' && state.wireDrag.active;
+      const wireStart = state.wireDrag.startNode;
+      const wireTarget = state.wireDrag.targetNode;
+
       dragState.isDragging = false;
       dragState.lastPinchDist = 0;
+      dragState.mode = 'pan';
+      state.wireDrag.active = false;
+      state.wireDrag.startNode = null;
+      state.wireDrag.targetNode = null;
       canvas.classList.remove('is-dragging');
-      if (shouldTap) {
-        triggerPrimaryCanvasTap();
+
+      if (wasWiring) {
+        if (wireStart && wireTarget) {
+          createCustomSynapse(wireStart, wireTarget);
+        }
+      } else if (shouldTap) {
+        if (wireStart) {
+          stimulateNode(wireStart);
+        } else {
+          const hit = findNodeAtScreen(e.clientX, e.clientY);
+          if (hit) stimulateNode(hit);
+          else triggerPrimaryCanvasTap();
+        }
       }
     } else if (dragState.activePointers.size === 1) {
       const remaining = Array.from(dragState.activePointers.values())[0];
@@ -1562,6 +1733,14 @@
     audioToggleBtn.querySelector('.btn-glyph').textContent = on ? '🔊' : '🔇';
   });
 
+  viewMicroBtn.addEventListener('click', () => setViewMode('micro'));
+  viewOverviewBtn.addEventListener('click', () => setViewMode('overview'));
+  inspireToggleBtn.addEventListener('click', () => setInspireMode(!state.showInspire));
+  if (presViewBtn) {
+    presViewBtn.addEventListener('click', () => {
+      setViewMode(state.viewMode === 'overview' ? 'micro' : 'overview');
+    });
+  }
   moodToggleBtn.addEventListener('click', () => setAnxiousMode(!state.isAnxious));
   compareToggleBtn.addEventListener('click', () => setCompareMode(!state.showCompare));
   labelToggleBtn.addEventListener('click', () => setLabelsMode(!state.showLabels));
@@ -1569,10 +1748,10 @@
   presExitBtn.addEventListener('click', () => setPresenterMode(false));
 
   presPrevBtn.addEventListener('click', () => {
-    goToStep(state.stepIndex - 1, { instant: false, emitImpulse: false });
+    triggerDecay();
   });
   presNextBtn.addEventListener('click', () => {
-    goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
+    stimulateLearning();
   });
 
   calloutBtns.forEach((btn) => {
@@ -1587,7 +1766,6 @@
     clearInputState();
     state.mode = 'auto';
     state.isPaused = false;
-    state.stepTimerMs = 0;
     syncUI();
   });
 
@@ -1605,20 +1783,7 @@
 
   resetBtn.addEventListener('click', () => {
     state.isPaused = false;
-    goToStep(0, { instant: true, emitImpulse: false });
-  });
-
-  chipBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      goToStep(Number(btn.dataset.step), { instant: true, emitImpulse: false });
-    });
-  });
-
-  stepDotBtns.forEach((dot) => {
-    dot.addEventListener('click', () => {
-      const targetStep = Number(dot.dataset.step);
-      goToStep(targetStep, { instant: false, emitImpulse: targetStep > 0 });
-    });
+    resetSimulation(true);
   });
 
   document.addEventListener('dblclick', (e) => {
@@ -1643,10 +1808,12 @@
     } else if (e.code === 'Space') {
       e.preventDefault();
       triggerPrimaryCanvasTap();
+    } else if (e.code === 'KeyV') {
+      setViewMode(state.viewMode === 'overview' ? 'micro' : 'overview');
     } else if (e.code === 'ArrowRight') {
-      goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
+      stimulateLearning();
     } else if (e.code === 'ArrowLeft') {
-      goToStep(state.stepIndex - 1, { instant: false, emitImpulse: false });
+      triggerDecay();
     }
   });
 
@@ -1921,12 +2088,12 @@
 
   // --- Micro Synaptic Cleft Inset (Step 7 & Early Step 8) ---
   function drawSynapseInset(time) {
-    const showStep7 = state.stepIndex === 6;
-    const showStep8 = state.stepIndex >= 7 && state.fusionAge < 2.4 && state.camZoom > 0.55;
-    if (!showStep7 && !showStep8) return;
+    const showPreCleft = !state.isFused && state.targetProgress >= 0.85 && state.camZoom > 0.55;
+    const showConnectedCleft = state.isFused && state.fusionAge < 2.4 && state.camZoom > 0.55;
+    if (!showPreCleft && !showConnectedCleft) return;
 
     let alpha = 1;
-    if (showStep8 && state.fusionAge > 1.7) {
+    if (showConnectedCleft && state.fusionAge > 1.7) {
       alpha = clamp(1 - (state.fusionAge - 1.7) / 0.7, 0, 1);
     }
     if (alpha <= 0.02) return;
@@ -1934,7 +2101,7 @@
     const lx = -14;
     const ly = -168;
     const lr = 56;
-    const isConnected = state.stepIndex >= 7;
+    const isConnected = state.isFused;
 
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -2125,7 +2292,7 @@
 
       const surge = 1 + state.surgePower * 0.42;
       const idleSeconds = (performance.now() - state.lastPracticeTs) / 1000;
-      const isHesitating = state.mode === 'interactive' && state.stepIndex > 0 && state.stepIndex < 7 && idleSeconds > 2.4;
+      const isHesitating = state.mode === 'interactive' && state.targetProgress > 0.2 && !state.isFused && idleSeconds > 2.4;
       const anxiousJitter = state.isAnxious ? Math.sin(time * 22) * 2.4 : 0;
       const tremor = (isHesitating ? Math.sin(time * 18) * 1.6 : 0) + anxiousJitter;
 
@@ -2180,91 +2347,238 @@
     }
   }
 
-  function computeRingAlphas(netFade, fusionAge) {
-    const waveProgress = clamp((fusionAge - 0.55) * 1.45, 0, 6.5);
-    const alphas = [0, 0, 0, 0, 0, 0];
-    for (let r = 0; r < 6; r++) {
-      const local = clamp(waveProgress - r * 0.45, 0, 1);
-      alphas[r] = netFade * (0.25 + 0.75 * local);
-    }
-    return alphas;
-  }
-
   function drawMacroNetwork(time, viewMinX, viewMaxX, viewMinY, viewMaxY) {
-    if (state.networkFade <= 0.01) return;
+    const zoomAlpha = clamp(lerp(1.0, 0.48, (state.camZoom - 0.35) / 0.55), 0.48, 1.0);
+    const goldT = state.goldMix;
 
-    const netFade = state.networkFade;
-    const ringAlphas = computeRingAlphas(netFade, state.fusionAge);
-
+    ctx.save();
     ctx.lineCap = 'round';
 
-    for (let r = 0; r < 6; r++) {
-      const a = ringAlphas[r] * 0.24;
-      if (a <= 0.005) continue;
-      ctx.globalAlpha = a;
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2.0;
-      ctx.stroke(macroNet.deepRingPaths[r]);
-    }
+    const drawEdgeGroup = (edges, isDeep) => {
+      const baseAlpha = (isDeep ? 0.52 : 0.85) * zoomAlpha;
+      const baseWidth = isDeep ? 1.8 : 2.5;
 
+      // 1) Unconnected potential gaps (subtle dashed guides)
+      ctx.save();
+      ctx.setLineDash([5, 11]);
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(0.13 * baseAlpha).toFixed(3)})`;
+      ctx.lineWidth = isDeep ? 1.0 : 1.3;
+      ctx.beginPath();
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        if (e.growth >= 0.05) continue;
+        if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
+            Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
+        ctx.moveTo(e.ax, e.ay);
+        ctx.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // 2) Connected edges (solid bioluminescent pathways)
+      ctx.beginPath();
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        if (e.growth < 0.99) continue;
+        if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
+            Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
+        ctx.moveTo(e.ax, e.ay);
+        ctx.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
+      }
+      ctx.strokeStyle = mixRgba([34, 211, 238], RGB_GOLD, goldT, (isDeep ? 0.28 : 0.56) * baseAlpha);
+      ctx.lineWidth = baseWidth + state.myelinLevel * (isDeep ? 0.6 : 1.3);
+      ctx.stroke();
+
+      // 3) Actively growing sprouts (0.05 <= growth < 0.99)
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        if (e.growth < 0.05 || e.growth >= 0.99) continue;
+        if (Math.max(e.ax, e.bx) < viewMinX - 80 || Math.min(e.ax, e.bx) > viewMaxX + 80 ||
+            Math.max(e.ay, e.by) < viewMinY - 80 || Math.min(e.ay, e.by) > viewMaxY + 80) continue;
+        const t = e.growth;
+        const mt = 1 - t;
+        const qx = lerp(e.ax, e.cx, t);
+        const qy = lerp(e.ay, e.cy, t);
+        const ex = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
+        const ey = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
+
+        ctx.beginPath();
+        ctx.moveTo(e.ax, e.ay);
+        ctx.quadraticCurveTo(qx, qy, ex, ey);
+        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.72 * baseAlpha).toFixed(3)})`;
+        ctx.lineWidth = baseWidth;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(ex, ey, isDeep ? 2.4 : 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(224, 247, 255, ${(0.95 * baseAlpha).toFixed(3)})`;
+        ctx.fill();
+      }
+    };
+
+    drawEdgeGroup(macroNet.deepEdges, true);
+
+    // Deep nodes
     for (let i = 0; i < macroNet.deepNodes.length; i++) {
       const n = macroNet.deepNodes[i];
       const pad = n.size * 0.6;
       if (n.x + pad < viewMinX || n.x - pad > viewMaxX || n.y + pad < viewMinY || n.y - pad > viewMaxY) continue;
-      const a = ringAlphas[n.ring] * 0.58;
-      if (a <= 0.01) continue;
-      ctx.globalAlpha = a;
+      const act = n.activation || 0;
+      const a = zoomAlpha * (0.42 + act * 0.5);
+      ctx.globalAlpha = clamp(a, 0, 1);
       const half = n.size * 0.5;
       ctx.drawImage(SPRITES.macroDeep[n.spriteIdx], n.x - half, n.y - half, n.size, n.size);
     }
+    ctx.globalAlpha = 1;
 
-    for (let r = 0; r < 6; r++) {
-      const a = ringAlphas[r] * 0.46;
-      if (a <= 0.005) continue;
-      ctx.globalAlpha = a;
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.6;
-      ctx.stroke(macroNet.midRingPaths[r]);
-    }
+    drawEdgeGroup(macroNet.midEdges, false);
+    drawEdgeGroup(macroNet.bridgeEdges, false);
 
-    ctx.globalAlpha = ringAlphas[0] * 0.72;
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 3.2;
-    ctx.stroke(macroNet.bridgePath);
-
+    // Mid nodes
     for (let i = 0; i < macroNet.midNodes.length; i++) {
       const n = macroNet.midNodes[i];
       const pad = n.size * 0.6;
       if (n.x + pad < viewMinX || n.x - pad > viewMaxX || n.y + pad < viewMinY || n.y - pad > viewMaxY) continue;
-      const a = ringAlphas[n.ring];
-      if (a <= 0.01) continue;
-      const shimmer = 0.88 + 0.12 * Math.sin(time * 2.0 + n.phase);
-      ctx.globalAlpha = a * shimmer;
+      const act = n.activation || 0;
+      const shimmer = 0.86 + 0.14 * Math.sin(time * 2.0 + n.phase);
+      ctx.globalAlpha = clamp(zoomAlpha * (0.68 + act * 0.32) * shimmer, 0, 1);
       const half = n.size * 0.5;
       ctx.drawImage(SPRITES.macroMid[n.spriteIdx], n.x - half, n.y - half, n.size, n.size);
+
+      if (act > 0.08) {
+        ctx.globalAlpha = act * 0.65 * zoomAlpha;
+        const r = n.size * (0.45 + (1 - act) * 0.25);
+        ctx.drawImage(goldT > 0.5 ? SPRITES.somaGold : SPRITES.somaCyan, n.x - r, n.y - r, r * 2, r * 2);
+      }
     }
-
-    const { count, pAx, pAy, pCx, pCy, pBx, pBy, pPhase, pSpeed, pRing } = macroNet.pulses;
-    const pulseSprite = SPRITES.sparkGold;
-    for (let i = 0; i < count; i++) {
-      const r = pRing[i];
-      const a = ringAlphas[r];
-      if (a <= 0.05) continue;
-
-      const t = (time * pSpeed[i] + pPhase[i]) % 1;
-      const mt = 1 - t;
-      const mt2 = mt * mt;
-      const tt = 2 * mt * t;
-      const t2 = t * t;
-      const px = mt2 * pAx[i] + tt * pCx[i] + t2 * pBx[i];
-      const py = mt2 * pAy[i] + tt * pCy[i] + t2 * pBy[i];
-
-      if (px < viewMinX - 24 || px > viewMaxX + 24 || py < viewMinY - 24 || py > viewMaxY + 24) continue;
-      ctx.globalAlpha = a * 0.92;
-      ctx.drawImage(pulseSprite, px - 10, py - 10, 20, 20);
-    }
-
     ctx.globalAlpha = 1;
+
+    // Ambient action potentials traveling ONLY along connected edges
+    const pulseSprite = goldT > 0.5 ? SPRITES.sparkGold : SPRITES.sparkCyan;
+    const allE = macroNet.allEdges;
+    for (let i = 0; i < allE.length; i += 2) {
+      const e = allE[i];
+      if (e.growth < 0.99) continue;
+      const t = (time * e.speed + e.phase) % 1;
+      const mt = 1 - t;
+      const px = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
+      const py = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
+      if (px < viewMinX - 24 || px > viewMaxX + 24 || py < viewMinY - 24 || py > viewMaxY + 24) continue;
+      ctx.globalAlpha = zoomAlpha * (e.layer === 'deep' ? 0.55 : 0.88);
+      ctx.drawImage(pulseSprite, px - 9, py - 9, 18, 18);
+    }
+
+    // Interactive sparks triggered by clicking neurons
+    for (let i = 0; i < state.macroSparks.length; i++) {
+      const sp = state.macroSparks[i];
+      const e = sp.edge;
+      const t = sp.reverse ? 1 - sp.t : sp.t;
+      if (t > e.growth) continue;
+      const mt = 1 - t;
+      const px = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
+      const py = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(SPRITES.sparkGold, px - 13, py - 13, 26, 26);
+    }
+    ctx.globalAlpha = 1;
+
+    // Interactive expanding ripples from clicked neurons
+    for (let i = 0; i < state.ripples.length; i++) {
+      const rp = state.ripples[i];
+      const p = rp.age / rp.maxAge;
+      const radius = 24 + p * 210;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = rp.isGold
+        ? `rgba(251, 191, 36, ${(1 - p) * 0.72})`
+        : `rgba(34, 211, 238, ${(1 - p) * 0.78})`;
+      ctx.lineWidth = 2.6 * (1 - p * 0.5);
+      ctx.stroke();
+    }
+
+    // User-created & Hebbian custom synapses (any neuron to any neuron!)
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      const t = ce.growth;
+      const mt = 1 - t;
+      const qx = lerp(ce.ax, ce.cx, t);
+      const qy = lerp(ce.ay, ce.cy, t);
+      const ex = mt * mt * ce.ax + 2 * mt * t * ce.cx + t * t * ce.bx;
+      const ey = mt * mt * ce.ay + 2 * mt * t * ce.cy + t * t * ce.by;
+
+      ctx.beginPath();
+      ctx.moveTo(ce.ax, ce.ay);
+      ctx.quadraticCurveTo(qx, qy, ex, ey);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.32)';
+      ctx.lineWidth = 8.5;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      if (t < 0.99) {
+        ctx.beginPath();
+        ctx.arc(ex, ey, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      } else {
+        const pt = (time * ce.speed + ce.phase) % 1;
+        const pmt = 1 - pt;
+        const px = pmt * pmt * ce.ax + 2 * pmt * pt * ce.cx + pt * pt * ce.bx;
+        const py = pmt * pmt * ce.ay + 2 * pmt * pt * ce.cy + pt * pt * ce.by;
+        ctx.drawImage(SPRITES.sparkGold, px - 12, py - 12, 24, 24);
+      }
+    }
+
+    // Live drag-to-wire axon preview
+    if (state.wireDrag.active && state.wireDrag.startNode) {
+      const sn = state.wireDrag.startNode;
+      const tx = state.wireDrag.targetNode ? state.wireDrag.targetNode.x : state.wireDrag.worldX;
+      const ty = state.wireDrag.targetNode ? state.wireDrag.targetNode.y : state.wireDrag.worldY;
+      const mx = (sn.x + tx) * 0.5;
+      const my = (sn.y + ty) * 0.5;
+      const dx = tx - sn.x;
+      const dy = ty - sn.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const bend = Math.sin(sn.x * 0.03 + ty * 0.03) * 0.2 * Math.min(len, 600);
+      const cx = mx + (-dy / len) * bend;
+      const cy = my + (dx / len) * bend;
+
+      ctx.beginPath();
+      ctx.moveTo(sn.x, sn.y);
+      ctx.quadraticCurveTo(cx, cy, tx, ty);
+      ctx.strokeStyle = state.wireDrag.targetNode ? 'rgba(251, 191, 36, 0.88)' : 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 3.6 / Math.max(0.22, state.camZoom);
+      ctx.stroke();
+
+      const tipR = (state.wireDrag.targetNode ? 22 : 15) / Math.max(0.25, state.camZoom);
+      ctx.drawImage(state.wireDrag.targetNode ? SPRITES.sparkGold : SPRITES.sparkCyan, tx - tipR, ty - tipR, tipR * 2, tipR * 2);
+    }
+
+    // Hebbian primed neuron ring (click another neuron to wire!)
+    if (state.lastFiredNode && (performance.now() - state.lastFiredTs) < 3800) {
+      const fn = state.lastFiredNode;
+      const pulse = 1 + 0.14 * Math.sin(time * 8);
+      ctx.beginPath();
+      ctx.arc(fn.x, fn.y, fn.radius * 1.55 * pulse, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.82)';
+      ctx.lineWidth = 2.2 / Math.max(0.22, state.camZoom);
+      ctx.stroke();
+    }
+
+    // Hover targeting reticle
+    if (state.hoveredNode) {
+      const hn = state.hoveredNode;
+      const pulse = 1 + 0.08 * Math.sin(time * 6);
+      ctx.beginPath();
+      ctx.arc(hn.x, hn.y, hn.radius * 1.45 * pulse, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.78)';
+      ctx.lineWidth = 2.0 / Math.max(0.2, state.camZoom);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   function drawAmbientBackdrop(time) {
@@ -2281,7 +2595,17 @@
 
   // --- Floating Pill & Scientific Callout Positioning ---
   function updateFloatingOverlays() {
-    if (state.stepIndex < 7) {
+    const isOverviewCam = state.viewMode === 'overview' || state.camZoom < 0.42;
+    const hidePill = state.isFused || isOverviewCam;
+    if (progressPillEl.classList.contains('is-hidden') !== hidePill) {
+      progressPillEl.classList.toggle('is-hidden', hidePill);
+    }
+    if (panoramaHintEl) {
+      const showHint = isOverviewCam && !state.isPresenting;
+      if (panoramaHintEl.hidden === showHint) panoramaHintEl.hidden = !showHint;
+    }
+
+    if (!hidePill) {
       const tip = sampleAxon(state.displayProgress);
       const screenTip = worldToScreen(tip.x, tip.y);
 
@@ -2371,62 +2695,118 @@
     }
 
     if (state.mode === 'auto' && !state.isPaused) {
-      state.stepTimerMs += dt * 1000;
-      const currentStage = STAGES[state.stepIndex];
-      if (state.stepTimerMs >= currentStage.holdMs) {
-        if (state.stepIndex < STAGES.length - 1) {
-          goToStep(state.stepIndex + 1, { instant: false, emitImpulse: true });
-        } else {
-          goToStep(0, { instant: true, emitImpulse: false });
+      if (!state.isFused) {
+        state.targetProgress = Math.min(1.0, state.targetProgress + dt * 0.048);
+        if (state.targetProgress >= 0.995) {
+          state.targetProgress = 1.0;
+          state.isFused = true;
+          state.fusionAge = 0;
+          audio.playConnectedChord();
+          syncUI();
         }
+      } else if (state.fusionAge > 2.0) {
+        state.targetMyelin = Math.min(1.0, state.targetMyelin + dt * 0.075);
+        if (state.targetMyelin >= 0.999 && state.fusionAge > 16.5) {
+          resetSimulation(true);
+        }
+      }
+      if (Math.random() < dt * 0.65) {
+        syncUI();
       }
     }
 
     let goalProgress = state.targetProgress;
-    if (state.mode === 'interactive' && state.stepIndex > 0 && state.stepIndex < 7) {
+    if (state.mode === 'interactive' && state.targetProgress > 0.22 && !state.isFused) {
       const idleSec = (now - state.lastPracticeTs) / 1000;
-      if (idleSec > 2.4) {
-        const retract = Math.min(0.026, (idleSec - 2.4) * 0.009);
-        goalProgress = Math.max(STAGES[state.stepIndex - 1].progress + 0.02, state.targetProgress - retract);
+      if (idleSec > 3.2) {
+        const retract = Math.min(0.024, (idleSec - 3.2) * 0.008);
+        goalProgress = Math.max(0.18, state.targetProgress - retract);
       }
     }
 
     const prevDisplayPct = Math.round(state.displayProgress * 100);
     const progressRate = state.isAnxious ? 2.1 : 4.6;
-    const anxiousWobble = state.isAnxious && state.stepIndex < 7 ? Math.sin(timeSec * 9.5) * 0.008 : 0;
+    const anxiousWobble = state.isAnxious && !state.isFused ? Math.sin(timeSec * 9.5) * 0.008 : 0;
     state.displayProgress = lerp(state.displayProgress, goalProgress + anxiousWobble, 1 - Math.exp(-dt * progressRate));
     const curDisplayPct = Math.round(state.displayProgress * 100);
     if (curDisplayPct !== prevDisplayPct) {
       progressValueEl.textContent = `${curDisplayPct}%`;
+      if (plasticityFillEl) plasticityFillEl.style.width = `${curDisplayPct}%`;
+      if (plasticityPctLabelEl) plasticityPctLabelEl.textContent = `${curDisplayPct}%`;
     }
 
     state.myelinLevel = lerp(state.myelinLevel, state.targetMyelin, 1 - Math.exp(-dt * 3.2));
+    const myelinPct = Math.round(state.myelinLevel * 100);
+    if (myelinFillEl) myelinFillEl.style.width = `${myelinPct}%`;
+    if (myelinPctLabelEl) myelinPctLabelEl.textContent = `${myelinPct}%`;
     state.spineStrength = lerp(state.spineStrength, 1.0, 1 - Math.exp(-dt * 1.1));
-    const shouldPrune = state.stepIndex >= 8 || now < state.sleepReplayUntil;
+    const shouldPrune = state.myelinLevel > 0.2 || now < state.sleepReplayUntil;
     state.pruningLevel = lerp(state.pruningLevel, shouldPrune ? 1 : 0, 1 - Math.exp(-dt * (shouldPrune ? 2.4 : 3.0)));
     state.surgePower = Math.max(0, state.surgePower - dt * 1.45);
 
     if (state.isFused) {
       state.fusionAge += dt;
-      if (state.stepIndex === 7 && state.fusionAge > 0.35 && !breakthroughMarkEl.classList.contains('is-visible')) {
+      if (state.fusionAge > 0.35 && state.fusionAge < 3.4 && !breakthroughMarkEl.classList.contains('is-visible')) {
         breakthroughMarkEl.classList.add('is-visible');
+      } else if (state.fusionAge >= 3.4 && breakthroughMarkEl.classList.contains('is-visible')) {
+        breakthroughMarkEl.classList.remove('is-visible');
       }
       if (state.fusionAge > 0.4) {
         state.goldMix = lerp(state.goldMix, 1, 1 - Math.exp(-dt * 2.1));
       }
-      const targetNetFade = state.stepIndex === 7 ? 1 : 0.42;
-      if (state.fusionAge > 0.55) {
-        state.networkFade = lerp(state.networkFade, targetNetFade, 1 - Math.exp(-dt * 1.9));
-      }
 
-      const fireChance = state.stepIndex >= 9 ? 2.8 : state.stepIndex === 8 ? 2.1 : 1.5;
+      const fireChance = state.myelinLevel > 0.5 ? 2.8 : 1.7;
       if (Math.random() < dt * fireChance && state.impulses.length < 4) {
-        const spd = state.stepIndex >= 9 ? 2.35 : state.stepIndex >= 8 ? 1.55 : 0.78;
+        const spd = state.myelinLevel > 0.5 ? 2.35 : state.myelinLevel > 0.1 ? 1.55 : 0.9;
         state.impulses.push({ u: 0, speed: spd, maxU: 1.0 });
       }
     } else {
       state.goldMix = lerp(state.goldMix, 0, 1 - Math.exp(-dt * 5.0));
-      state.networkFade = lerp(state.networkFade, 0, 1 - Math.exp(-dt * 5.0));
+    }
+    state.networkFade = 1;
+
+    // Update dynamic macro network synaptogenesis continuously (not only the target neuron!)
+    const globalPlasticity = clamp((state.displayProgress - 0.16) / 0.84, 0, 1) * 0.88 + state.myelinLevel * 0.12;
+    let connectedCount = state.isFused ? 1 : 0;
+    const allEdges = macroNet.allEdges;
+    for (let i = 0; i < allEdges.length; i++) {
+      const e = allEdges[i];
+      const unlocked = e.isBaseline || e.manualBoost > 0.5 || globalPlasticity >= e.unlockThreshold;
+      const targetG = unlocked ? 1 : 0;
+      if (Math.abs(e.growth - targetG) > 0.002) {
+        const rate = targetG > e.growth ? (e.manualBoost > 0.5 ? 4.2 : 1.8) : 2.6;
+        e.growth = lerp(e.growth, targetG, 1 - Math.exp(-dt * rate));
+      } else {
+        e.growth = targetG;
+      }
+      if (e.growth >= 0.99) connectedCount++;
+    }
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      if (ce.growth < 1) ce.growth = Math.min(1, ce.growth + dt * 2.8);
+      if (ce.growth >= 0.99) connectedCount++;
+    }
+    const newConnPct = Math.min(100, Math.round((connectedCount / macroNet.totalEdges) * 100));
+    if (newConnPct !== state.networkConnPct) {
+      state.networkConnPct = newConnPct;
+      if (networkConnValueEl) networkConnValueEl.textContent = `${newConnPct}%`;
+    }
+
+    for (let i = 0; i < macroNet.midNodes.length; i++) {
+      const n = macroNet.midNodes[i];
+      if (n.activation > 0) n.activation = Math.max(0, n.activation - dt * 1.35);
+    }
+    for (let i = 0; i < macroNet.deepNodes.length; i++) {
+      const n = macroNet.deepNodes[i];
+      if (n.activation > 0) n.activation = Math.max(0, n.activation - dt * 1.35);
+    }
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      state.ripples[i].age += dt;
+      if (state.ripples[i].age >= state.ripples[i].maxAge) state.ripples.splice(i, 1);
+    }
+    for (let i = state.macroSparks.length - 1; i >= 0; i--) {
+      state.macroSparks[i].t += state.macroSparks[i].speed * dt;
+      if (state.macroSparks[i].t >= 1) state.macroSparks.splice(i, 1);
     }
 
     // Old Habit Pathway rapid saltatory impulses
@@ -2535,8 +2915,11 @@
   // --- URL Parameter Initialization & Bootstrap ---
   function applyUrlParams() {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('mode') === 'interactive') {
-      state.mode = 'interactive';
+    if (params.get('mode') === 'auto') {
+      state.mode = 'auto';
+    }
+    if (params.get('view') === 'overview') {
+      state.viewMode = 'overview';
     }
     if (params.get('labels') === '1') {
       setLabelsMode(true);
@@ -2550,15 +2933,7 @@
     if (params.get('present') === '1') {
       setPresenterMode(true);
     }
-    const stepParam = params.get('step');
-    if (stepParam !== null && stepParam !== '') {
-      const parsed = Number(stepParam);
-      if (Number.isFinite(parsed)) {
-        goToStep(clamp(Math.round(parsed), 0, STAGES.length - 1), { instant: true, emitImpulse: false });
-        return;
-      }
-    }
-    goToStep(0, { instant: true, emitImpulse: false });
+    resetSimulation(true);
   }
 
   updateViewportMetrics();
