@@ -6,7 +6,7 @@
     if (progress < 0.45) {
       return {
         subtitleHtml: '<span class="sub-micro">探索期 · 多數區域尚未連結</span>',
-        captionHtml: '點擊任意神經元放電或「拖曳牽線」，或按下<span class="hl-cyan">刺激學習</span>推動全網萌芽。',
+        captionHtml: '點擊任意神經元觸發放電與生長；從任一神經元<span class="hl-cyan">拖曳</span>到另一顆可指定新目標。',
         inspireText: '剛開始覺得陌生很正常，因為這片星圖裡的路都還沒鋪好。'
       };
     }
@@ -984,9 +984,6 @@
   const footerEl = document.getElementById('storyFooter');
   const stageSubtitleEl = document.getElementById('stageSubtitle');
   const bottomCaptionEl = document.getElementById('bottomCaption');
-  const progressPillEl = document.getElementById('progressPill');
-  const progressValueEl = document.getElementById('progressValue');
-  const breakthroughMarkEl = document.getElementById('breakthroughMark');
   const anatomyOverlayEl = document.getElementById('anatomyOverlay');
   const calloutSomaEl = document.getElementById('calloutSoma');
   const calloutDendriteEl = document.getElementById('calloutDendrite');
@@ -1026,7 +1023,6 @@
   const modeInteractiveBtn = document.getElementById('modeInteractiveBtn');
   const sleepBtn = document.getElementById('sleepBtn');
   const decayBtn = document.getElementById('decayBtn');
-  const practiceBtn = document.getElementById('practiceBtn');
   const resetBtn = document.getElementById('resetBtn');
   const plasticityFillEl = document.getElementById('plasticityFill');
   const plasticityPctLabelEl = document.getElementById('plasticityPctLabel');
@@ -1069,6 +1065,8 @@
     hoveredNode: null,
     lastFiredNode: null,
     lastFiredTs: 0,
+    focusedPathway: null,
+    breakthroughUntil: 0,
     wireDrag: { active: false, startNode: null, worldX: 0, worldY: 0, targetNode: null },
     customEdges: [],
     ripples: [],
@@ -1200,6 +1198,8 @@
     state.impulses.length = 0;
     state.customEdges.length = 0;
     state.lastFiredNode = null;
+    state.focusedPathway = null;
+    state.breakthroughUntil = 0;
     state.ripples.length = 0;
     state.macroSparks.length = 0;
     state.isUserCamera = false;
@@ -1288,13 +1288,43 @@
     state.sleepReplayUntil = 0;
     audio.playDecayTone();
 
+    let anyUnfusedRetracted = false;
+
     if (!state.isFused) {
       state.targetProgress = Math.max(0.16, state.targetProgress - 0.18);
-      state.spineStrength = 0.36;
-      state.decayNoticeHtml = '久未刺激，未連結穩固的樹突棘與新路開始<span class="hl-coral">修剪退縮</span>……再次刺激即可救回！';
-      state.decayNoticeUntil = now + 3400;
+      anyUnfusedRetracted = true;
     } else {
       state.targetMyelin = Math.max(0, state.targetMyelin - 0.22);
+    }
+
+    // Apply decay/pruning equally to all user-designated pathways!
+    for (let i = state.customEdges.length - 1; i >= 0; i--) {
+      const ce = state.customEdges[i];
+      if (!ce.isFused) {
+        ce.targetProgress -= 0.16;
+        anyUnfusedRetracted = true;
+        if (ce.targetProgress < 0.10) {
+          if (state.focusedPathway === ce) state.focusedPathway = null;
+          state.customEdges.splice(i, 1);
+        }
+      } else {
+        ce.myelin = Math.max(0, ce.myelin - 0.22);
+      }
+    }
+
+    // Retract unestablished manual macro sprouts
+    for (let i = 0; i < macroNet.allEdges.length; i++) {
+      const e = macroNet.allEdges[i];
+      if (e.manualBoost > 0.5 && e.growth < 0.99) {
+        e.manualBoost = 0;
+      }
+    }
+
+    if (anyUnfusedRetracted) {
+      state.spineStrength = 0.36;
+      state.decayNoticeHtml = '久未刺激，未連結穩固的樹突棘與新路開始<span class="hl-coral">修剪退縮</span>……再次點擊即可救回！';
+      state.decayNoticeUntil = now + 3400;
+    } else {
       state.decayNoticeHtml = '已接通的突觸具有<span class="hl-gold">結構穩定性</span>，不會輕易消失，僅髓鞘厚度略為下降。';
       state.decayNoticeUntil = now + 3400;
     }
@@ -1311,31 +1341,49 @@
     state.sleepReplayUntil = now + 2900;
     audio.playSleepChord();
 
+    let anyUnfused = !state.isFused;
+
     if (!state.isFused) {
       state.targetProgress = Math.min(1.0, state.targetProgress + 0.12);
       if (state.targetProgress >= 0.995) {
         state.targetProgress = 1.0;
         state.isFused = true;
         state.fusionAge = 0;
+        state.breakthroughUntil = now + 2800;
       }
-      state.spineStrength = 1.0;
-      state.decayNoticeHtml = '🌙 睡眠時大腦重播主幹，同時<span class="hl-cyan">修剪多餘岔路</span>、穩固樹突棘！';
-      state.decayNoticeUntil = now + 3200;
     } else {
       state.targetMyelin = Math.min(1.0, state.targetMyelin + 0.35);
       spawnAxonImpulse(true);
-      state.spineStrength = 1.0;
-      state.decayNoticeHtml = '🌙 深層睡眠修剪雜訊岔路並鞏固突觸，加速<span class="hl-gold">髓鞘絕緣層</span>包覆！';
-      state.decayNoticeUntil = now + 3200;
     }
+
+    // Apply sleep consolidation equally to all user-designated pathways!
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      if (!ce.isFused) {
+        anyUnfused = true;
+        ce.targetProgress = Math.min(1.0, ce.targetProgress + 0.12);
+        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.3 });
+      } else {
+        ce.myelin = Math.min(1.0, ce.myelin + 0.35);
+        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.9 });
+      }
+    }
+
+    state.spineStrength = 1.0;
+    state.decayNoticeHtml = anyUnfused
+      ? '睡眠時大腦重播活躍路徑，同時<span class="hl-cyan">修剪多餘岔路</span>、穩固樹突棘！'
+      : '深層睡眠修剪雜訊岔路並鞏固突觸，加速<span class="hl-cyan">髓鞘絕緣層</span>包覆！';
+    state.decayNoticeUntil = now + 3200;
     syncUI();
   }
 
   function setAnxiousMode(enabled) {
     state.isAnxious = enabled;
     state.decayNoticeUntil = 0;
-    moodToggleBtn.classList.toggle('is-active', enabled);
-    moodToggleBtn.setAttribute('aria-pressed', String(enabled));
+    if (moodToggleBtn) {
+      moodToggleBtn.classList.toggle('is-active', enabled);
+      moodToggleBtn.setAttribute('aria-pressed', String(enabled));
+    }
     if (!enabled) {
       audio.playImpulse(0.45);
     }
@@ -1357,7 +1405,6 @@
 
     const pctDisplay = Math.round(state.displayProgress * 100);
     const myelinDisplay = Math.round(state.myelinLevel * 100);
-    progressValueEl.textContent = `${pctDisplay}%`;
 
     if (plasticityFillEl) plasticityFillEl.style.width = `${pctDisplay}%`;
     if (plasticityPctLabelEl) plasticityPctLabelEl.textContent = `${pctDisplay}%`;
@@ -1366,9 +1413,6 @@
 
     const isConnected = state.isFused;
     const isOverviewCam = state.viewMode === 'overview' || state.camZoom < 0.42;
-    progressPillEl.classList.toggle('is-hidden', isConnected || isOverviewCam);
-    progressPillEl.classList.toggle('is-near-target', state.targetProgress >= 0.78 && !isConnected);
-    breakthroughMarkEl.classList.toggle('is-visible', isConnected && state.fusionAge > 0.35 && state.fusionAge < 3.4);
 
     inspireBannerEl.hidden = !state.showInspire;
     if (state.showInspire && inspireSubEl) {
@@ -1377,10 +1421,14 @@
     inspireToggleBtn.classList.toggle('is-active', state.showInspire);
     inspireToggleBtn.setAttribute('aria-pressed', String(state.showInspire));
 
-    viewMicroBtn.classList.toggle('is-active', state.viewMode === 'micro');
-    viewMicroBtn.setAttribute('aria-pressed', String(state.viewMode === 'micro'));
-    viewOverviewBtn.classList.toggle('is-active', state.viewMode === 'overview');
-    viewOverviewBtn.setAttribute('aria-pressed', String(state.viewMode === 'overview'));
+    if (viewMicroBtn) {
+      viewMicroBtn.classList.toggle('is-active', state.viewMode === 'micro');
+      viewMicroBtn.setAttribute('aria-pressed', String(state.viewMode === 'micro'));
+    }
+    if (viewOverviewBtn) {
+      viewOverviewBtn.classList.toggle('is-active', state.viewMode === 'overview');
+      viewOverviewBtn.setAttribute('aria-pressed', String(state.viewMode === 'overview'));
+    }
     if (presViewBtn) {
       presViewBtn.textContent = state.viewMode === 'overview' ? '切換微觀' : '切換全景';
     }
@@ -1400,26 +1448,20 @@
       calloutTargetSubEl.textContent = 'Postsynaptic Target';
     }
 
-    modeAutoBtn.classList.toggle('is-active', state.mode === 'auto');
-    modeAutoBtn.setAttribute('aria-pressed', String(state.mode === 'auto'));
-    modeInteractiveBtn.classList.toggle('is-active', state.mode === 'interactive');
-    modeInteractiveBtn.setAttribute('aria-pressed', String(state.mode === 'interactive'));
+    if (modeAutoBtn) {
+      modeAutoBtn.classList.toggle('is-active', state.mode === 'auto');
+      modeAutoBtn.setAttribute('aria-pressed', String(state.mode === 'auto'));
+      modeAutoBtn.textContent = state.mode === 'auto'
+        ? (state.isPaused ? '▶ 繼續導覽' : '⏸ 自動導覽')
+        : '自動導覽';
+    }
+    if (modeInteractiveBtn) {
+      modeInteractiveBtn.classList.toggle('is-active', state.mode === 'interactive');
+      modeInteractiveBtn.setAttribute('aria-pressed', String(state.mode === 'interactive'));
+    }
 
     sleepBtn.hidden = false;
     decayBtn.hidden = state.targetProgress <= 0.18 && state.customEdges.length === 0;
-
-    practiceBtn.classList.remove('is-pulse', 'is-complete');
-    if (state.mode === 'interactive') {
-      if (state.targetMyelin >= 0.99) {
-        practiceBtn.textContent = '⚡ 持續強化全網';
-        practiceBtn.classList.add('is-complete');
-      } else {
-        practiceBtn.textContent = '⚡ 刺激學習';
-        practiceBtn.classList.add('is-pulse');
-      }
-    } else {
-      practiceBtn.textContent = state.isPaused ? '▶ 繼續導覽' : '⏸ 暫停導覽';
-    }
 
     presStepLabelEl.textContent = isConnected
       ? (state.targetMyelin > 0.1 ? `髓鞘 ${Math.round(state.targetMyelin * 100)}%` : '已接通')
@@ -1431,8 +1473,10 @@
     state.isPresenting = enabled;
     appShellEl.classList.toggle('is-presenting', enabled);
     presenterBarEl.hidden = !enabled;
-    presentToggleBtn.classList.toggle('is-active', enabled);
-    presentToggleBtn.setAttribute('aria-pressed', String(enabled));
+    if (presentToggleBtn) {
+      presentToggleBtn.classList.toggle('is-active', enabled);
+      presentToggleBtn.setAttribute('aria-pressed', String(enabled));
+    }
     updateViewportMetrics();
     syncUI();
   }
@@ -1440,14 +1484,18 @@
   function setCompareMode(enabled) {
     state.showCompare = enabled;
     state.isUserCamera = false;
-    compareToggleBtn.classList.toggle('is-active', enabled);
-    compareToggleBtn.setAttribute('aria-pressed', String(enabled));
+    if (compareToggleBtn) {
+      compareToggleBtn.classList.toggle('is-active', enabled);
+      compareToggleBtn.setAttribute('aria-pressed', String(enabled));
+    }
   }
 
   function setLabelsMode(enabled) {
     state.showLabels = enabled;
-    labelToggleBtn.classList.toggle('is-active', enabled);
-    labelToggleBtn.setAttribute('aria-pressed', String(enabled));
+    if (labelToggleBtn) {
+      labelToggleBtn.classList.toggle('is-active', enabled);
+      labelToggleBtn.setAttribute('aria-pressed', String(enabled));
+    }
     anatomyOverlayEl.hidden = !enabled;
     if (!enabled) closeKnowledgeCard();
     syncUI();
@@ -1554,6 +1602,7 @@
       } else {
         existing.myelin = Math.min(1.0, existing.myelin + 0.24);
       }
+      state.focusedPathway = existing;
       state.macroSparks.push({ edge: existing, t: 0, reverse: false, speed: 1.6 });
       state.ripples.push({ x: existing.bx, y: existing.by, age: 0, maxAge: 1.0, isGold: false });
       audio.playImpulse(existing.targetProgress);
@@ -1589,12 +1638,118 @@
       speed: 0.55 + Math.random() * 0.35
     };
     state.customEdges.push(edge);
+    state.focusedPathway = edge;
     state.ripples.push({ x: targetTip.x, y: targetTip.y, age: 0, maxAge: 1.1, isGold: false });
     if (nodeA.node) nodeA.node.activation = 1.0;
     if (nodeB.node) nodeB.node.activation = 0.75;
     state.macroSparks.push({ edge, t: 0, reverse: false, speed: 1.4 });
     audio.playImpulse(0.24);
     syncUI();
+  }
+
+  function nodeHitKey(hit) {
+    if (!hit) return '';
+    return hit.index !== undefined ? `${hit.kind}:${hit.index}` : hit.kind;
+  }
+
+  function emitSparksFromNode(hit, hopsLeft = 2, visited = null) {
+    if (!hit) return;
+    const seen = visited || new Set([nodeHitKey(hit)]);
+
+    // 1) Propagate through all connected user-designated custom pathways
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      if (!ce.isFused) continue;
+      const fromStart = isSameNodeHit(ce.startHit, hit);
+      const fromTarget = isSameNodeHit(ce.targetHit, hit);
+      if (!fromStart && !fromTarget) continue;
+
+      const destHit = fromStart ? ce.targetHit : ce.startHit;
+      const destKey = nodeHitKey(destHit);
+      if (seen.has(destKey)) continue;
+      seen.add(destKey);
+
+      if (state.macroSparks.length < 150) {
+        state.macroSparks.push({
+          edge: ce,
+          t: 0,
+          reverse: fromTarget,
+          speed: 1.6 + ce.myelin * 0.8,
+          destHit,
+          hopsLeft,
+          visited: seen
+        });
+      }
+    }
+
+    // 2) Propagate through connected macro network edges
+    if (hit.kind === 'mid' || hit.kind === 'deep') {
+      const node = hit.node;
+      const edges = hit.kind === 'mid' ? macroNet.midEdges : macroNet.deepEdges;
+      const nodes = hit.kind === 'mid' ? macroNet.midNodes : macroNet.deepNodes;
+      for (let k = 0; k < node.edgeIndices.length; k++) {
+        const e = edges[node.edgeIndices[k]];
+        if (e.growth < 0.99) continue;
+        const fromA = e.aIdx === hit.index;
+        const neighborIdx = fromA ? e.bIdx : e.aIdx;
+        const neighborNode = nodes[neighborIdx];
+        if (!neighborNode) continue;
+
+        const destHit = {
+          kind: hit.kind,
+          index: neighborIdx,
+          node: neighborNode,
+          x: neighborNode.x,
+          y: neighborNode.y,
+          radius: neighborNode.size * 0.25
+        };
+        const destKey = nodeHitKey(destHit);
+        if (seen.has(destKey)) continue;
+        seen.add(destKey);
+
+        if (state.macroSparks.length < 150) {
+          state.macroSparks.push({
+            edge: e,
+            t: 0,
+            reverse: !fromA,
+            speed: 1.45 + Math.random() * 0.45,
+            destHit,
+            hopsLeft,
+            visited: seen
+          });
+        }
+      }
+    } else if (hit.kind === 'heroA' || hit.kind === 'heroB') {
+      const heroId = hit.kind === 'heroA' ? 'A' : 'B';
+      for (let i = 0; i < macroNet.bridgeEdges.length; i++) {
+        const e = macroNet.bridgeEdges[i];
+        if (e.heroId !== heroId || e.growth < 0.99) continue;
+        const neighborNode = macroNet.midNodes[e.bIdx];
+        if (!neighborNode) continue;
+        const destHit = {
+          kind: 'mid',
+          index: e.bIdx,
+          node: neighborNode,
+          x: neighborNode.x,
+          y: neighborNode.y,
+          radius: neighborNode.size * 0.25
+        };
+        const destKey = nodeHitKey(destHit);
+        if (seen.has(destKey)) continue;
+        seen.add(destKey);
+        if (state.macroSparks.length < 150) {
+          state.macroSparks.push({
+            edge: e,
+            t: 0,
+            reverse: false,
+            speed: 1.55,
+            destHit,
+            hopsLeft,
+            visited: seen
+          });
+        }
+      }
+    }
   }
 
   function stimulateNode(hit) {
@@ -1605,13 +1760,16 @@
     // Advance any custom target pathways attached to this neuron
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];
-      if (isSameNodeHit(ce.startHit, hit) || isSameNodeHit(ce.targetHit, hit)) {
+      const fromStart = isSameNodeHit(ce.startHit, hit);
+      const fromTarget = isSameNodeHit(ce.targetHit, hit);
+      if (fromStart || fromTarget) {
+        state.focusedPathway = ce;
         if (!ce.isFused) {
           ce.targetProgress = Math.min(1.0, ce.targetProgress + 0.16);
+          state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.5 });
         } else {
           ce.myelin = Math.min(1.0, ce.myelin + 0.24);
         }
-        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.5 });
       }
     }
 
@@ -1622,9 +1780,11 @@
     state.lastFiredNode = hit;
     state.lastFiredTs = now;
 
+    // Emit propagating action potentials to ALL connected neighbors (including custom links!)
+    emitSparksFromNode(hit, 2);
+
     if (hit.kind === 'heroA' || hit.kind === 'heroB' || hit.kind === 'heroOld') {
-      spawnAxonImpulse(true);
-      audio.playImpulse(clamp(state.displayProgress, 0.2, 1.0));
+      audio.playImpulse(0.5);
       let wired = 0;
       for (let i = 0; i < macroNet.bridgeEdges.length && wired < 2; i++) {
         const e = macroNet.bridgeEdges[i];
@@ -1633,32 +1793,23 @@
           wired++;
         }
       }
-      if (state.mode === 'interactive') {
-        stimulateLearning(0.08, 0.14);
+      if (state.mode === 'auto') {
+        spawnAxonImpulse(true);
       }
       return;
     }
 
     const node = hit.node;
     const edges = hit.kind === 'mid' ? macroNet.midEdges : macroNet.deepEdges;
-    const nodes = hit.kind === 'mid' ? macroNet.midNodes : macroNet.deepNodes;
     node.activation = 1.0;
 
-    // Wire up to 3 unlinked edges attached to this neuron, and fire sparks along connected ones
+    // Wire up to 3 unlinked edges attached to this neuron
     let newWires = 0;
-    for (let k = 0; k < node.edgeIndices.length; k++) {
+    for (let k = 0; k < node.edgeIndices.length && newWires < 3; k++) {
       const e = edges[node.edgeIndices[k]];
-      if (e.growth < 0.99 && e.manualBoost < 1 && newWires < 3) {
+      if (e.growth < 0.99 && e.manualBoost < 1) {
         e.manualBoost = 1;
         newWires++;
-      }
-      const fromA = e.aIdx === hit.index;
-      const neighborIdx = fromA ? e.bIdx : e.aIdx;
-      if (nodes[neighborIdx]) {
-        nodes[neighborIdx].activation = Math.max(nodes[neighborIdx].activation, 0.65);
-      }
-      if (state.macroSparks.length < 120) {
-        state.macroSparks.push({ edge: e, t: 0, reverse: !fromA, speed: 1.35 + Math.random() * 0.55 });
       }
     }
 
@@ -1691,9 +1842,7 @@
   }
 
   function triggerPrimaryCanvasTap() {
-    if (state.mode === 'interactive') {
-      stimulateLearning();
-    } else {
+    if (state.mode === 'auto') {
       state.isPaused = !state.isPaused;
       clearInputState();
       syncUI();
@@ -1859,21 +2008,21 @@
     const on = audio.toggle();
     audioToggleBtn.classList.toggle('is-active', on);
     audioToggleBtn.setAttribute('aria-pressed', String(on));
-    audioToggleBtn.querySelector('.btn-glyph').textContent = on ? '🔊' : '🔇';
+    audioToggleBtn.querySelector('.btn-glyph').textContent = on ? '音效' : '靜音';
   });
 
-  viewMicroBtn.addEventListener('click', () => setViewMode('micro'));
-  viewOverviewBtn.addEventListener('click', () => setViewMode('overview'));
-  inspireToggleBtn.addEventListener('click', () => setInspireMode(!state.showInspire));
+  if (viewMicroBtn) viewMicroBtn.addEventListener('click', () => setViewMode('micro'));
+  if (viewOverviewBtn) viewOverviewBtn.addEventListener('click', () => setViewMode('overview'));
+  if (inspireToggleBtn) inspireToggleBtn.addEventListener('click', () => setInspireMode(!state.showInspire));
   if (presViewBtn) {
     presViewBtn.addEventListener('click', () => {
       setViewMode(state.viewMode === 'overview' ? 'micro' : 'overview');
     });
   }
-  moodToggleBtn.addEventListener('click', () => setAnxiousMode(!state.isAnxious));
-  compareToggleBtn.addEventListener('click', () => setCompareMode(!state.showCompare));
-  labelToggleBtn.addEventListener('click', () => setLabelsMode(!state.showLabels));
-  presentToggleBtn.addEventListener('click', () => setPresenterMode(!state.isPresenting));
+  if (moodToggleBtn) moodToggleBtn.addEventListener('click', () => setAnxiousMode(!state.isAnxious));
+  if (compareToggleBtn) compareToggleBtn.addEventListener('click', () => setCompareMode(!state.showCompare));
+  if (labelToggleBtn) labelToggleBtn.addEventListener('click', () => setLabelsMode(!state.showLabels));
+  if (presentToggleBtn) presentToggleBtn.addEventListener('click', () => setPresenterMode(!state.isPresenting));
   presExitBtn.addEventListener('click', () => setPresenterMode(false));
 
   presPrevBtn.addEventListener('click', () => {
@@ -1891,24 +2040,31 @@
 
   kcCloseBtn.addEventListener('click', closeKnowledgeCard);
 
-  modeAutoBtn.addEventListener('click', () => {
-    clearInputState();
-    state.mode = 'auto';
-    state.isPaused = false;
-    syncUI();
-  });
+  if (modeAutoBtn) {
+    modeAutoBtn.addEventListener('click', () => {
+      clearInputState();
+      if (state.mode === 'auto') {
+        state.isPaused = !state.isPaused;
+      } else {
+        state.mode = 'auto';
+        state.isPaused = false;
+      }
+      syncUI();
+    });
+  }
 
-  modeInteractiveBtn.addEventListener('click', () => {
-    clearInputState();
-    state.mode = 'interactive';
-    state.isPaused = false;
-    state.lastPracticeTs = performance.now();
-    syncUI();
-  });
+  if (modeInteractiveBtn) {
+    modeInteractiveBtn.addEventListener('click', () => {
+      clearInputState();
+      state.mode = 'interactive';
+      state.isPaused = false;
+      state.lastPracticeTs = performance.now();
+      syncUI();
+    });
+  }
 
   sleepBtn.addEventListener('click', triggerSleep);
   decayBtn.addEventListener('click', triggerDecay);
-  practiceBtn.addEventListener('click', triggerPrimaryCanvasTap);
 
   resetBtn.addEventListener('click', () => {
     state.isPaused = false;
@@ -2127,8 +2283,8 @@
       ctx.fill();
     }
 
-    // Detour impulse fades out once the direct golden shortcut connects
-    if (pulseFade > 0.02) {
+    // Detour impulse only runs in auto-guided mode (stays still when idle in sandbox)
+    if (state.mode === 'auto' && !state.isPaused && pulseFade > 0.02) {
       const moveU = clamp((segLocal - 0.12) / 0.76, 0, 1);
       const pos = sampleSpline(detourSegments[activeSeg], moveU);
       ctx.globalAlpha = pulseFade * 0.92;
@@ -2217,30 +2373,37 @@
 
   // --- Micro Synaptic Cleft Inset (Step 7 & Early Step 8) ---
   function drawSynapseInset(time) {
-    const showPreCleft = !state.isFused && state.targetProgress >= 0.85 && state.camZoom > 0.55;
-    const showConnectedCleft = state.isFused && state.fusionAge < 2.4 && state.camZoom > 0.55;
+    const fp = state.focusedPathway;
+    const isFused = fp ? fp.isFused : state.isFused;
+    const progress = fp ? fp.targetProgress : state.targetProgress;
+    const fusionAge = fp ? fp.fusionAge : state.fusionAge;
+    const targetX = fp ? fp.bx : TARGET_SITE.x;
+    const targetY = fp ? fp.by : TARGET_SITE.y;
+
+    const showPreCleft = !isFused && progress >= 0.80 && state.camZoom > 0.45;
+    const showConnectedCleft = isFused && fusionAge < 2.6 && state.camZoom > 0.45;
     if (!showPreCleft && !showConnectedCleft) return;
 
     let alpha = 1;
-    if (showConnectedCleft && state.fusionAge > 1.7) {
-      alpha = clamp(1 - (state.fusionAge - 1.7) / 0.7, 0, 1);
+    if (showConnectedCleft && fusionAge > 1.8) {
+      alpha = clamp(1 - (fusionAge - 1.8) / 0.8, 0, 1);
     }
     if (alpha <= 0.02) return;
 
-    const lx = -14;
-    const ly = -168;
+    const lx = targetX - 98;
+    const ly = targetY - 80;
     const lr = 56;
-    const isConnected = state.isFused;
+    const isConnected = isFused;
 
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Leader line to TARGET_SITE
+    // Leader line to active target dendrite site
     ctx.beginPath();
     ctx.setLineDash([4, 4]);
     ctx.moveTo(lx + lr * 0.7, ly + lr * 0.7);
-    ctx.lineTo(TARGET_SITE.x - 10, TARGET_SITE.y - 10);
-    ctx.strokeStyle = isConnected ? 'rgba(254, 240, 138, 0.7)' : 'rgba(165, 243, 252, 0.6)';
+    ctx.lineTo(targetX - 10, targetY - 10);
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.7)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -2251,7 +2414,7 @@
     ctx.fillStyle = 'rgba(4, 12, 24, 0.94)';
     ctx.fill();
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = isConnected ? '#fbbf24' : '#38d9f5';
+    ctx.strokeStyle = '#38d9f5';
     ctx.stroke();
 
     ctx.save();
@@ -2598,19 +2761,21 @@
     }
     ctx.globalAlpha = 1;
 
-    // Ambient action potentials traveling ONLY along connected edges
-    const pulseSprite = SPRITES.sparkCyan;
-    const allE = macroNet.allEdges;
-    for (let i = 0; i < allE.length; i += 2) {
-      const e = allE[i];
-      if (e.growth < 0.99) continue;
-      const t = (time * e.speed + e.phase) % 1;
-      const mt = 1 - t;
-      const px = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
-      const py = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
-      if (px < viewMinX - 24 || px > viewMaxX + 24 || py < viewMinY - 24 || py > viewMaxY + 24) continue;
-      ctx.globalAlpha = zoomAlpha * (e.layer === 'deep' ? 0.55 : 0.88);
-      ctx.drawImage(pulseSprite, px - 9, py - 9, 18, 18);
+    // Ambient action potentials only run in auto-guided mode (quiet when idle in sandbox)
+    if (state.mode === 'auto' && !state.isPaused) {
+      const pulseSprite = SPRITES.sparkCyan;
+      const allE = macroNet.allEdges;
+      for (let i = 0; i < allE.length; i += 2) {
+        const e = allE[i];
+        if (e.growth < 0.99) continue;
+        const t = (time * e.speed + e.phase) % 1;
+        const mt = 1 - t;
+        const px = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
+        const py = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
+        if (px < viewMinX - 24 || px > viewMaxX + 24 || py < viewMinY - 24 || py > viewMaxY + 24) continue;
+        ctx.globalAlpha = zoomAlpha * (e.layer === 'deep' ? 0.55 : 0.88);
+        ctx.drawImage(pulseSprite, px - 9, py - 9, 18, 18);
+      }
     }
 
     // Interactive sparks triggered by clicking neurons
@@ -2700,19 +2865,14 @@
         }
         ctx.stroke();
         ctx.restore();
-      } else {
-        if (ce.fusionAge < 1.35) {
-          const burstT = clamp(ce.fusionAge / 1.35, 0, 1);
-          const br = 18 + burstT * 110;
-          ctx.globalAlpha = Math.pow(1 - burstT, 1.5);
-          ctx.drawImage(SPRITES.somaCyan, ce.bx - br, ce.by - br, br * 2, br * 2);
-          ctx.globalAlpha = 1;
-        }
-        const pt = (time * (ce.speed + ce.myelin * 0.9) + ce.phase) % 1;
-        const pmt = 1 - pt;
-        const px = pmt * pmt * ce.ax + 2 * pmt * pt * ce.cx + pt * pt * ce.bx;
-        const py = pmt * pmt * ce.ay + 2 * pmt * pt * ce.cy + pt * pt * ce.by;
-        ctx.drawImage(SPRITES.sparkCyan, px - 12, py - 12, 24, 24);
+      } else if (ce.fusionAge < 0.75) {
+        const burstT = clamp(ce.fusionAge / 0.75, 0, 1);
+        const r = 10 + burstT * 28;
+        ctx.beginPath();
+        ctx.arc(ce.bx, ce.by, r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(165, 243, 252, ${((1 - burstT) * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 2.0 * (1 - burstT * 0.5);
+        ctx.stroke();
       }
     }
 
@@ -2782,40 +2942,12 @@
     }
   }
 
-  // --- Floating Pill & Scientific Callout Positioning ---
+  // --- Floating Panorama Hint & Scientific Callout Positioning ---
   function updateFloatingOverlays() {
     const isOverviewCam = state.viewMode === 'overview' || state.camZoom < 0.42;
-    const hidePill = state.isFused || isOverviewCam;
-    if (progressPillEl.classList.contains('is-hidden') !== hidePill) {
-      progressPillEl.classList.toggle('is-hidden', hidePill);
-    }
     if (panoramaHintEl) {
       const showHint = isOverviewCam && !state.isPresenting;
       if (panoramaHintEl.hidden === showHint) panoramaHintEl.hidden = !showHint;
-    }
-
-    if (!hidePill) {
-      const tip = sampleAxon(state.displayProgress);
-      const screenTip = worldToScreen(tip.x, tip.y);
-
-      const pillW = progressPillEl.offsetWidth || 124;
-      const pillH = progressPillEl.offsetHeight || 36;
-
-      let px = screenTip.x + 28;
-      if (px + pillW > state.viewW - 14) {
-        px = screenTip.x - pillW - 22;
-      }
-      px = clamp(px, 14, Math.max(14, state.viewW - pillW - 14));
-
-      const minY = state.safeTop + 6;
-      const maxY = Math.max(minY, state.safeBottom - pillH - 6);
-      const py = clamp(screenTip.y + 26, minY, maxY);
-
-      if (Math.abs(px - state.lastPillX) > 0.25 || Math.abs(py - state.lastPillY) > 0.25) {
-        state.lastPillX = px;
-        state.lastPillY = py;
-        progressPillEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
-      }
     }
 
     if (state.showLabels) {
@@ -2919,7 +3051,6 @@
     state.displayProgress = lerp(state.displayProgress, goalProgress + anxiousWobble, 1 - Math.exp(-dt * progressRate));
     const curDisplayPct = Math.round(state.displayProgress * 100);
     if (curDisplayPct !== prevDisplayPct) {
-      progressValueEl.textContent = `${curDisplayPct}%`;
       if (plasticityFillEl) plasticityFillEl.style.width = `${curDisplayPct}%`;
       if (plasticityPctLabelEl) plasticityPctLabelEl.textContent = `${curDisplayPct}%`;
     }
@@ -2934,20 +3065,20 @@
     state.surgePower = Math.max(0, state.surgePower - dt * 1.45);
 
     if (state.isFused) {
-      state.fusionAge += dt;
-      if (state.fusionAge > 0.35 && state.fusionAge < 3.4 && !breakthroughMarkEl.classList.contains('is-visible')) {
-        breakthroughMarkEl.classList.add('is-visible');
-      } else if (state.fusionAge >= 3.4 && breakthroughMarkEl.classList.contains('is-visible')) {
-        breakthroughMarkEl.classList.remove('is-visible');
+      if (state.fusionAge === 0) {
+        state.breakthroughUntil = now + 2800;
       }
+      state.fusionAge += dt;
       if (state.fusionAge > 0.4) {
         state.goldMix = lerp(state.goldMix, 1, 1 - Math.exp(-dt * 2.1));
       }
 
-      const fireChance = state.myelinLevel > 0.5 ? 2.8 : 1.7;
-      if (Math.random() < dt * fireChance && state.impulses.length < 4) {
-        const spd = state.myelinLevel > 0.5 ? 2.35 : state.myelinLevel > 0.1 ? 1.55 : 0.9;
-        state.impulses.push({ u: 0, speed: spd, maxU: 1.0 });
+      if (state.mode === 'auto' && !state.isPaused) {
+        const fireChance = state.myelinLevel > 0.5 ? 2.8 : 1.7;
+        if (Math.random() < dt * fireChance && state.impulses.length < 4) {
+          const spd = state.myelinLevel > 0.5 ? 2.35 : state.myelinLevel > 0.1 ? 1.55 : 0.9;
+          state.impulses.push({ u: 0, speed: spd, maxU: 1.0 });
+        }
       }
     } else {
       state.goldMix = lerp(state.goldMix, 0, 1 - Math.exp(-dt * 5.0));
@@ -2981,6 +3112,7 @@
         ce.isFused = true;
         ce.growth = 1.0;
         ce.fusionAge = 0;
+        state.breakthroughUntil = now + 2800;
         audio.playConnectedChord();
       }
       if (ce.isFused) {
@@ -3007,8 +3139,20 @@
       if (state.ripples[i].age >= state.ripples[i].maxAge) state.ripples.splice(i, 1);
     }
     for (let i = state.macroSparks.length - 1; i >= 0; i--) {
-      state.macroSparks[i].t += state.macroSparks[i].speed * dt;
-      if (state.macroSparks[i].t >= 1) state.macroSparks.splice(i, 1);
+      const sp = state.macroSparks[i];
+      sp.t += sp.speed * dt;
+      if (sp.t >= 1) {
+        state.macroSparks.splice(i, 1);
+        if (sp.destHit) {
+          if (sp.destHit.node) {
+            sp.destHit.node.activation = 1.0;
+          }
+          state.ripples.push({ x: sp.destHit.x, y: sp.destHit.y, age: 0, maxAge: 0.9, isGold: false });
+          if (sp.hopsLeft > 0) {
+            emitSparksFromNode(sp.destHit, sp.hopsLeft - 1, sp.visited);
+          }
+        }
+      }
     }
 
     // Old Habit Pathway rapid saltatory impulses
@@ -3035,7 +3179,7 @@
       }
     }
 
-    if (!state.isUserCamera) {
+    if (!state.isUserCamera && state.mode === 'auto') {
       const camGoal = getCameraGoal();
       const camRate = state.isFused ? 2.0 : 3.4;
       const camAlpha = 1 - Math.exp(-dt * camRate);
@@ -3098,12 +3242,16 @@
 
     drawAmbientBackdrop(timeSec);
     drawMacroNetwork(timeSec, viewMinX, viewMaxX, viewMinY, viewMaxY);
-    drawDetourPathway(timeSec);
+    if (state.mode === 'auto') {
+      drawDetourPathway(timeSec);
+    }
     drawOldHabitPathway(timeSec);
     drawHeroNeuron(heroB, timeSec, 0, true);
     drawHeroNeuron(heroA, timeSec, 0, false);
-    drawTargetBeacon(timeSec);
-    drawGrowingAxonAndCone(timeSec, 0);
+    if (state.mode === 'auto') {
+      drawTargetBeacon(timeSec);
+      drawGrowingAxonAndCone(timeSec, 0);
+    }
     drawSynapseInset(timeSec);
 
     ctx.restore();
