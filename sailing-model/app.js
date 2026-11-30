@@ -71,9 +71,12 @@ let beginnerMode = false;
 let noGoDuration = 0;
 let dualStickOpen = false;
 let activeLab = null;
+let simTimeScale = 1;
 let showSeaMarks = true;
 let practiceWorldX = 0;
 let practiceWorldZ = 0;
+const freeTrack = [{ x: 0, z: 0 }];
+let freeChartAcc = 0;
 let hullView = false;
 let activeViewMode = 'orbit';
 let followStern = true;
@@ -105,19 +108,56 @@ let ambientEnabled = true;
 let audioCtx = null;
 let ambientNodes = null;
 
+let audioUnlockedPrimed = false;
+
+function removeAudioUnlockListeners() {
+  document.removeEventListener('touchstart', unlockAudio, true);
+  document.removeEventListener('touchend', unlockAudio, true);
+  document.removeEventListener('pointerdown', unlockAudio, true);
+  document.removeEventListener('click', unlockAudio, true);
+  window.removeEventListener('keydown', unlockAudio);
+}
+
 function unlockAudio() {
   if (!soundEnabled && !ambientEnabled) return;
   try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+      navigator.audioSession.type = 'playback';
+    }
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (Ctx) audioCtx = new Ctx();
     }
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+    if (!audioCtx) return;
+
+    // Prime iOS/iPadOS WebKit with a 1-sample silent buffer inside the user gesture
+    if (!audioUnlockedPrimed) {
+      audioUnlockedPrimed = true;
+      try {
+        const silentBuf = audioCtx.createBuffer(1, 1, 22050);
+        const src = audioCtx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(audioCtx.destination);
+        src.start(0);
+      } catch {
+        // Ignore silent buffer priming errors
+      }
     }
-    if (ambientEnabled && audioCtx) {
-      ensureAmbientEngine();
-      updateAmbientAudio();
+
+    const onRunning = () => {
+      if (ambientEnabled) {
+        ensureAmbientEngine();
+        updateAmbientAudio();
+      }
+      if (audioCtx && audioCtx.state === 'running') {
+        removeAudioUnlockListeners();
+      }
+    };
+
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().then(onRunning).catch(() => {});
+    } else if (audioCtx.state === 'running') {
+      onRunning();
     }
   } catch {
     // Audio unavailable
@@ -280,8 +320,10 @@ const soundFX = {
   error: () => playTone(220, 0.14, 'sawtooth', 0.03),
 };
 
-window.addEventListener('pointerdown', unlockAudio, { passive: true });
-window.addEventListener('touchstart', unlockAudio, { passive: true });
+document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+document.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
+document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+document.addEventListener('click', unlockAudio, { capture: true, passive: true });
 window.addEventListener('keydown', unlockAudio, { passive: true });
 
 // Prevent accidental double-tap / double-click browser zoom on cockpit controls
@@ -296,9 +338,12 @@ document.addEventListener(
 );
 
 if ($('toggleSound')) {
+  $('toggleSound').classList.toggle('active', soundEnabled);
+  $('toggleSound').setAttribute('aria-pressed', String(soundEnabled));
   $('toggleSound').addEventListener('click', () => {
     soundEnabled = !soundEnabled;
     if (soundEnabled) unlockAudio();
+    $('toggleSound').classList.toggle('active', soundEnabled);
     $('toggleSound').setAttribute('aria-pressed', String(soundEnabled));
     $('toggleSound').textContent = '音效';
     if (soundEnabled) soundFX.click();
@@ -306,12 +351,15 @@ if ($('toggleSound')) {
 }
 
 if ($('toggleAmbient')) {
+  $('toggleAmbient').classList.toggle('active', ambientEnabled);
+  $('toggleAmbient').setAttribute('aria-pressed', String(ambientEnabled));
   $('toggleAmbient').addEventListener('click', () => {
     ambientEnabled = !ambientEnabled;
     if (ambientEnabled) {
       unlockAudio();
       ensureAmbientEngine();
     }
+    $('toggleAmbient').classList.toggle('active', ambientEnabled);
     $('toggleAmbient').setAttribute('aria-pressed', String(ambientEnabled));
     $('toggleAmbient').textContent = '環境音';
     updateAmbientAudio();
@@ -348,29 +396,16 @@ let leftPodCollapsed = false;
 let helmCollapsed = false;
 let topBarCollapsed = false;
 
-function updateAllPanelsButton() {
-  const allCollapsed = consoleCollapsed && leftPodCollapsed && helmCollapsed;
-  const btn = $('toggleAllPanels');
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(allCollapsed));
-    btn.textContent = allCollapsed ? '⊞ 全展開' : '⛶ 全收合';
-  }
-}
-
 function setConsoleCollapsed(collapsed) {
   consoleCollapsed = collapsed;
   $('rightConsole').classList.toggle('collapsed', collapsed);
-  $('toggleConsole').setAttribute('aria-expanded', String(!collapsed));
-  $('toggleConsole').textContent = collapsed ? '⟨ 展開面板' : '收合面板 ⟩';
   if ($('toggleRightPod')) $('toggleRightPod').setAttribute('aria-expanded', String(!collapsed));
-  updateAllPanelsButton();
 }
 
 function setLeftPodCollapsed(collapsed) {
   leftPodCollapsed = collapsed;
   $('leftPod').classList.toggle('collapsed', collapsed);
   if ($('toggleLeftPod')) $('toggleLeftPod').setAttribute('aria-expanded', String(!collapsed));
-  updateAllPanelsButton();
 }
 
 function setHelmCollapsed(collapsed) {
@@ -382,7 +417,6 @@ function setHelmCollapsed(collapsed) {
     b.setAttribute('aria-expanded', String(!collapsed));
     b.textContent = label;
   });
-  updateAllPanelsButton();
 }
 
 function setTopBarCollapsed(collapsed) {
@@ -393,18 +427,7 @@ function setTopBarCollapsed(collapsed) {
   if ($('toggleTopBar')) $('toggleTopBar').setAttribute('aria-expanded', String(!collapsed));
 }
 
-function setAllPanelsCollapsed(collapsed) {
-  setConsoleCollapsed(collapsed);
-  setLeftPodCollapsed(collapsed);
-  setHelmCollapsed(collapsed);
-}
-
-$('toggleConsole').addEventListener('click', () => {
-  soundFX.click();
-  setConsoleCollapsed(!consoleCollapsed);
-});
-
-$('toggleRightPod').addEventListener('click', () => {
+$('toggleRightPod')?.addEventListener('click', () => {
   soundFX.click();
   setConsoleCollapsed(true);
 });
@@ -437,21 +460,9 @@ $('toggleTopBar').addEventListener('click', () => {
   setTopBarCollapsed(true);
 });
 
-$('expandTopBar').addEventListener('click', () => {
+$('expandTopBar')?.addEventListener('click', () => {
   soundFX.click();
   setTopBarCollapsed(false);
-});
-
-$('toggleAllPanels').addEventListener('click', () => {
-  soundFX.click();
-  const shouldCollapse = !(consoleCollapsed && leftPodCollapsed && helmCollapsed);
-  setAllPanelsCollapsed(shouldCollapse);
-});
-
-$('miniExpandAll').addEventListener('click', () => {
-  soundFX.click();
-  setTopBarCollapsed(false);
-  setAllPanelsCollapsed(false);
 });
 
 // Operable mini controls when right console is collapsed
@@ -547,6 +558,8 @@ function openDrawer(initialTab = 'asa101') {
   $('drawerBackdrop').hidden = false;
   $('lessonsDrawer').classList.add('open');
   $('lessonsDrawer').setAttribute('aria-hidden', 'false');
+  $('openAcademy')?.classList.add('active');
+  $('openAcademy')?.setAttribute('aria-expanded', 'true');
 }
 
 function closeDrawer() {
@@ -554,6 +567,8 @@ function closeDrawer() {
   $('drawerBackdrop').hidden = true;
   $('lessonsDrawer').classList.remove('open');
   $('lessonsDrawer').setAttribute('aria-hidden', 'true');
+  $('openAcademy')?.classList.remove('active');
+  $('openAcademy')?.setAttribute('aria-expanded', 'false');
 }
 
 $('openAcademy').addEventListener('click', () => {
@@ -716,9 +731,12 @@ $('reset').onclick = () => {
   showLabels = false;
   practiceWorldX = 0;
   practiceWorldZ = 0;
+  freeTrack.length = 0;
+  freeTrack.push({ x: 0, z: 0 });
   forceDeform = true;
   $('toggleLabels').classList.remove('active');
   $('toggleLabels').setAttribute('aria-pressed', 'false');
+  setDualStickOpen(false);
   closeLessonMission();
   setAuto(true);
   derived = evaluateSailingState(state);
@@ -726,6 +744,7 @@ $('reset').onclick = () => {
   setView('orbit');
   $('maneuverNote').textContent = '先選擇迎風或側順風航向，再練習相應的換舷。';
   updateReadouts();
+  if (typeof renderFreeChart === 'function') renderFreeChart();
 };
 
 // About Dialog (guarded against rapid double-click while already open)
@@ -733,8 +752,16 @@ $('aboutModel').onclick = () => {
   soundFX.click();
   resetTransientInput();
   const dlg = $('aboutDialog');
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) {
+    dlg.showModal();
+    $('aboutModel').classList.add('active');
+    $('aboutModel').setAttribute('aria-expanded', 'true');
+  }
 };
+$('aboutDialog').addEventListener('close', () => {
+  $('aboutModel')?.classList.remove('active');
+  $('aboutModel')?.setAttribute('aria-expanded', 'false');
+});
 document.querySelector('#aboutDialog .dialog-close').onclick = () => $('aboutDialog').close();
 $('aboutDialog').addEventListener('click', (e) => {
   if (e.target === $('aboutDialog')) $('aboutDialog').close();
@@ -839,14 +866,17 @@ $('compassWindFixed').onclick = () => {
 $('windVector').onclick = () => {
   showTrue = !showTrue;
   $('windVector').classList.toggle('active', showTrue);
+  $('windVector').setAttribute('aria-pressed', String(showTrue));
 };
 $('apparentVector').onclick = () => {
   showApparent = !showApparent;
   $('apparentVector').classList.toggle('active', showApparent);
+  $('apparentVector').setAttribute('aria-pressed', String(showApparent));
 };
 $('forceVector').onclick = () => {
   showForces = !showForces;
   $('forceVector').classList.toggle('active', showForces);
+  $('forceVector').setAttribute('aria-pressed', String(showForces));
 };
 if ($('airflowToggleBtn')) {
   $('airflowToggleBtn').onclick = () => {
@@ -1102,7 +1132,9 @@ function applyPreset(preset) {
   showForces = !!preset.showForces;
   showLabels = !!preset.showLabels;
   $('apparentVector').classList.toggle('active', showApparent);
+  $('apparentVector').setAttribute('aria-pressed', String(showApparent));
   $('forceVector').classList.toggle('active', showForces);
+  $('forceVector').setAttribute('aria-pressed', String(showForces));
   $('toggleLabels').classList.toggle('active', showLabels);
   $('toggleLabels').setAttribute('aria-pressed', String(showLabels));
 
@@ -2439,8 +2471,11 @@ function setView(mode, immediate = false) {
   hullView = mode === 'hull';
   followStern = mode === 'orbit' || mode === 'top';
   $('viewOrbit').classList.toggle('active', mode === 'orbit');
+  $('viewOrbit').setAttribute('aria-pressed', String(mode === 'orbit'));
   $('viewTop').classList.toggle('active', mode === 'top');
+  $('viewTop').setAttribute('aria-pressed', String(mode === 'top'));
   $('viewHull').classList.toggle('active', mode === 'hull');
+  $('viewHull').setAttribute('aria-pressed', String(mode === 'hull'));
 
   controls.maxPolarAngle = hullView ? Math.PI * 0.85 : Math.PI * 0.485;
   waterUniforms.uOpacity.value = hullView ? 0.30 : 0.92;
@@ -2878,9 +2913,10 @@ function frame(now) {
   lastTime = now;
   time += dt;
 
-  const voyageScale = voyageSession && voyageSession.active ? voyageSession.timeScale : 1;
+  const simScale = voyageSession && voyageSession.active ? voyageSession.timeScale : simTimeScale;
+  const effDt = dt * simScale;
   const wasManeuvering = !!maneuver;
-  stepManeuver(maneuver?.tactical ? dt * voyageScale : dt);
+  stepManeuver(effDt);
   if (wasManeuvering && !maneuver) {
     soundFX.success();
     forceDeform = true;
@@ -2918,8 +2954,8 @@ function frame(now) {
     state.jib = clamp(targetJib, 5, 80);
   }
 
-  state.speed += (derived.targetSpeed - state.speed) * clamp(dt * 2.2, 0, 1);
-  heel += (derived.heel - heel) * clamp(dt * 3.0, 0, 1);
+  state.speed += (derived.targetSpeed - state.speed) * clamp(effDt * 2.2, 0, 1);
+  heel += (derived.heel - heel) * clamp(effDt * 3.0, 0, 1);
 
   const targetBoomRad = clamp((state.main + state.traveller) * DEG2RAD, 0, 85 * DEG2RAD);
   const targetJibRad = clamp(state.jib * DEG2RAD, 5 * DEG2RAD, 80 * DEG2RAD);
@@ -2944,7 +2980,7 @@ function frame(now) {
 
   if (Math.abs(rudderInput) > 0.02) {
     cancelManeuver();
-    state.heading = wrap360(state.heading + rudderInput * 32 * dt);
+    state.heading = wrap360(state.heading + rudderInput * 32 * effDt);
     derived = evaluateSailingState(state);
     if (Math.abs(derived.twa) > 1.2 && Math.abs(derived.twa) < 178.8) {
       tackSide = Math.sign(derived.twa);
@@ -3025,7 +3061,6 @@ function frame(now) {
   const hRad = state.heading * DEG2RAD;
   const fwdX = Math.sin(hRad);
   const fwdZ = -Math.cos(hRad);
-  const effDt = dt * voyageScale;
   const vVisual = state.speed * 0.78;
   if (!reducedMotion && vVisual > 0.02) {
     waterUniforms.uTravel.value.x = (waterUniforms.uTravel.value.x + fwdX * vVisual * effDt) % 64;
@@ -3075,8 +3110,18 @@ function frame(now) {
     stepVoyageFrame(dt);
   } else {
     if (vVisual > 0.01) {
-      practiceWorldX += fwdX * vVisual * dt;
-      practiceWorldZ += fwdZ * vVisual * dt;
+      practiceWorldX += fwdX * vVisual * effDt;
+      practiceWorldZ += fwdZ * vVisual * effDt;
+      const lastPt = freeTrack[freeTrack.length - 1];
+      if (!lastPt || Math.hypot(practiceWorldX - lastPt.x, practiceWorldZ - lastPt.z) >= 2.2) {
+        freeTrack.push({ x: practiceWorldX, z: practiceWorldZ });
+        if (freeTrack.length > 280) freeTrack.shift();
+      }
+    }
+    freeChartAcc += dt;
+    if (freeChartAcc >= 0.16) {
+      freeChartAcc = 0;
+      renderFreeChart();
     }
     practiceMarks.group.visible = showSeaMarks && !hullView;
     if (practiceMarks.group.visible) {
@@ -3238,6 +3283,81 @@ function updateVoyageHudReadouts(distNm, bearingDeg) {
   $('voyageGroundings').textContent = String(
     voyageSession.rcPool ? voyageSession.rcPool.penalties : voyageSession.groundings
   );
+}
+
+function renderFreeChart() {
+  const svg = $('voyageChartSvg');
+  if (!svg) return;
+  if ($('voyageChartTitle')) $('voyageChartTitle').textContent = '自由航跡圖 · CHARTPLOTTER';
+  if ($('clearFreeTrackBtn')) $('clearFreeTrackBtn').hidden = false;
+  if ($('voyageChartProgress')) $('voyageChartProgress').hidden = true;
+
+  let minX = practiceWorldX - 45;
+  let maxX = practiceWorldX + 45;
+  let minZ = practiceWorldZ - 45;
+  let maxZ = practiceWorldZ + 45;
+  for (let i = 0; i < freeTrack.length; i++) {
+    const pt = freeTrack[i];
+    if (pt.x - 16 < minX) minX = pt.x - 16;
+    if (pt.x + 16 > maxX) maxX = pt.x + 16;
+    if (pt.z - 16 < minZ) minZ = pt.z - 16;
+    if (pt.z + 16 > maxZ) maxZ = pt.z + 16;
+  }
+
+  const W = 240;
+  const H = 210;
+  const pad = 16;
+  const spanX = Math.max(90, maxX - minX);
+  const spanZ = Math.max(90, maxZ - minZ);
+  const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
+  const offX = (W - spanX * scale) * 0.5 - minX * scale;
+  const offZ = (H - spanZ * scale) * 0.5 - minZ * scale;
+
+  const px = (wx) => (wx * scale + offX).toFixed(1);
+  const pz = (wz) => (wz * scale + offZ).toFixed(1);
+
+  const parts = [];
+  for (let gx = 40; gx < W; gx += 40) {
+    parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${H}" stroke="rgba(56,214,245,0.08)" stroke-width="0.8"/>`);
+  }
+  for (let gz = 40; gz < H; gz += 40) {
+    parts.push(`<line x1="0" y1="${gz}" x2="${W}" y2="${gz}" stroke="rgba(56,214,245,0.08)" stroke-width="0.8"/>`);
+  }
+
+  if (showSeaMarks && practiceMarks?.items) {
+    practiceMarks.items.forEach((m) => {
+      const rx = wrapRelativeOffset(m.baseX, practiceWorldX, PRACTICE_MARK_SPAN);
+      const rz = wrapRelativeOffset(m.baseZ, practiceWorldZ, PRACTICE_MARK_SPAN);
+      const mx = px(practiceWorldX + rx);
+      const mz = pz(practiceWorldZ + rz);
+      const col = m.isRock ? '#8fb0c2' : '#ffb443';
+      parts.push(`<circle cx="${mx}" cy="${mz}" r="2.6" fill="${col}" fill-opacity="0.75" stroke="#06131f" stroke-width="0.8"/>`);
+    });
+  }
+
+  if (freeTrack.length > 1) {
+    const tPts = freeTrack.map((p) => `${px(p.x)},${pz(p.z)}`).join(' ');
+    parts.push(`<polyline points="${tPts}" fill="none" stroke="#38d6f5" stroke-width="1.8" stroke-linecap="round"/>`);
+  }
+
+  const bx = Number(px(practiceWorldX));
+  const bz = Number(pz(practiceWorldZ));
+  const hRad = state.heading * DEG2RAD;
+  const vx = (bx + Math.sin(hRad) * 24).toFixed(1);
+  const vz = (bz - Math.cos(hRad) * 24).toFixed(1);
+  parts.push(`<line x1="${bx}" y1="${bz}" x2="${vx}" y2="${vz}" stroke="#e9f4fa" stroke-opacity="0.7" stroke-dasharray="2 2" stroke-width="1.1"/>`);
+  parts.push(
+    `<g transform="translate(${bx} ${bz}) rotate(${state.heading.toFixed(1)})"><polygon points="0,-6.5 4.2,5.2 0,3 -4.2,5.2" fill="#e9f4fa" stroke="#06131f" stroke-width="0.9"/></g>`
+  );
+
+  // North & True Wind indicators
+  parts.push('<text x="10" y="15" fill="#8fb0c2" font-size="9" font-family="JetBrains Mono, monospace">N ↑</text>');
+  const wBlowDeg = wrap360(state.windFrom + 180);
+  parts.push(
+    `<g transform="translate(222 18) rotate(${wBlowDeg.toFixed(1)})"><line x1="0" y1="-8" x2="0" y2="8" stroke="#38d6f5" stroke-width="1.6"/><polygon points="0,10 -3,4 3,4" fill="#38d6f5"/></g>`
+  );
+
+  svg.innerHTML = parts.join('');
 }
 
 function renderVoyageChart() {
@@ -3597,6 +3717,9 @@ function startVoyage(routeId, options = {}) {
   $('coachCard').hidden = true;
   $('lessonMissionCard').hidden = true;
   $('voyageChartCard').hidden = false;
+  if ($('voyageChartTitle')) $('voyageChartTitle').textContent = '電子海圖 · CHARTPLOTTER';
+  if ($('clearFreeTrackBtn')) $('clearFreeTrackBtn').hidden = true;
+  if ($('voyageChartProgress')) $('voyageChartProgress').hidden = false;
   $('voyageHud').hidden = false;
   $('freeHelmRow').hidden = true;
   $('voyageHelmRow').hidden = false;
@@ -3604,9 +3727,7 @@ function startVoyage(routeId, options = {}) {
   if ($('captainLabBar')) $('captainLabBar').hidden = !route.isPoolArena;
   $('maneuverNote').textContent = '遠航舵機模式：長按 ← / → 左右鍵或左右舵平順轉向；實戰 Tack / Jibe 直接在原海域連續換舷。';
 
-  document.querySelectorAll('#voyageHud .warp-btn').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.warp) === 1);
-  });
+  setSimTimeScale(1);
 
   if ($('voyageDialog').open) $('voyageDialog').close();
   if ($('lessonsDrawer').classList.contains('open')) closeDrawer();
@@ -3635,7 +3756,7 @@ function exitVoyage(restoreState = true) {
     voyageAlertTimer = null;
   }
   $('voyageHud').hidden = true;
-  $('voyageChartCard').hidden = true;
+  $('voyageChartCard').hidden = false;
   $('voyageHelmRow').hidden = true;
   $('freeHelmRow').hidden = false;
   $('maneuverNote').textContent = '← / → 左右鍵可連續轉舵；Tack 讓船首過風，Jibe 先收主帆再過風。';
@@ -3664,7 +3785,19 @@ function exitVoyage(restoreState = true) {
     updateReadouts();
     if (ambientEnabled) updateAmbientAudio();
   }
+  renderFreeChart();
 }
+
+if ($('clearFreeTrackBtn')) {
+  $('clearFreeTrackBtn').addEventListener('click', () => {
+    soundFX.click();
+    freeTrack.length = 0;
+    freeTrack.push({ x: practiceWorldX, z: practiceWorldZ });
+    renderFreeChart();
+  });
+}
+
+renderFreeChart();
 
 $('openVoyage').addEventListener('click', () => {
   soundFX.click();
@@ -3705,15 +3838,18 @@ $('voyageExitBtn').addEventListener('click', () => {
   exitVoyage(true);
 });
 
-document.querySelectorAll('#voyageHud .warp-btn').forEach((btn) => {
+function setSimTimeScale(warp) {
+  simTimeScale = clamp(Number(warp) || 1, 1, 4);
+  if (voyageSession) voyageSession.timeScale = simTimeScale;
+  document.querySelectorAll('.warp-btn[data-warp]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.warp) === simTimeScale);
+  });
+}
+
+document.querySelectorAll('.warp-btn[data-warp]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    if (!voyageSession) return;
     soundFX.click();
-    const warp = Number(btn.dataset.warp) || 1;
-    voyageSession.timeScale = warp;
-    document.querySelectorAll('#voyageHud .warp-btn').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.warp) === warp);
-    });
+    setSimTimeScale(Number(btn.dataset.warp) || 1);
   });
 });
 
@@ -3809,6 +3945,7 @@ function setBeginnerMode(enabled, persist = true) {
     $('toggleLabels')?.classList.add('active');
     $('toggleLabels')?.setAttribute('aria-pressed', 'true');
     $('forceVector')?.classList.add('active');
+    $('forceVector')?.setAttribute('aria-pressed', 'true');
     if (activeTab === 'spin' || activeTab === 'adv') {
       setActiveTab('wind');
     }
@@ -4033,6 +4170,7 @@ if ($('coachBeginnerBtn')) {
 
 function setDualStickOpen(open) {
   dualStickOpen = !!open;
+  document.body.classList.toggle('dual-stick-open', dualStickOpen);
   if ($('rcDualStickOverlay')) $('rcDualStickOverlay').hidden = !dualStickOpen;
   if ($('rcDualStickBtn')) {
     $('rcDualStickBtn').classList.toggle('active', dualStickOpen);

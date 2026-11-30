@@ -111,7 +111,7 @@ function createNameplateTexture() {
 
   ctx.fillStyle = '#ffe184';
   ctx.font = '600 44px "Space Grotesk", "Noto Sans TC", sans-serif';
-  ctx.fillText('GHJHS · Hsinchu', 512, 198);
+  ctx.fillText('KHJH · Hsinchu', 512, 198);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
