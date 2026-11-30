@@ -101,7 +101,7 @@ const cardinalDirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 let forceDeform = true;
 let soundEnabled = true;
-let ambientEnabled = false;
+let ambientEnabled = true;
 let audioCtx = null;
 let ambientNodes = null;
 
@@ -114,6 +114,10 @@ function unlockAudio() {
     }
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
+    }
+    if (ambientEnabled && audioCtx) {
+      ensureAmbientEngine();
+      updateAmbientAudio();
     }
   } catch {
     // Audio unavailable
@@ -296,7 +300,7 @@ if ($('toggleSound')) {
     soundEnabled = !soundEnabled;
     if (soundEnabled) unlockAudio();
     $('toggleSound').setAttribute('aria-pressed', String(soundEnabled));
-    $('toggleSound').textContent = soundEnabled ? '🔊 音效' : '🔇 靜音';
+    $('toggleSound').textContent = '音效';
     if (soundEnabled) soundFX.click();
   });
 }
