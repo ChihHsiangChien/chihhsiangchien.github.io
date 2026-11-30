@@ -126,73 +126,6 @@
     return c;
   }
 
-  function createMacroNeuronSprite(seed, isDeep) {
-    const size = isDeep ? 72 : 128;
-    const c = makeOffscreen(size, size);
-    const g = c.getContext('2d');
-    const rng = mulberry32(seed);
-    const cx = size * 0.5;
-    const cy = size * 0.5;
-    const maxReach = size * 0.44;
-
-    const halo = g.createRadialGradient(cx, cy, 1, cx, cy, size * (isDeep ? 0.34 : 0.36));
-    halo.addColorStop(0, isDeep ? 'rgba(254, 243, 199, 0.72)' : 'rgba(255, 251, 214, 0.96)');
-    halo.addColorStop(0.28, isDeep ? 'rgba(245, 158, 11, 0.38)' : 'rgba(251, 191, 36, 0.58)');
-    halo.addColorStop(0.65, isDeep ? 'rgba(217, 119, 6, 0.10)' : 'rgba(245, 158, 11, 0.18)');
-    halo.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    g.fillStyle = halo;
-    g.fillRect(0, 0, size, size);
-
-    const armCount = isDeep ? 5 : 6 + Math.floor(rng() * 2);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-
-    const outerPaths = new Path2D();
-    const innerPaths = new Path2D();
-
-    for (let i = 0; i < armCount; i++) {
-      const ang = (i / armCount) * Math.PI * 2 + (rng() - 0.5) * 0.42;
-      const len = maxReach * (0.64 + rng() * 0.34);
-      const midAngle = ang + (rng() - 0.5) * 0.28;
-      const mx = cx + Math.cos(midAngle) * (len * 0.52);
-      const my = cy + Math.sin(midAngle) * (len * 0.52);
-      const ex = cx + Math.cos(ang) * len;
-      const ey = cy + Math.sin(ang) * len;
-
-      outerPaths.moveTo(cx, cy);
-      outerPaths.quadraticCurveTo(mx, my, ex, ey);
-      innerPaths.moveTo(cx, cy);
-      innerPaths.quadraticCurveTo(mx, my, ex, ey);
-
-      if (!isDeep || rng() < 0.55) {
-        const forkSign = rng() < 0.5 ? 1 : -1;
-        const forkAng = ang + forkSign * (0.38 + rng() * 0.32);
-        const forkLen = len * (0.38 + rng() * 0.22);
-        const fx = mx + Math.cos(forkAng) * forkLen;
-        const fy = my + Math.sin(forkAng) * forkLen;
-        outerPaths.moveTo(mx, my);
-        outerPaths.lineTo(fx, fy);
-        innerPaths.moveTo(mx, my);
-        innerPaths.lineTo(fx, fy);
-      }
-    }
-
-    g.strokeStyle = isDeep ? 'rgba(251, 191, 36, 0.26)' : 'rgba(251, 191, 36, 0.42)';
-    g.lineWidth = isDeep ? 2.1 : 3.2;
-    g.stroke(outerPaths);
-
-    g.strokeStyle = isDeep ? 'rgba(254, 240, 138, 0.48)' : 'rgba(254, 249, 195, 0.78)';
-    g.lineWidth = isDeep ? 0.9 : 1.3;
-    g.stroke(innerPaths);
-
-    g.beginPath();
-    g.arc(cx, cy, isDeep ? 4.2 : 6.8, 0, Math.PI * 2);
-    g.fillStyle = isDeep ? 'rgba(254, 243, 199, 0.82)' : '#fefce8';
-    g.fill();
-
-    return c;
-  }
-
   const SPRITES = {
     sparkCyan: createRadialSprite(64, [
       [0, 'rgba(255, 255, 255, 1)'],
@@ -224,8 +157,10 @@
       [0.78, 'rgba(251, 191, 36, 0.10)'],
       [1, 'rgba(251, 191, 36, 0)']
     ]),
-    macroMid: Array.from({ length: 8 }, (_, idx) => createMacroNeuronSprite(5100 + idx * 97, false)),
-    macroDeep: Array.from({ length: 4 }, (_, idx) => createMacroNeuronSprite(7300 + idx * 131, true))
+    macroMid: [],
+    macroDeep: [],
+    macroMidTips: [],
+    macroDeepTips: []
   };
 
   // --- Hero Neuron Geometry & Compiled Path2D ---
@@ -367,6 +302,107 @@
       spineHeadsPath
     };
   }
+
+  // Bake Macro Neuron Sprites using the EXACT same buildHeroNeuron geometry & visual style
+  function createMacroNeuronSprite(seed, isDeep) {
+    const size = isDeep ? 540 : 700;
+    const c = makeOffscreen(size, size);
+    const g = c.getContext('2d');
+    const rng = mulberry32(seed);
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const radius = isDeep ? 30 : 40;
+    const angles = [
+      -2.35 + (rng() - 0.5) * 0.35,
+      -0.95 + (rng() - 0.5) * 0.35,
+      0.55 + (rng() - 0.5) * 0.35,
+      2.25 + (rng() - 0.5) * 0.35
+    ];
+    const neuron = buildHeroNeuron(cx, cy, radius, angles, seed);
+
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    g.strokeStyle = 'rgba(56, 217, 245, 0.24)';
+    g.lineWidth = 9.5;
+    g.stroke(neuron.trunkPath);
+    g.lineWidth = 5.4;
+    g.stroke(neuron.midPath);
+
+    g.strokeStyle = 'rgb(56, 217, 245)';
+    g.lineWidth = 4.6;
+    g.stroke(neuron.trunkPath);
+    g.lineWidth = 2.7;
+    g.stroke(neuron.midPath);
+    g.lineWidth = 1.65;
+    g.stroke(neuron.twigPath);
+
+    g.strokeStyle = 'rgb(165, 243, 252)';
+    g.lineWidth = 1.85;
+    g.stroke(neuron.trunkPath);
+
+    g.strokeStyle = 'rgba(165, 243, 252, 0.58)';
+    g.lineWidth = 1.0;
+    g.stroke(neuron.spineStalksPath);
+    g.fillStyle = 'rgba(165, 243, 252, 0.9)';
+    g.fill(neuron.spineHeadsPath);
+
+    const auraR = radius * 2.15;
+    g.drawImage(SPRITES.somaCyan, cx - auraR, cy - auraR, auraR * 2, auraR * 2);
+
+    // Closed organic soma contour
+    const pts = neuron.soma;
+    const n = pts.length;
+    g.beginPath();
+    let firstMx = 0, firstMy = 0, prevX = 0, prevY = 0, startX = 0, startY = 0;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const x = p.cx + Math.cos(p.angle) * p.baseR;
+      const y = p.cy + Math.sin(p.angle) * p.baseR;
+      if (i === 0) {
+        startX = x; startY = y;
+      } else {
+        const mx = (prevX + x) * 0.5;
+        const my = (prevY + y) * 0.5;
+        if (i === 1) {
+          firstMx = mx; firstMy = my;
+          g.moveTo(mx, my);
+        } else {
+          g.quadraticCurveTo(prevX, prevY, mx, my);
+        }
+      }
+      prevX = x; prevY = y;
+    }
+    g.quadraticCurveTo(prevX, prevY, (prevX + startX) * 0.5, (prevY + startY) * 0.5);
+    g.quadraticCurveTo(startX, startY, firstMx, firstMy);
+    g.closePath();
+
+    g.fillStyle = 'rgba(56, 217, 245, 0.72)';
+    g.fill();
+    g.lineWidth = 2.3;
+    g.strokeStyle = 'rgb(165, 243, 252)';
+    g.stroke();
+
+    const nx = cx + neuron.nucleusOffset.x;
+    const ny = cy + neuron.nucleusOffset.y;
+    g.beginPath();
+    g.arc(nx, ny, neuron.nucleusOffset.r, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(186, 248, 255, 0.9)';
+    g.fill();
+
+    const normTips = neuron.tips.map((pt) => ({
+      dx: (pt.x - cx) / size,
+      dy: (pt.y - cy) / size
+    }));
+    return { canvas: c, tips: normTips };
+  }
+
+  const midBaked = Array.from({ length: 8 }, (_, idx) => createMacroNeuronSprite(5100 + idx * 97, false));
+  const deepBaked = Array.from({ length: 4 }, (_, idx) => createMacroNeuronSprite(7300 + idx * 131, true));
+  SPRITES.macroMid = midBaked.map((b) => b.canvas);
+  SPRITES.macroMidTips = midBaked.map((b) => b.tips);
+  SPRITES.macroDeep = deepBaked.map((b) => b.canvas);
+  SPRITES.macroDeepTips = deepBaked.map((b) => b.tips);
 
   const heroA = buildHeroNeuron(
     NEURON_A.x,
@@ -627,16 +663,43 @@
         dist,
         ring,
         spriteIdx: Math.floor(rng() * (isDeep ? SPRITES.macroDeep.length : SPRITES.macroMid.length)),
-        size: isDeep ? 90 + rng() * 55 : 138 + rng() * 68,
+        size: isDeep ? 410 + rng() * 80 : 610 + rng() * 95,
         phase: rng() * Math.PI * 2
       });
     }
     return accepted;
   }
 
+  function getMacroNodeTip(node, isDeep, fromX, fromY) {
+    const tipPool = isDeep ? SPRITES.macroDeepTips[node.spriteIdx] : SPRITES.macroMidTips[node.spriteIdx];
+    let best = { x: node.x, y: node.y };
+    let bestD = Infinity;
+    for (let i = 0; i < tipPool.length; i++) {
+      const tx = node.x + tipPool[i].dx * node.size;
+      const ty = node.y + tipPool[i].dy * node.size;
+      const d = Math.hypot(tx - fromX, ty - fromY);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: tx, y: ty };
+      }
+    }
+    return best;
+  }
+
+  function getSomaHillock(ax, ay, bx, by, somaRadius) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    return {
+      x: ax + (dx / len) * somaRadius * 0.85,
+      y: ay + (dy / len) * somaRadius * 0.85
+    };
+  }
+
   function connectLayerEdges(rng, nodes, maxNeighborDist, minLinks, maxLinks, bendAmount, layerTag) {
     const edges = [];
     const seen = new Set();
+    const isDeep = layerTag === 'deep';
 
     for (let i = 0; i < nodes.length; i++) {
       const a = nodes[i];
@@ -662,10 +725,12 @@
         seen.add(key);
 
         const b = nodes[j];
-        const mx = (a.x + b.x) * 0.5;
-        const my = (a.y + b.y) * 0.5;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
+        const targetTip = getMacroNodeTip(b, isDeep, a.x, a.y);
+        const startPt = { x: a.x, y: a.y };
+        const mx = (startPt.x + targetTip.x) * 0.5;
+        const my = (startPt.y + targetTip.y) * 0.5;
+        const dx = targetTip.x - startPt.x;
+        const dy = targetTip.y - startPt.y;
         const len = Math.hypot(dx, dy) || 1;
         const bend = (rng() - 0.5) * bendAmount;
         const ring = Math.min(a.ring, b.ring);
@@ -674,17 +739,16 @@
           ? 0
           : clamp(0.08 + ring * 0.08 + rng() * 0.58, 0.08, 0.96);
 
-        const edgeIdx = edges.length;
         edges.push({
           layer: layerTag,
           aIdx: i,
           bIdx: j,
-          ax: a.x,
-          ay: a.y,
+          ax: startPt.x,
+          ay: startPt.y,
           cx: mx + (-dy / len) * bend,
           cy: my + (dx / len) * bend,
-          bx: b.x,
-          by: b.y,
+          bx: targetTip.x,
+          by: targetTip.y,
           ring,
           phase: rng(),
           speed: 0.24 + rng() * 0.38,
@@ -734,10 +798,11 @@
             bestTip = tip;
           }
         }
-        const mx = (bestTip.x + target.x) * 0.5;
-        const my = (bestTip.y + target.y) * 0.5;
-        const dx = target.x - bestTip.x;
-        const dy = target.y - bestTip.y;
+        const targetDendTip = getMacroNodeTip(target, false, bestTip.x, bestTip.y);
+        const mx = (bestTip.x + targetDendTip.x) * 0.5;
+        const my = (bestTip.y + targetDendTip.y) * 0.5;
+        const dx = targetDendTip.x - bestTip.x;
+        const dy = targetDendTip.y - bestTip.y;
         const len = Math.hypot(dx, dy) || 1;
         const bend = (rng() - 0.5) * 65;
         const isBaseline = k === 0 && heroId === 'B';
@@ -749,8 +814,8 @@
           ay: bestTip.y,
           cx: mx + (-dy / len) * bend,
           cy: my + (dx / len) * bend,
-          bx: target.x,
-          by: target.y,
+          bx: targetDendTip.x,
+          by: targetDendTip.y,
           ring: 0,
           phase: rng(),
           speed: 0.35 + rng() * 0.35,
@@ -1183,6 +1248,18 @@
       }
     }
 
+    // Advance all user-designated target pathways alongside the main pathway
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      if (!ce.isFused) {
+        ce.targetProgress = Math.min(1.0, ce.targetProgress + deltaP);
+        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.35 });
+      } else {
+        ce.myelin = Math.min(1.0, ce.myelin + deltaM);
+        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 2.1 });
+      }
+    }
+
     if (state.targetProgress < 0.995) {
       state.targetProgress = Math.min(1.0, state.targetProgress + deltaP);
       if (state.targetProgress >= 0.995) {
@@ -1442,51 +1519,103 @@
     return true;
   }
 
+  function getTargetDendriteSite(hit, fromX, fromY) {
+    if (hit.kind === 'heroB') {
+      let best = { x: TARGET_SITE.x, y: TARGET_SITE.y };
+      let bestD = Infinity;
+      for (const tip of heroB.tips) {
+        const d = Math.hypot(tip.x - fromX, tip.y - fromY);
+        if (d < bestD) { bestD = d; best = { x: tip.x, y: tip.y }; }
+      }
+      return best;
+    }
+    if (hit.kind === 'heroA' || hit.kind === 'heroOld') {
+      const hero = hit.kind === 'heroA' ? heroA : heroOld;
+      let best = { x: hit.x, y: hit.y };
+      let bestD = Infinity;
+      for (const tip of hero.tips) {
+        const d = Math.hypot(tip.x - fromX, tip.y - fromY);
+        if (d < bestD) { bestD = d; best = { x: tip.x, y: tip.y }; }
+      }
+      return best;
+    }
+    return getMacroNodeTip(hit.node, hit.kind === 'deep', fromX, fromY);
+  }
+
   function createCustomSynapse(nodeA, nodeB) {
     if (!nodeA || !nodeB || isSameNodeHit(nodeA, nodeB)) return;
     const existing = state.customEdges.find((ce) =>
-      (Math.hypot(ce.ax - nodeA.x, ce.ay - nodeA.y) < 8 && Math.hypot(ce.bx - nodeB.x, ce.by - nodeB.y) < 8) ||
-      (Math.hypot(ce.ax - nodeB.x, ce.ay - nodeB.y) < 8 && Math.hypot(ce.bx - nodeA.x, ce.by - nodeA.y) < 8)
+      (isSameNodeHit(ce.startHit, nodeA) && isSameNodeHit(ce.targetHit, nodeB)) ||
+      (isSameNodeHit(ce.startHit, nodeB) && isSameNodeHit(ce.targetHit, nodeA))
     );
     if (existing) {
-      existing.growth = 1;
-      state.macroSparks.push({ edge: existing, t: 0, reverse: false, speed: 1.75 });
-      state.ripples.push({ x: nodeB.x, y: nodeB.y, age: 0, maxAge: 1.0, isGold: true });
+      if (!existing.isFused) {
+        existing.targetProgress = Math.min(1.0, existing.targetProgress + 0.16);
+      } else {
+        existing.myelin = Math.min(1.0, existing.myelin + 0.24);
+      }
+      state.macroSparks.push({ edge: existing, t: 0, reverse: false, speed: 1.6 });
+      state.ripples.push({ x: existing.bx, y: existing.by, age: 0, maxAge: 1.0, isGold: false });
+      audio.playImpulse(existing.targetProgress);
       return;
     }
 
-    const mx = (nodeA.x + nodeB.x) * 0.5;
-    const my = (nodeA.y + nodeB.y) * 0.5;
-    const dx = nodeB.x - nodeA.x;
-    const dy = nodeB.y - nodeA.y;
+    const targetTip = getTargetDendriteSite(nodeB, nodeA.x, nodeA.y);
+    const startPt = { x: nodeA.x, y: nodeA.y };
+    const mx = (startPt.x + targetTip.x) * 0.5;
+    const my = (startPt.y + targetTip.y) * 0.5;
+    const dx = targetTip.x - startPt.x;
+    const dy = targetTip.y - startPt.y;
     const len = Math.hypot(dx, dy) || 1;
-    const bend = (Math.sin(nodeA.x * 0.03 + nodeB.y * 0.03) * 0.22) * Math.min(len, 600);
+    const bend = (Math.sin(startPt.x * 0.03 + targetTip.y * 0.03) * 0.22) * Math.min(len, 600);
 
+    // Designate B's dendrite tip as a new target for A: starts at 16% and requires practice to grow & connect!
     const edge = {
-      ax: nodeA.x,
-      ay: nodeA.y,
+      startHit: nodeA,
+      targetHit: nodeB,
+      ax: startPt.x,
+      ay: startPt.y,
       cx: mx + (-dy / len) * bend,
       cy: my + (dx / len) * bend,
-      bx: nodeB.x,
-      by: nodeB.y,
-      growth: 0.06,
+      bx: targetTip.x,
+      by: targetTip.y,
+      progress: 0.16,
+      targetProgress: 0.16,
+      growth: 0.16,
+      myelin: 0,
+      isFused: false,
+      fusionAge: 0,
       phase: Math.random(),
       speed: 0.55 + Math.random() * 0.35
     };
     state.customEdges.push(edge);
-    state.ripples.push({ x: nodeB.x, y: nodeB.y, age: 0, maxAge: 1.2, isGold: true });
+    state.ripples.push({ x: targetTip.x, y: targetTip.y, age: 0, maxAge: 1.1, isGold: false });
     if (nodeA.node) nodeA.node.activation = 1.0;
-    if (nodeB.node) nodeB.node.activation = 1.0;
-    state.macroSparks.push({ edge, t: 0, reverse: false, speed: 1.65 });
-    audio.playConnectedChord();
+    if (nodeB.node) nodeB.node.activation = 0.75;
+    state.macroSparks.push({ edge, t: 0, reverse: false, speed: 1.4 });
+    audio.playImpulse(0.24);
+    syncUI();
   }
 
   function stimulateNode(hit) {
     if (!hit) return;
     const now = performance.now();
-    state.ripples.push({ x: hit.x, y: hit.y, age: 0, maxAge: 1.15, isGold: state.goldMix > 0.5 });
+    state.ripples.push({ x: hit.x, y: hit.y, age: 0, maxAge: 1.15, isGold: false });
 
-    // Hebbian co-activation: if another neuron was fired recently, wire them together!
+    // Advance any custom target pathways attached to this neuron
+    for (let i = 0; i < state.customEdges.length; i++) {
+      const ce = state.customEdges[i];
+      if (isSameNodeHit(ce.startHit, hit) || isSameNodeHit(ce.targetHit, hit)) {
+        if (!ce.isFused) {
+          ce.targetProgress = Math.min(1.0, ce.targetProgress + 0.16);
+        } else {
+          ce.myelin = Math.min(1.0, ce.myelin + 0.24);
+        }
+        state.macroSparks.push({ edge: ce, t: 0, reverse: false, speed: 1.5 });
+      }
+    }
+
+    // Hebbian co-activation: if another neuron was fired recently, designate a new target pathway!
     if (state.lastFiredNode && !isSameNodeHit(state.lastFiredNode, hit) && (now - state.lastFiredTs) < 3800) {
       createCustomSynapse(state.lastFiredNode, hit);
     }
@@ -1933,9 +2062,9 @@
   }
 
   function drawDetourPathway(time) {
-    const goldT = state.goldMix;
-    const pulseFade = 1 - clamp(goldT * 1.45, 0, 1);
-    const baseAlpha = lerp(0.74, 0.58, goldT);
+    const goldT = 0;
+    const pulseFade = 1 - clamp(state.goldMix * 1.45, 0, 1);
+    const baseAlpha = lerp(0.74, 0.52, state.goldMix);
 
     ctx.save();
     ctx.globalAlpha = baseAlpha;
@@ -2242,20 +2371,20 @@
       ctx.restore();
     }
 
-    // Myelin Sheath Segments & Nodes of Ranvier (Steps 9-10)
+    // Myelin Sheath Segments & Nodes of Ranvier (unified luminous ice-cyan insulation)
     if (state.myelinLevel > 0.02) {
       const mAlpha = state.myelinLevel;
       const segsVisible = state.myelinLevel > 0.7 ? heroMyelinSegments.length : 3;
       ctx.save();
       for (let i = 0; i < segsVisible; i++) {
         const seg = heroMyelinSegments[i];
-        ctx.globalAlpha = mAlpha * 0.45;
-        ctx.strokeStyle = '#fef9c3';
+        ctx.globalAlpha = mAlpha * 0.48;
+        ctx.strokeStyle = '#e0f7ff';
         ctx.lineWidth = 18.5;
         ctx.stroke(seg.path);
 
         ctx.globalAlpha = mAlpha * 0.85;
-        ctx.strokeStyle = '#fbbf24';
+        ctx.strokeStyle = '#67e8f9';
         ctx.lineWidth = 13.5;
         ctx.stroke(seg.path);
 
@@ -2273,7 +2402,7 @@
 
     // Traveling Action Potential Impulses
     if (state.impulses.length > 0) {
-      const sprite = goldT > 0.5 ? SPRITES.sparkGold : SPRITES.sparkCyan;
+      const sprite = SPRITES.sparkCyan;
       const sprSize = state.myelinLevel > 0.4 ? 42 : 32;
       const half = sprSize * 0.5;
       for (let i = 0; i < state.impulses.length; i++) {
@@ -2342,13 +2471,13 @@
       const burstT = clamp(state.fusionAge / 1.35, 0, 1);
       const radius = 18 + burstT * 125;
       ctx.globalAlpha = Math.pow(1 - burstT, 1.5);
-      ctx.drawImage(SPRITES.burstGold, TARGET_SITE.x - radius, TARGET_SITE.y - radius, radius * 2, radius * 2);
+      ctx.drawImage(SPRITES.somaCyan, TARGET_SITE.x - radius, TARGET_SITE.y - radius, radius * 2, radius * 2);
       ctx.globalAlpha = 1;
     }
   }
 
   function drawMacroNetwork(time, viewMinX, viewMaxX, viewMinY, viewMaxY) {
-    const zoomAlpha = clamp(lerp(1.0, 0.48, (state.camZoom - 0.35) / 0.55), 0.48, 1.0);
+    const zoomAlpha = 1.0;
     const goldT = state.goldMix;
 
     ctx.save();
@@ -2375,7 +2504,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // 2) Connected edges (solid bioluminescent pathways)
+      // 2) Connected edges (3-layer luminous tube matching Hero & custom fibers)
       ctx.beginPath();
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
@@ -2385,11 +2514,20 @@
         ctx.moveTo(e.ax, e.ay);
         ctx.quadraticCurveTo(e.cx, e.cy, e.bx, e.by);
       }
-      ctx.strokeStyle = mixRgba([34, 211, 238], RGB_GOLD, goldT, (isDeep ? 0.28 : 0.56) * baseAlpha);
-      ctx.lineWidth = baseWidth + state.myelinLevel * (isDeep ? 0.6 : 1.3);
+      const mBoost = state.myelinLevel * (isDeep ? 1.2 : 2.2);
+      ctx.strokeStyle = `rgba(56, 217, 245, ${((isDeep ? 0.14 : 0.26) * baseAlpha).toFixed(3)})`;
+      ctx.lineWidth = (isDeep ? 5.8 : 10.5) + mBoost * 1.8;
       ctx.stroke();
 
-      // 3) Actively growing sprouts (0.05 <= growth < 0.99)
+      ctx.strokeStyle = `rgba(56, 217, 245, ${((isDeep ? 0.52 : 0.92) * baseAlpha).toFixed(3)})`;
+      ctx.lineWidth = (isDeep ? 2.4 : 4.2) + mBoost;
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(165, 243, 252, ${((isDeep ? 0.62 : 0.96) * baseAlpha).toFixed(3)})`;
+      ctx.lineWidth = (isDeep ? 1.0 : 1.75) + mBoost * 0.35;
+      ctx.stroke();
+
+      // 3) Actively growing sprouts (0.05 <= growth < 0.99, same 3-layer luminous style)
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
         if (e.growth < 0.05 || e.growth >= 0.99) continue;
@@ -2405,12 +2543,20 @@
         ctx.beginPath();
         ctx.moveTo(e.ax, e.ay);
         ctx.quadraticCurveTo(qx, qy, ex, ey);
-        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.72 * baseAlpha).toFixed(3)})`;
-        ctx.lineWidth = baseWidth;
+        ctx.strokeStyle = `rgba(56, 217, 245, ${((isDeep ? 0.14 : 0.26) * baseAlpha).toFixed(3)})`;
+        ctx.lineWidth = isDeep ? 5.8 : 10.5;
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(56, 217, 245, ${((isDeep ? 0.56 : 0.92) * baseAlpha).toFixed(3)})`;
+        ctx.lineWidth = isDeep ? 2.4 : 4.2;
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(165, 243, 252, ${((isDeep ? 0.65 : 0.96) * baseAlpha).toFixed(3)})`;
+        ctx.lineWidth = isDeep ? 1.0 : 1.75;
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(ex, ey, isDeep ? 2.4 : 3.4, 0, Math.PI * 2);
+        ctx.arc(ex, ey, isDeep ? 2.8 : 4.2, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(224, 247, 255, ${(0.95 * baseAlpha).toFixed(3)})`;
         ctx.fill();
       }
@@ -2434,27 +2580,26 @@
     drawEdgeGroup(macroNet.midEdges, false);
     drawEdgeGroup(macroNet.bridgeEdges, false);
 
-    // Mid nodes
+    // Mid nodes (full 100% brightness & crispness, identical to Hero neurons)
     for (let i = 0; i < macroNet.midNodes.length; i++) {
       const n = macroNet.midNodes[i];
       const pad = n.size * 0.6;
       if (n.x + pad < viewMinX || n.x - pad > viewMaxX || n.y + pad < viewMinY || n.y - pad > viewMaxY) continue;
       const act = n.activation || 0;
-      const shimmer = 0.86 + 0.14 * Math.sin(time * 2.0 + n.phase);
-      ctx.globalAlpha = clamp(zoomAlpha * (0.68 + act * 0.32) * shimmer, 0, 1);
+      ctx.globalAlpha = 1.0;
       const half = n.size * 0.5;
       ctx.drawImage(SPRITES.macroMid[n.spriteIdx], n.x - half, n.y - half, n.size, n.size);
 
       if (act > 0.08) {
         ctx.globalAlpha = act * 0.65 * zoomAlpha;
         const r = n.size * (0.45 + (1 - act) * 0.25);
-        ctx.drawImage(goldT > 0.5 ? SPRITES.somaGold : SPRITES.somaCyan, n.x - r, n.y - r, r * 2, r * 2);
+        ctx.drawImage(SPRITES.somaCyan, n.x - r, n.y - r, r * 2, r * 2);
       }
     }
     ctx.globalAlpha = 1;
 
     // Ambient action potentials traveling ONLY along connected edges
-    const pulseSprite = goldT > 0.5 ? SPRITES.sparkGold : SPRITES.sparkCyan;
+    const pulseSprite = SPRITES.sparkCyan;
     const allE = macroNet.allEdges;
     for (let i = 0; i < allE.length; i += 2) {
       const e = allE[i];
@@ -2478,7 +2623,7 @@
       const px = mt * mt * e.ax + 2 * mt * t * e.cx + t * t * e.bx;
       const py = mt * mt * e.ay + 2 * mt * t * e.cy + t * t * e.by;
       ctx.globalAlpha = 0.96;
-      ctx.drawImage(SPRITES.sparkGold, px - 13, py - 13, 26, 26);
+      ctx.drawImage(SPRITES.sparkCyan, px - 13, py - 13, 26, 26);
     }
     ctx.globalAlpha = 1;
 
@@ -2489,14 +2634,12 @@
       const radius = 24 + p * 210;
       ctx.beginPath();
       ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = rp.isGold
-        ? `rgba(251, 191, 36, ${(1 - p) * 0.72})`
-        : `rgba(34, 211, 238, ${(1 - p) * 0.78})`;
+      ctx.strokeStyle = `rgba(56, 217, 245, ${(1 - p) * 0.78})`;
       ctx.lineWidth = 2.6 * (1 - p * 0.5);
       ctx.stroke();
     }
 
-    // User-created & Hebbian custom synapses (any neuron to any neuron!)
+    // User-designated target pathways (unified cyan color matching all cell bodies & fibers)
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];
       const t = ce.growth;
@@ -2506,54 +2649,100 @@
       const ex = mt * mt * ce.ax + 2 * mt * t * ce.cx + t * t * ce.bx;
       const ey = mt * mt * ce.ay + 2 * mt * t * ce.cy + t * t * ce.by;
 
+      // Target beacon at destination neuron while still growing
+      if (!ce.isFused) {
+        const pulse = (time * 0.75 + ce.phase) % 1;
+        ctx.beginPath();
+        ctx.arc(ce.bx, ce.by, 14 + pulse * 22, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(56, 217, 245, ${(1 - pulse) * 0.52})`;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(ce.bx, ce.by, 12, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(224, 247, 255, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
       ctx.beginPath();
       ctx.moveTo(ce.ax, ce.ay);
       ctx.quadraticCurveTo(qx, qy, ex, ey);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.32)';
-      ctx.lineWidth = 8.5;
+      ctx.strokeStyle = 'rgba(56, 217, 245, 0.28)';
+      ctx.lineWidth = 9.5 + ce.myelin * 5.0;
       ctx.stroke();
 
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(56, 217, 245, 0.94)';
+      ctx.lineWidth = 3.8 + ce.myelin * 2.4;
       ctx.stroke();
 
-      if (t < 0.99) {
+      ctx.strokeStyle = 'rgba(165, 243, 252, 0.98)';
+      ctx.lineWidth = 1.6 + ce.myelin * 0.8;
+      ctx.stroke();
+
+      if (!ce.isFused) {
+        // Beating growth cone at the tip
+        const dx = ex - qx;
+        const dy = ey - qy;
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.drawImage(SPRITES.sparkCyan, -18, -18, 36, 36);
+        ctx.strokeStyle = 'rgba(224, 247, 255, 0.9)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.arc(ex, ey, 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
+        for (let f = -2; f <= 2; f++) {
+          const fa = f * 0.34 + Math.sin(time * 4.5 + f) * 0.1;
+          const fl = 12 + Math.sin(time * 5.2 + f * 1.3) * 4;
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(fa) * fl, Math.sin(fa) * fl);
+        }
+        ctx.stroke();
+        ctx.restore();
       } else {
-        const pt = (time * ce.speed + ce.phase) % 1;
+        if (ce.fusionAge < 1.35) {
+          const burstT = clamp(ce.fusionAge / 1.35, 0, 1);
+          const br = 18 + burstT * 110;
+          ctx.globalAlpha = Math.pow(1 - burstT, 1.5);
+          ctx.drawImage(SPRITES.somaCyan, ce.bx - br, ce.by - br, br * 2, br * 2);
+          ctx.globalAlpha = 1;
+        }
+        const pt = (time * (ce.speed + ce.myelin * 0.9) + ce.phase) % 1;
         const pmt = 1 - pt;
         const px = pmt * pmt * ce.ax + 2 * pmt * pt * ce.cx + pt * pt * ce.bx;
         const py = pmt * pmt * ce.ay + 2 * pmt * pt * ce.cy + pt * pt * ce.by;
-        ctx.drawImage(SPRITES.sparkGold, px - 12, py - 12, 24, 24);
+        ctx.drawImage(SPRITES.sparkCyan, px - 12, py - 12, 24, 24);
       }
     }
 
-    // Live drag-to-wire axon preview
+    // Live drag-to-wire target designation preview (snaps to target dendrite tip!)
     if (state.wireDrag.active && state.wireDrag.startNode) {
       const sn = state.wireDrag.startNode;
-      const tx = state.wireDrag.targetNode ? state.wireDrag.targetNode.x : state.wireDrag.worldX;
-      const ty = state.wireDrag.targetNode ? state.wireDrag.targetNode.y : state.wireDrag.worldY;
-      const mx = (sn.x + tx) * 0.5;
-      const my = (sn.y + ty) * 0.5;
-      const dx = tx - sn.x;
-      const dy = ty - sn.y;
+      const tipDest = state.wireDrag.targetNode
+        ? getTargetDendriteSite(state.wireDrag.targetNode, sn.x, sn.y)
+        : { x: state.wireDrag.worldX, y: state.wireDrag.worldY };
+      const startPt = { x: sn.x, y: sn.y };
+      const tx = tipDest.x;
+      const ty = tipDest.y;
+      const mx = (startPt.x + tx) * 0.5;
+      const my = (startPt.y + ty) * 0.5;
+      const dx = tx - startPt.x;
+      const dy = ty - startPt.y;
       const len = Math.hypot(dx, dy) || 1;
-      const bend = Math.sin(sn.x * 0.03 + ty * 0.03) * 0.2 * Math.min(len, 600);
+      const bend = Math.sin(startPt.x * 0.03 + ty * 0.03) * 0.2 * Math.min(len, 600);
       const cx = mx + (-dy / len) * bend;
       const cy = my + (dx / len) * bend;
 
       ctx.beginPath();
-      ctx.moveTo(sn.x, sn.y);
+      ctx.moveTo(startPt.x, startPt.y);
       ctx.quadraticCurveTo(cx, cy, tx, ty);
-      ctx.strokeStyle = state.wireDrag.targetNode ? 'rgba(251, 191, 36, 0.88)' : 'rgba(34, 211, 238, 0.85)';
-      ctx.lineWidth = 3.6 / Math.max(0.22, state.camZoom);
+      ctx.strokeStyle = state.wireDrag.targetNode ? 'rgba(165, 243, 252, 0.92)' : 'rgba(56, 217, 245, 0.72)';
+      ctx.lineWidth = 3.2 / Math.max(0.22, state.camZoom);
       ctx.stroke();
 
       const tipR = (state.wireDrag.targetNode ? 22 : 15) / Math.max(0.25, state.camZoom);
-      ctx.drawImage(state.wireDrag.targetNode ? SPRITES.sparkGold : SPRITES.sparkCyan, tx - tipR, ty - tipR, tipR * 2, tipR * 2);
+      ctx.drawImage(SPRITES.sparkCyan, tx - tipR, ty - tipR, tipR * 2, tipR * 2);
     }
 
     // Hebbian primed neuron ring (click another neuron to wire!)
@@ -2783,8 +2972,21 @@
     }
     for (let i = 0; i < state.customEdges.length; i++) {
       const ce = state.customEdges[i];
-      if (ce.growth < 1) ce.growth = Math.min(1, ce.growth + dt * 2.8);
-      if (ce.growth >= 0.99) connectedCount++;
+      if (state.mode === 'auto' && !state.isPaused) {
+        if (!ce.isFused) ce.targetProgress = Math.min(1.0, ce.targetProgress + dt * 0.048);
+        else ce.myelin = Math.min(1.0, ce.myelin + dt * 0.075);
+      }
+      ce.growth = ce.isFused ? 1.0 : lerp(ce.growth, ce.targetProgress, 1 - Math.exp(-dt * 4.4));
+      if (!ce.isFused && ce.growth >= 0.99) {
+        ce.isFused = true;
+        ce.growth = 1.0;
+        ce.fusionAge = 0;
+        audio.playConnectedChord();
+      }
+      if (ce.isFused) {
+        ce.fusionAge += dt;
+        connectedCount++;
+      }
     }
     const newConnPct = Math.min(100, Math.round((connectedCount / macroNet.totalEdges) * 100));
     if (newConnPct !== state.networkConnPct) {
@@ -2850,9 +3052,9 @@
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
     if (state.goldMix > 0.02) {
-      ctx.globalAlpha = 0.22 * state.goldMix;
+      ctx.globalAlpha = 0.18 * state.goldMix;
       const gR = Math.max(state.viewW, state.viewH) * 0.55;
-      ctx.drawImage(SPRITES.somaGold, state.viewW * 0.5 - gR, state.stageCenterY - gR, gR * 2, gR * 2);
+      ctx.drawImage(SPRITES.somaCyan, state.viewW * 0.5 - gR, state.stageCenterY - gR, gR * 2, gR * 2);
       ctx.globalAlpha = 1;
     }
 
@@ -2898,10 +3100,10 @@
     drawMacroNetwork(timeSec, viewMinX, viewMaxX, viewMinY, viewMaxY);
     drawDetourPathway(timeSec);
     drawOldHabitPathway(timeSec);
-    drawHeroNeuron(heroB, timeSec, state.goldMix, true);
-    drawHeroNeuron(heroA, timeSec, state.goldMix, false);
+    drawHeroNeuron(heroB, timeSec, 0, true);
+    drawHeroNeuron(heroA, timeSec, 0, false);
     drawTargetBeacon(timeSec);
-    drawGrowingAxonAndCone(timeSec, state.goldMix);
+    drawGrowingAxonAndCone(timeSec, 0);
     drawSynapseInset(timeSec);
 
     ctx.restore();
