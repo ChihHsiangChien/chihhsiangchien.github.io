@@ -2401,6 +2401,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 // Initialize default view
 setCellMode('animal', true);
 updateCutawayPlanes();

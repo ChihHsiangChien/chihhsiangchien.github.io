@@ -54,7 +54,7 @@
   // 畫布尺寸與版面分層比例
   let W = 960;
   let H = 640;
-  let dpr = window.devicePixelRatio || 1;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   // 垂直區域座標 (隨 resize 更新)
   let Y = {
@@ -141,7 +141,7 @@
     const rect = wrapper.getBoundingClientRect();
     W = Math.max(680, rect.width);
     H = Math.max(500, rect.height);
-    dpr = window.devicePixelRatio || 1;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1917,15 +1917,12 @@
 
   let lastTouchEnd = 0;
   document.addEventListener('touchend', (e) => {
+    if (e.target.closest('button, input, select, textarea, a')) return;
     const now = performance.now();
     if (now - lastTouchEnd <= 320) {
       e.preventDefault();
     }
     lastTouchEnd = now;
-  }, { passive: false });
-
-  document.addEventListener('gesturestart', (e) => {
-    e.preventDefault();
   }, { passive: false });
 
   window.addEventListener('resize', resizeCanvas);

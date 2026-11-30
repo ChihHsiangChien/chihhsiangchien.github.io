@@ -1611,7 +1611,7 @@
   // =========================================================================
 
   function render(now) {
-    const dt = (now - state.lastTime) / 1000;
+    const dt = Math.min(0.05, Math.max(0, (now - state.lastTime) / 1000));
     state.lastTime = now;
 
     // 平滑插值氣孔開度
@@ -4501,38 +4501,20 @@
       rootToShootBtn.onclick = () => remobilizeRootNutrient('shoot');
     }
 
-    // 防止平板與觸控裝置連續點擊造成視窗放大 (Double-tap to zoom)
-    let lastTouchEndTime = 0;
+    // 防止平板與觸控裝置雙擊放大 (Double-tap to zoom)
+    document.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+
     document.addEventListener('touchend', (e) => {
-      const now = Date.now();
-      if (now - lastTouchEndTime <= 350) {
-        e.preventDefault();
-        const btn = e.target.closest('button, [role="button"], a');
-        if (btn && typeof btn.click === 'function') {
-          btn.click();
-        }
-      }
-      lastTouchEndTime = now;
-    }, { passive: false });
-
-    // 防止非畫布區域的平板多指觸控縮放 (Pinch-to-zoom)
-    document.addEventListener('touchstart', (e) => {
+      if (e.target && e.target.closest('button, input, select, textarea, a, label, [role="button"]')) return;
       if (e.target === canvas || canvas.contains(e.target)) return;
-      if (e.touches && e.touches.length > 1) {
+      const now = Date.now();
+      if (now - (window.__lastPhotoTap || 0) <= 350) {
         e.preventDefault();
       }
+      window.__lastPhotoTap = now;
     }, { passive: false });
-
-    // 防止 Safari 專屬手勢事件縮放視窗 (畫布手勢由 touchmove 自行管理)
-    document.addEventListener('gesturestart', (e) => {
-      if (e.target !== canvas) e.preventDefault();
-    });
-    document.addEventListener('gesturechange', (e) => {
-      if (e.target !== canvas) e.preventDefault();
-    });
-    document.addEventListener('gestureend', (e) => {
-      if (e.target !== canvas) e.preventDefault();
-    });
   }
 
   function updateFateButtons() {

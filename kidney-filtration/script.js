@@ -106,24 +106,32 @@ document.addEventListener('DOMContentLoaded', () => {
         applyTransform();
     }
 
-    visualizationBox.addEventListener('mousedown', (e) => {
-        if (e.button === 0) {
-            isDragging = true;
-            startPointerX = e.clientX - panX;
-            startPointerY = e.clientY - panY;
-        }
+    let activePointerId = null;
+    visualizationBox.addEventListener('dblclick', (e) => e.preventDefault());
+
+    visualizationBox.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        activePointerId = e.pointerId;
+        if (visualizationBox.setPointerCapture) visualizationBox.setPointerCapture(e.pointerId);
+        isDragging = true;
+        startPointerX = e.clientX - panX;
+        startPointerY = e.clientY - panY;
     });
 
-    window.addEventListener('mousemove', (e) => {
-        if (!isDragging) return;
+    visualizationBox.addEventListener('pointermove', (e) => {
+        if (!isDragging || e.pointerId !== activePointerId) return;
         panX = e.clientX - startPointerX;
         panY = e.clientY - startPointerY;
         applyTransform();
     });
 
-    window.addEventListener('mouseup', () => {
+    const endDrag = (e) => {
+        if (e.pointerId !== activePointerId) return;
         isDragging = false;
-    });
+        activePointerId = null;
+    };
+    visualizationBox.addEventListener('pointerup', endDrag);
+    visualizationBox.addEventListener('pointercancel', endDrag);
 
     visualizationBox.addEventListener('wheel', (e) => {
         e.preventDefault();

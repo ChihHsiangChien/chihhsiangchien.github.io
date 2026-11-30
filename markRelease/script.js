@@ -383,16 +383,17 @@ resetBtn.addEventListener('click', () => {
 
 });
 
-// 避免iOS雙擊使畫面縮放
-document.addEventListener('gesturestart', function (e) {
+// 避免iOS雙擊使畫面縮放（排除互動表單與按鈕）
+document.addEventListener('dblclick', function (e) {
   e.preventDefault();
 });
 
 let lastTouchEnd = 0;
 document.addEventListener('touchend', function (e) {
-  const now = (new Date()).getTime();
+  if (e.target.closest('button, input, select, textarea, a')) return;
+  const now = Date.now();
   if (now - lastTouchEnd <= 300) {
       e.preventDefault();
   }
   lastTouchEnd = now;
-}, false);
+}, { passive: false });

@@ -985,21 +985,12 @@ class DigestGame {
   }
 
   initTouchSafeguards() {
-    // 1. Prevent iOS gesture zooming (pinch-to-zoom)
-    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
-    document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
-    document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+    // 1. Prevent double-tap zoom without locking global pinch-zoom (avoids zoom deadlock)
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
-    // 2. Prevent multi-touch pinch gestures
-    document.addEventListener('touchmove', (e) => {
-      if (e.touches && e.touches.length > 1) {
-        e.preventDefault();
-      }
-    }, { passive: false });
-
-    // 3. Prevent double-tap to zoom on entire page
     let lastTouchEnd = 0;
     document.addEventListener('touchend', (e) => {
+      if (e.target && e.target.closest('button, input, select, textarea, a')) return;
       const now = performance.now();
       if (now - lastTouchEnd <= 320) {
         if (e.cancelable) e.preventDefault();
@@ -1007,7 +998,7 @@ class DigestGame {
       lastTouchEnd = now;
     }, { passive: false });
 
-    // 4. Ensure viewport stays locked at (0, 0) so controls and HUD are never cropped or scrolled away
+    // 2. Ensure viewport stays locked at (0, 0) so controls and HUD are never cropped or scrolled away
     window.addEventListener('scroll', () => {
       if (window.scrollX !== 0 || window.scrollY !== 0) {
         window.scrollTo(0, 0);
@@ -1017,7 +1008,7 @@ class DigestGame {
 
   resizeCanvas() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(rect.width * dpr);
     this.canvas.height = Math.round(rect.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

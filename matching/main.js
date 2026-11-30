@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 // 將文字中的 \n 或 \n 轉成 <br>
 function formatCardText(str) {
 	return String(str).replace(/\\n|\n/g, '<br>');

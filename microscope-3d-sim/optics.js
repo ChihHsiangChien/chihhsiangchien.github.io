@@ -362,6 +362,13 @@ export class OpticsView {
     const startDrag = (ev) => {
       if (!this._lastState) return;
       ev.preventDefault();
+    let dragPointerId = null;
+    const startDrag = (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ev.preventDefault();
+      if (!this._lastState) return;
+      dragPointerId = ev.pointerId;
+      if (this.slideCanvas.setPointerCapture) this.slideCanvas.setPointerCapture(ev.pointerId);
       const pos = getPos(ev);
       this._draggingSlide = true;
       this._dragStart = {
@@ -374,7 +381,7 @@ export class OpticsView {
     };
 
     const moveDrag = (ev) => {
-      if (!this._draggingSlide || !this._lastState) return;
+      if (!this._draggingSlide || !this._lastState || ev.pointerId !== dragPointerId) return;
       ev.preventDefault();
       const pos = getPos(ev);
       const pxPerUnit = this._getSlideCanvasScale();
@@ -387,18 +394,19 @@ export class OpticsView {
       }
     };
 
-    const endDrag = () => {
+    const endDrag = (ev) => {
+      if (ev && dragPointerId !== null && ev.pointerId !== dragPointerId) return;
       if (!this._draggingSlide) return;
       this._draggingSlide = false;
+      dragPointerId = null;
       this.slideCanvas.style.cursor = 'grab';
     };
 
-    this.slideCanvas.addEventListener('mousedown', startDrag);
-    this.slideCanvas.addEventListener('touchstart', startDrag, { passive: false });
-    window.addEventListener('mousemove', moveDrag);
-    window.addEventListener('touchmove', moveDrag, { passive: false });
-    window.addEventListener('mouseup', endDrag);
-    window.addEventListener('touchend', endDrag);
+    this.slideCanvas.addEventListener('dblclick', (e) => e.preventDefault());
+    this.slideCanvas.addEventListener('pointerdown', startDrag);
+    this.slideCanvas.addEventListener('pointermove', moveDrag);
+    this.slideCanvas.addEventListener('pointerup', endDrag);
+    this.slideCanvas.addEventListener('pointercancel', endDrag);
   }
 
   _getSlideCanvasScale() {

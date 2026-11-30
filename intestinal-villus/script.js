@@ -1471,7 +1471,7 @@
   // ==========================================
   function resizeCanvas() {
     const rect = wrapper.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = rect.width * dpr;
     canvas.height = rect.height * dpr;
 
@@ -1484,7 +1484,7 @@
 
   function clientToVirtual(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cx = (clientX - rect.left) * dpr;
     const cy = (clientY - rect.top) * dpr;
     return {
@@ -1612,15 +1612,12 @@
 
   let lastTouchEndTime = 0;
   document.addEventListener('touchend', e => {
+    if (e.target.closest('button, input, select, textarea, a')) return;
     const now = Date.now();
     if (now - lastTouchEndTime <= 320) {
       e.preventDefault();
     }
     lastTouchEndTime = now;
-  }, { passive: false });
-
-  document.addEventListener('gesturestart', e => {
-    e.preventDefault();
   }, { passive: false });
 
   // 綁定右側控制面板按鈕

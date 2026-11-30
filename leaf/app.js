@@ -23,6 +23,7 @@ class LeafApp {
     this.leaf = new LeafModel(this.scene);
 
     // 射線檢測
+    document.addEventListener('dblclick', (e) => e.preventDefault());
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
 

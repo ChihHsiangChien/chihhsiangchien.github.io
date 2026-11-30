@@ -7,6 +7,9 @@ class ColorPerceptionGame {
         this.timeLeft = 10;
         this.isPlaying = false;
         this.timer = null;
+        this.slowTimeout = null;
+        this.hintTimeout = null;
+        this.hintCooldownTimeout = null;
         this.differentIndex = -1;
         this.targetLevel = 10; // WIN condition level
         this.gameBoard = document.getElementById('gameBoard');
@@ -26,6 +29,7 @@ class ColorPerceptionGame {
         this.pauseButton.addEventListener('click', () => this.togglePause());
         this.hintButton.addEventListener('click', () => this.showHint());
         this.slowButton.addEventListener('click', () => this.slowTime());
+        document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
         this.initDifficulty();
     }
@@ -117,6 +121,7 @@ class ColorPerceptionGame {
 
     startGame() {
         if (this.isPlaying) return;
+        this.clearActionTimeouts();
         this.isPlaying = true;
         this.score = 0;
         this.level = 1;
@@ -177,11 +182,13 @@ class ColorPerceptionGame {
         } else {
             this.lives--;
             const swatches = this.gameBoard.children;
-            swatches[index].style.border = '3px solid red';
-            swatches[this.differentIndex].style.border = '3px solid green';
+            const wrongSwatch = swatches[index];
+            const targetSwatch = swatches[this.differentIndex];
+            if (wrongSwatch) wrongSwatch.style.border = '3px solid red';
+            if (targetSwatch) targetSwatch.style.border = '3px solid green';
             setTimeout(() => {
-                swatches[index].style.border = 'none';
-                swatches[this.differentIndex].style.border = 'none';
+                if (wrongSwatch) wrongSwatch.style.border = 'none';
+                if (targetSwatch) targetSwatch.style.border = 'none';
             }, 1000);
             if (this.lives <= 0) {
                 this.gameOver();
@@ -200,17 +207,34 @@ class ColorPerceptionGame {
         }
     }
 
+    clearActionTimeouts() {
+        clearTimeout(this.slowTimeout);
+        clearTimeout(this.hintTimeout);
+        clearTimeout(this.hintCooldownTimeout);
+        this.slowTimeout = null;
+        this.hintTimeout = null;
+        this.hintCooldownTimeout = null;
+    }
+
     showHint() {
+        if (!this.isPlaying) return;
         const swatches = this.gameBoard.children;
-        swatches[this.differentIndex].classList.add('different');
-        setTimeout(() => {
-            swatches[this.differentIndex].classList.remove('different');
+        const target = swatches[this.differentIndex];
+        if (!target) return;
+        target.classList.add('different');
+        clearTimeout(this.hintTimeout);
+        this.hintTimeout = setTimeout(() => {
+            target.classList.remove('different');
         }, 1000);
         this.hintButton.disabled = true;
-        setTimeout(() => { this.hintButton.disabled = false; }, 5000);
+        clearTimeout(this.hintCooldownTimeout);
+        this.hintCooldownTimeout = setTimeout(() => {
+            if (this.isPlaying) this.hintButton.disabled = false;
+        }, 5000);
     }
 
     slowTime() {
+        if (!this.isPlaying) return;
         clearInterval(this.timer);
         this.timer = setInterval(() => {
             if (this.timeLeft > 0) {
@@ -221,7 +245,9 @@ class ColorPerceptionGame {
             }
         }, 2000);
         this.slowButton.disabled = true;
-        setTimeout(() => {
+        clearTimeout(this.slowTimeout);
+        this.slowTimeout = setTimeout(() => {
+            if (!this.isPlaying) return;
             clearInterval(this.timer);
             this.startTimer();
             this.slowButton.disabled = false;
@@ -243,6 +269,7 @@ class ColorPerceptionGame {
 
     gameOver() {
         clearInterval(this.timer);
+        this.clearActionTimeouts();
         this.isPlaying = false;
         this.startButton.disabled = false;
         this.pauseButton.disabled = true;
@@ -256,6 +283,7 @@ class ColorPerceptionGame {
 
     gameWin() {
         clearInterval(this.timer);
+        this.clearActionTimeouts();
         this.isPlaying = false;
         this.startButton.disabled = false;
         this.pauseButton.disabled = true;

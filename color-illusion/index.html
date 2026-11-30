@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>色彩錯覺配對遊戲</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,6 +20,7 @@
     body {
       margin: 0;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       font-family: 'Space Grotesk', 'Noto Sans TC', sans-serif;
       background: var(--bg);
@@ -27,8 +28,11 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 12px;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       gap: 8px;
+      touch-action: manipulation;
+      -webkit-user-select: none;
+      user-select: none;
     }
     h1 {
       margin: 0;
@@ -101,8 +105,9 @@
     .grid {
       display: grid;
       gap: 8px;
-      width: min(100%, calc(100vh - 280px));
+      width: min(100%, calc(100dvh - 280px));
       aspect-ratio: 1;
+      touch-action: none;
     }
     .cell {
       position: relative;
@@ -272,11 +277,18 @@
     let targets = new Set();
     let selections = [];
     let playing = false;
+    let isTransitioning = false;
+    let levelTransitionTimeout = null;
 
     startBtn.addEventListener('click', startGame);
     restartBtn.addEventListener('click', startGame);
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('pointerdown', () => { getCtx(); }, { once: true });
 
     function startGame() {
+      clearTimeout(levelTransitionTimeout);
+      levelTransitionTimeout = null;
+      isTransitioning = false;
       currentLevel = 0;
       score = 0;
       playing = true;
@@ -359,7 +371,7 @@
     }
 
     function handleSelect(cell) {
-      if (!playing || timeLeft <= 0) return;
+      if (!playing || isTransitioning || timeLeft <= 0) return;
       const idx = Number(cell.dataset.index);
       if (selections.includes(idx)) return;
       selections.push(idx);
@@ -372,6 +384,7 @@
         const pickedCells = selections.map(i => document.querySelector(`[data-index="${i}"]`)).filter(Boolean);
         const ok = targets.has(first) && targets.has(second);
         if (ok) {
+          isTransitioning = true;
           score += 120 + Math.round(timeLeft * 6) + currentLevel * 12;
           scoreEl.textContent = score;
           statusEl.textContent = '太棒了！進入下一關';
@@ -379,7 +392,10 @@
           sequence([[820, 0.12, 0.2, 'sine'], [980, 0.14, 0.22, 'sine', 0.02], [1240, 0.16, 0.22, 'triangle', 0.04]]);
           const animDuration = showComparison(pickedCells, true);
           currentLevel += 1;
-          setTimeout(() => nextLevel(), Math.max(420, animDuration));
+          levelTransitionTimeout = setTimeout(() => {
+            isTransitioning = false;
+            if (playing) nextLevel();
+          }, Math.max(420, animDuration));
         } else {
           timeLeft = Math.max(0, timeLeft - 3.5);
           updateTimeUI();
@@ -400,6 +416,8 @@
 
     function endGame(win) {
       playing = false;
+      isTransitioning = false;
+      clearTimeout(levelTransitionTimeout);
       clearInterval(timer);
       stateEl.textContent = win ? '全部破關！' : '時間到';
       statusEl.textContent = win ? '完成所有關卡！按下重來再挑戰。' : '未及時選出，試著再來一次。';

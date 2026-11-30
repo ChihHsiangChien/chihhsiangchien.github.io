@@ -54,7 +54,7 @@ class BoneManager {
         
         // 调整画布容器大小以匹配画布
         this.canvasContainer.style.width = '100%';
-        this.canvasContainer.style.height = '100vh';
+        this.canvasContainer.style.height = '100dvh';
         this.canvasContainer.style.margin = '0';
         
         // 添加窗口大小改变和屏幕方向变化事件监听器
@@ -251,6 +251,7 @@ class BoneManager {
         document.addEventListener('touchcancel', this.handleTouchEnd.bind(this));
         
         // 禁用移动设备上的默认触摸行为（如滚动、缩放）
+        document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
         this.canvas.addEventListener('touchstart', function(e) {
             e.preventDefault();
         }, { passive: false });

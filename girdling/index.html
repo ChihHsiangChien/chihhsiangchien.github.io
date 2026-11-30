@@ -14,6 +14,12 @@
       font-family: 'Noto Sans TC', 'Inter', sans-serif;
       background-color: #0b1120;
       color: #f8fafc;
+      height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    #treeCanvas {
+      touch-action: none;
     }
 
     input[type="range"] {
@@ -521,7 +527,7 @@
 
     function resizeCanvas() {
       const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = rect.width * dpr;
       canvas.height = rect.height * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -577,29 +583,85 @@
       resizeCanvas();
     });
 
-    // Mouse Pan & Zoom
-    canvas.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      view.isDragging = true;
-      view.dragStartX = e.clientX - view.x;
-      view.dragStartY = e.clientY - view.y;
-      canvas.classList.remove('cursor-grab');
-      canvas.classList.add('cursor-grabbing');
+    // Pointer Events Pan & Pinch-Zoom (supports mouse + multi-touch without duplication)
+    const activePointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchStartCenter = { x: 0, y: 0 };
+
+    canvas.addEventListener('dblclick', (e) => {
+      e.preventDefault();
     });
 
-    window.addEventListener('mousemove', (e) => {
-      if (!view.isDragging) return;
-      view.x = e.clientX - view.dragStartX;
-      view.y = e.clientY - view.dragStartY;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        view.isDragging = true;
+        view.dragStartX = e.clientX - view.x;
+        view.dragStartY = e.clientY - view.y;
+        canvas.classList.remove('cursor-grab');
+        canvas.classList.add('cursor-grabbing');
+      } else if (activePointers.size === 2) {
+        view.isDragging = false;
+        const pts = Array.from(activePointers.values());
+        pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchStartScale = view.scale;
+        const rect = canvas.getBoundingClientRect();
+        pinchStartCenter = {
+          x: (pts[0].x + pts[1].x) / 2 - rect.left,
+          y: (pts[0].y + pts[1].y) / 2 - rect.top
+        };
+      }
     });
 
-    window.addEventListener('mouseup', () => {
-      if (view.isDragging) {
+    canvas.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1 && view.isDragging) {
+        view.x = e.clientX - view.dragStartX;
+        view.y = e.clientY - view.dragStartY;
+      } else if (activePointers.size === 2 && pinchStartDist > 0) {
+        const pts = Array.from(activePointers.values());
+        const currentDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const factor = currentDist / pinchStartDist;
+        const newScale = Math.max(view.minScale, Math.min(view.maxScale, pinchStartScale * factor));
+        const wx = (pinchStartCenter.x - view.x) / view.scale;
+        const wy = (pinchStartCenter.y - view.y) / view.scale;
+        view.scale = newScale;
+        view.x = pinchStartCenter.x - wx * view.scale;
+        view.y = pinchStartCenter.y - wy * view.scale;
+        updateZoomBadge();
+      }
+    });
+
+    function endPointer(e) {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.delete(e.pointerId);
+      }
+      if (canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
+      if (activePointers.size < 2) {
+        pinchStartDist = 0;
+      }
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        view.isDragging = true;
+        view.dragStartX = remaining.x - view.x;
+        view.dragStartY = remaining.y - view.y;
+      } else if (activePointers.size === 0) {
         view.isDragging = false;
         canvas.classList.remove('cursor-grabbing');
         canvas.classList.add('cursor-grab');
       }
-    });
+    }
+
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -609,54 +671,6 @@
       const factor = e.deltaY < 0 ? 1.14 : 0.88;
       zoomAt(mouseX, mouseY, factor);
     }, { passive: false });
-
-    // Touch Pinch & Pan
-    let touchStartDist = 0;
-    let touchStartScale = 1;
-    let touchStartCenter = { x: 0, y: 0 };
-
-    canvas.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        view.isDragging = true;
-        view.dragStartX = e.touches[0].clientX - view.x;
-        view.dragStartY = e.touches[0].clientY - view.y;
-      } else if (e.touches.length === 2) {
-        view.isDragging = false;
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        touchStartDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-        touchStartScale = view.scale;
-        const rect = canvas.getBoundingClientRect();
-        touchStartCenter = {
-          x: (t1.clientX + t2.clientX) / 2 - rect.left,
-          y: (t1.clientY + t2.clientY) / 2 - rect.top
-        };
-      }
-    }, { passive: true });
-
-    canvas.addEventListener('touchmove', (e) => {
-      if (e.touches.length === 1 && view.isDragging) {
-        view.x = e.touches[0].clientX - view.dragStartX;
-        view.y = e.touches[0].clientY - view.dragStartY;
-      } else if (e.touches.length === 2 && touchStartDist > 0) {
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const currentDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-        const factor = currentDist / touchStartDist;
-        const newScale = Math.max(view.minScale, Math.min(view.maxScale, touchStartScale * factor));
-        const wx = (touchStartCenter.x - view.x) / view.scale;
-        const wy = (touchStartCenter.y - view.y) / view.scale;
-        view.scale = newScale;
-        view.x = touchStartCenter.x - wx * view.scale;
-        view.y = touchStartCenter.y - wy * view.scale;
-        updateZoomBadge();
-      }
-    }, { passive: true });
-
-    canvas.addEventListener('touchend', () => {
-      view.isDragging = false;
-      touchStartDist = 0;
-    });
 
     // Helper to blend colors for leaf yellowing/browning
     function getCanopyColor(leafHealth, variant = 0) {

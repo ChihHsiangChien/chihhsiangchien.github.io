@@ -11,6 +11,8 @@
     // -------------------------------------------------------------------------
     let audioCtx = null;
     let soundEnabled = true;
+    document.addEventListener('pointerdown', initAudio, { once: true });
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
     function initAudio() {
         if (!audioCtx) {

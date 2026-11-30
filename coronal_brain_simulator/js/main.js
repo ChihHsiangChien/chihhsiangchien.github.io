@@ -28,9 +28,8 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   resize();
 
-  // 防止 iPadOS / iOS Safari 原生頁面雙指縮放與雙擊放大
-  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
-  document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+  // 防止雙擊放大（保留系統兩指縮放以免縮放死鎖）
+  document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   canvas.addEventListener('dblclick', (e) => e.preventDefault());
 
   /* ---------------- 核心應用狀態 ---------------- */

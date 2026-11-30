@@ -1305,29 +1305,17 @@ document.addEventListener('DOMContentLoaded', () => {
     window.game = new MendelGame();
 });
 
-// Prevent double-tap zoom on tablets/mobile devices (Aggressive method for iOS Safari)
+// Prevent double-tap zoom on tablets/mobile devices without breaking buttons/links/inputs
+document.addEventListener('dblclick', (event) => {
+    event.preventDefault();
+});
+
 let lastTouchEnd = 0;
 document.addEventListener('touchend', (event) => {
-    const now = (new Date()).getTime();
-    // If the time between two touches is less than 300ms, it's a double tap
+    if (event.target.closest('button, input, select, textarea, a')) return;
+    const now = Date.now();
     if (now - lastTouchEnd <= 300) {
         event.preventDefault();
-        // Force the click to still register on buttons even though we prevented the zoom
-        if (event.target.tagName === 'BUTTON') {
-            event.target.click();
-        }
     }
     lastTouchEnd = now;
 }, { passive: false });
-
-// Prevent multi-touch zoom
-document.addEventListener('touchstart', (event) => {
-    if (event.touches.length > 1) {
-        event.preventDefault();
-    }
-}, { passive: false });
-
-// Prevent pinch-zoom on iOS
-document.addEventListener('gesturestart', (event) => {
-    event.preventDefault();
-});

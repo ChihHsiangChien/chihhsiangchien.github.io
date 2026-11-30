@@ -484,6 +484,11 @@ function setupZoomAndPan() {
       isDragging = false;
     }
   });
+  viewportContainer.addEventListener("touchcancel", () => {
+    isDragging = false;
+    initialDistance = 0;
+  });
+  document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
   // 4. 工具列按鈕
   if (zoomInBtn) {

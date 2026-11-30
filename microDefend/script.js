@@ -446,101 +446,77 @@ document.addEventListener('DOMContentLoaded', () => {
         if (p4Vp) p4Vp.setAttribute('transform', `matrix(${scale} 0 0 ${scale} ${panX} ${panY})`);
     }
 
-    vizContainer.addEventListener('mousedown', (e) => {
+    const activePointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+
+    vizContainer.addEventListener('dblclick', (e) => e.preventDefault());
+
+    vizContainer.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (e.target.closest('.zoom-controls') || e.target.closest('.controls-panel')) return;
-        const rect = svg.getBoundingClientRect();
-        const svgX = ((e.clientX - rect.left) / rect.width) * 1000;
-        const svgY = -65 + ((e.clientY - rect.top) / rect.height) * 565;
-        const worldX = (svgX - panX) / scale;
-        const worldY = (svgY - panY) / scale;
+        if (vizContainer.setPointerCapture) vizContainer.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-        clickStartX = e.clientX;
-        clickStartY = e.clientY;
-        clickWorldX = worldX;
-        clickWorldY = worldY;
-
-        isDragging = true;
-        startX = e.clientX - panX;
-        startY = e.clientY - panY;
-    });
-
-    window.addEventListener('mousemove', (e) => {
-        if (!isDragging) return;
-        panX = e.clientX - startX;
-        panY = e.clientY - startY;
-        updateTransform();
-    });
-
-    window.addEventListener('mouseup', (e) => {
-        if (!isDragging) return;
-        isDragging = false;
-        const dist = Math.hypot(e.clientX - clickStartX, e.clientY - clickStartY);
-
-        // Click without dragging: spawn the active pathogen at clicked coordinates
-        if (dist < 6) {
-            spawnActivePathogen(clickWorldX, clickWorldY);
-        }
-    });
-
-    // Touch support for mobile / tablets
-    let touchStartDist = 0;
-    let touchStartScale = 1;
-
-    vizContainer.addEventListener('touchstart', (e) => {
-        if (e.target.closest('.zoom-controls') || e.target.closest('.controls-panel')) return;
-        if (e.touches.length === 1) {
-            const t = e.touches[0];
+        if (activePointers.size === 1) {
             const rect = svg.getBoundingClientRect();
-            const svgX = ((t.clientX - rect.left) / rect.width) * 1000;
-            const svgY = -65 + ((t.clientY - rect.top) / rect.height) * 565;
-            const worldX = (svgX - panX) / scale;
-            const worldY = (svgY - panY) / scale;
-
-            clickStartX = t.clientX;
-            clickStartY = t.clientY;
-            clickWorldX = worldX;
-            clickWorldY = worldY;
-
+            const svgX = ((e.clientX - rect.left) / rect.width) * 1000;
+            const svgY = -65 + ((e.clientY - rect.top) / rect.height) * 565;
+            clickStartX = e.clientX;
+            clickStartY = e.clientY;
+            clickWorldX = (svgX - panX) / scale;
+            clickWorldY = (svgY - panY) / scale;
             isDragging = true;
-            startX = t.clientX - panX;
-            startY = t.clientY - panY;
-        } else if (e.touches.length === 2) {
+            startX = e.clientX - panX;
+            startY = e.clientY - panY;
+        } else if (activePointers.size === 2) {
             isDragging = false;
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
-            touchStartDist = Math.hypot(dx, dy);
-            touchStartScale = scale;
+            const pts = Array.from(activePointers.values());
+            pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            pinchStartScale = scale;
         }
-    }, { passive: false });
+    });
 
-    vizContainer.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 1 && isDragging) {
-            panX = e.touches[0].clientX - startX;
-            panY = e.touches[0].clientY - startY;
+    vizContainer.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && isDragging) {
+            panX = e.clientX - startX;
+            panY = e.clientY - startY;
             updateTransform();
-            e.preventDefault();
-        } else if (e.touches.length === 2 && touchStartDist > 0) {
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
-            const dist = Math.hypot(dx, dy);
-            scale = Math.min(Math.max(0.65, touchStartScale * (dist / touchStartDist)), 4.5);
+        } else if (activePointers.size === 2 && pinchStartDist > 0) {
+            const pts = Array.from(activePointers.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            scale = Math.min(Math.max(0.65, pinchStartScale * (dist / pinchStartDist)), 4.5);
             updateTransform();
-            e.preventDefault();
         }
-    }, { passive: false });
+    });
 
-    vizContainer.addEventListener('touchend', (e) => {
-        if (!isDragging) return;
-        isDragging = false;
-        if (e.changedTouches.length > 0) {
-            const t = e.changedTouches[0];
-            const dist = Math.hypot(t.clientX - clickStartX, t.clientY - clickStartY);
+    function endVizPointer(e) {
+        if (!activePointers.has(e.pointerId)) return;
+        const wasSingle = activePointers.size === 1;
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) pinchStartDist = 0;
 
+        if (wasSingle && isDragging) {
+            isDragging = false;
+            const dist = Math.hypot(e.clientX - clickStartX, e.clientY - clickStartY);
             if (dist < 10) {
                 spawnActivePathogen(clickWorldX, clickWorldY);
             }
+        } else if (activePointers.size === 1) {
+            const rem = Array.from(activePointers.values())[0];
+            isDragging = true;
+            startX = rem.x - panX;
+            startY = rem.y - panY;
+        } else if (activePointers.size === 0) {
+            isDragging = false;
         }
-    });
+    }
+
+    vizContainer.addEventListener('pointerup', endVizPointer);
+    vizContainer.addEventListener('pointercancel', endVizPointer);
 
     vizContainer.addEventListener('wheel', (e) => {
         e.preventDefault();

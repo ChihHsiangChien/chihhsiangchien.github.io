@@ -235,3 +235,4 @@ levelSelect.addEventListener('change', () => {
 
 // Render initial piano
 generatePiano(levels.easy);
+document.addEventListener('dblclick', (e) => e.preventDefault());

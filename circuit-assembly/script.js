@@ -968,4 +968,5 @@
     svg.style.maxHeight = `${avail}px`;
   }
   window.addEventListener('resize', fitSvgToViewport);
+  document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 })();

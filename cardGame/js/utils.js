@@ -1172,7 +1172,10 @@ function enableTouchEvents() {
   canvas.addEventListener("touchstart", startDrag, { passive: false });
   canvas.addEventListener("touchmove", drag, { passive: false });
   canvas.addEventListener("touchend", endDrag, { passive: false });
+  canvas.addEventListener("touchcancel", endDrag, { passive: false });
+  window.addEventListener("blur", endDrag);
 }
+document.addEventListener("dblclick", function (e) { e.preventDefault(); });
 
 // 分類檢查
 function checkCardsPlacement() {

@@ -22,6 +22,7 @@ export class Scene {
 
     setupRenderer() {
         const { renderer } = this.sceneElements;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setClearColor(0xeeeeee);
         renderer.localClippingEnabled = true;
@@ -60,12 +61,14 @@ export class Scene {
 
     setupEventListeners() {
         window.addEventListener('resize', this.handleResize.bind(this), false);
+        document.addEventListener('dblclick', (e) => e.preventDefault());
     }
 
     handleResize() {
         const { camera, renderer } = this.sceneElements;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
     }
 

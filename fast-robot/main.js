@@ -134,7 +134,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 floatingCard = null;
             }
         });
+
+        card.addEventListener('touchcancel', () => {
+            if (draggedItem) draggedItem.classList.remove('dragging');
+            draggedItem = null;
+            if (floatingCard) {
+                floatingCard.remove();
+                floatingCard = null;
+            }
+        });
     });
+
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
     // Set up drag-and-drop listeners for experiment slots
     slots.forEach((slot, slotIndex) => {

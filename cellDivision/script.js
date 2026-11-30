@@ -21,8 +21,7 @@ function createCell(x, y, isNew = false) {
     cell.style.top = `${y}px`;
     container.appendChild(cell);
 
-    cell.addEventListener('click', () => splitCell(cell));
-    cell.addEventListener('touchstart', (e) => {
+    cell.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         splitCell(cell);
     });
@@ -55,9 +54,14 @@ function splitCell(cellElement) {
 
     // 在分裂動畫完成後創建新細胞
     setTimeout(() => {
-        // 從數組中移除原始細胞
-        cells.splice(index, 1);
-        container.removeChild(cellElement);
+        // 重新查找索引避免並發分裂導致誤刪其他細胞
+        const curIdx = cells.findIndex(c => c.element === cellElement);
+        if (curIdx !== -1) {
+            cells.splice(curIdx, 1);
+        }
+        if (cellElement.parentNode === container) {
+            container.removeChild(cellElement);
+        }
 
         // 創建兩個新細胞，標記為新創建
         const newCell1 = createCell(x1, y1, true);
@@ -136,6 +140,7 @@ function adjustCellPositions() {
 
 // 窗口大小變化時重新調整細胞位置
 window.addEventListener('resize', adjustCellPositions);
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 // 初始細胞
 createCell(container.offsetWidth / 2 - cellSize / 2, container.offsetHeight / 2 - cellSize / 2);

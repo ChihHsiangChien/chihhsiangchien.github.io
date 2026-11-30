@@ -1466,7 +1466,8 @@ document.querySelectorAll('.scenario-btn').forEach(btn => {
 });
 
 function runScenario(type) {
-  initSimulation();
+  document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+initSimulation();
 
   if (type === 'line1') {
     addLog('【實驗 1】先在完整皮膚散播病原體（觀察阻擋），2.5 秒後自動劃開傷口比較！', 'line1');
@@ -1508,5 +1509,6 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 initSimulation();
 animate();

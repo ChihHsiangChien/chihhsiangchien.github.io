@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 class MitosisAnimation {
     constructor() {
         this.cell = document.getElementById('cell');

@@ -730,8 +730,21 @@ window.addEventListener('DOMContentLoaded', () => {
   // Populate config info
   showConfigInfo(null, null);
 
-  // Prevent gesture zoom on double-tap
+  // Unlock Web Audio on first user gesture (iPad/iOS Safari)
+  const unlockAudio = () => {
+    beeper.ensureCtx();
+    if (beeper.ctx && beeper.ctx.state === 'suspended') {
+      beeper.ctx.resume().catch(() => {});
+    }
+  };
+  document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+  document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+
+  // Prevent gesture zoom on double-tap without blocking interactive controls
+  document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   document.addEventListener('touchend', (e) => {
+    if (e.target && e.target.closest('button, input, select, textarea, a, label')) return;
     const now = Date.now();
     if (window.__lastTap && (now - window.__lastTap) < 300) e.preventDefault();
     window.__lastTap = now;

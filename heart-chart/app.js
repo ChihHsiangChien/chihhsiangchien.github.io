@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 /**
  * 心臟收縮舒張、瓣膜開闔、心肺延伸循環與「單一血液粒子」同步流動模擬
  * 特色：

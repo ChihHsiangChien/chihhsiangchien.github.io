@@ -529,7 +529,7 @@ class ProfileAnalyzer {
 
   resizeCanvas() {
     const container = document.getElementById('profile-canvas-container');
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = container.clientWidth;
     const h = container.clientHeight;
 
@@ -772,7 +772,7 @@ class ProfileAnalyzer {
     const mouseY = clientY - rect.top;
 
     const pad = this.view.basePadding;
-    const w = this.canvas.width / (window.devicePixelRatio || 1);
+    const w = this.canvas.width / Math.min(window.devicePixelRatio || 1, 2);
     const graphW = w - pad.left - pad.right;
 
     // Inverse map from screen X to distance in km

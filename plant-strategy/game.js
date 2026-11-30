@@ -1901,11 +1901,6 @@ class PlantGameEngine {
     });
 
     // --- 觸控平板與連點防誤觸優化 (Tablet & Multi-tap zoom prevention) ---
-    // 阻止手勢縮放 (Pinch-to-zoom prevention for Safari / iOS touch devices)
-    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
-    document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
-    document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
-
     // 阻止快速雙擊引發頁面放大 (Double-tap zoom prevention)
     document.addEventListener('dblclick', (e) => {
       e.preventDefault();

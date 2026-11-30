@@ -20,6 +20,10 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Audio Context for sound effects
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    document.addEventListener('pointerdown', () => {
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }, { once: true });
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
     
     // Normalization Map
     const NORMALIZE_MAP = {

@@ -2,6 +2,8 @@
  * 科學概念排序挑戰 - 純淨一頁式版 (無 Emoji)
  */
 
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
 // 音效系統 (Web Audio API)
 class SoundEffects {
     constructor() {
@@ -653,44 +655,52 @@ const App = {
             });
         });
 
-        // 觸控手柄拖曳
+        // 指標拖曳排序 (支援滑鼠/觸控/觸控筆)
         this.el.list.querySelectorAll('.card-handle').forEach(handle => {
-            let touchItem = null;
+            let dragItem = null;
+            let activePointerId = null;
 
-            handle.addEventListener('touchstart', () => {
-                touchItem = handle.closest('.card');
-                touchItem.classList.add('dragging');
-            }, { passive: true });
+            handle.addEventListener('pointerdown', (e) => {
+                if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+                e.preventDefault();
+                activePointerId = e.pointerId;
+                dragItem = handle.closest('.card');
+                if (dragItem) dragItem.classList.add('dragging');
+                if (handle.setPointerCapture) {
+                    try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+                }
+            });
 
-            handle.addEventListener('touchmove', (e) => {
-                if (!touchItem) return;
-                const touch = e.touches[0];
-                const target = document.elementFromPoint(touch.clientX, touch.clientY);
+            handle.addEventListener('pointermove', (e) => {
+                if (!dragItem || e.pointerId !== activePointerId) return;
+                e.preventDefault();
+                const target = document.elementFromPoint(e.clientX, e.clientY);
                 if (!target) return;
 
                 const overCard = target.closest('.card');
-                if (overCard && overCard !== touchItem && overCard.parentNode === this.el.list) {
+                if (overCard && overCard !== dragItem && overCard.parentNode === this.el.list) {
                     const rect = overCard.getBoundingClientRect();
                     const mid = rect.top + rect.height / 2;
-                    if (touch.clientY < mid) {
-                        this.el.list.insertBefore(touchItem, overCard);
+                    if (e.clientY < mid) {
+                        this.el.list.insertBefore(dragItem, overCard);
                     } else {
-                        this.el.list.insertBefore(touchItem, overCard.nextSibling);
+                        this.el.list.insertBefore(dragItem, overCard.nextSibling);
                     }
                 }
-            }, { passive: false });
+            });
 
-            const endTouch = () => {
-                if (touchItem) {
-                    touchItem.classList.remove('dragging');
-                    touchItem = null;
+            const endDrag = (e) => {
+                if (dragItem && e.pointerId === activePointerId) {
+                    dragItem.classList.remove('dragging');
+                    dragItem = null;
+                    activePointerId = null;
                     this.onCardsReordered();
                     this.sound.swap();
                 }
             };
 
-            handle.addEventListener('touchend', endTouch, { passive: true });
-            handle.addEventListener('touchcancel', endTouch, { passive: true });
+            handle.addEventListener('pointerup', endDrag);
+            handle.addEventListener('pointercancel', endDrag);
         });
     },
 

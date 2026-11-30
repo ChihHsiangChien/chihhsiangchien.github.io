@@ -31,6 +31,7 @@ class FingerTappingTest {
         this.tapButton.addEventListener('click', () => this.handleTap());
         this.restartButton.addEventListener('click', () => this.restart());
         this.clearDataButton.addEventListener('click', () => this.clearData());
+        document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
         // 初始化圖表
         this.initChart();
@@ -141,6 +142,7 @@ class FingerTappingTest {
 
     /* 圖表相關方法 */
     initChart() {
+        if (typeof Chart === 'undefined' || !this.chartCanvas) return;
         const ctx = this.chartCanvas.getContext('2d');
         this.chart = new Chart(ctx, {
             type: 'line',

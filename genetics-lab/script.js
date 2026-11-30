@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
     // Tab Switching Logic
     const navButtons = document.querySelectorAll('.nav-btn');

@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 const CHROMOSOME_PAIRS_DATA = [
     { name: 'A/a', size: 'long', colors: ['#1e40af', '#991b1b'], linked: ['E/e'] },
     { name: 'B/b', size: 'short', colors: ['#2563eb', '#dc2626'], linked: ['F/f'] },

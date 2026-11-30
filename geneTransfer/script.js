@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
     const steps = document.querySelectorAll('.step');
     const nextStepButton = document.getElementById('next-step-button');

@@ -34,7 +34,8 @@
             color: var(--text-main);
             touch-action: none;
             width: 100vw;
-            height: 100vh;
+            height: 100dvh;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
 
         /* --- 遊戲畫布 --- */
@@ -1593,44 +1594,38 @@
         });
     }
 
-    // --- 多點觸控搖桿與按鈕事件 ---
+    // --- 多點觸控搖桿與按鈕事件 (Pointer Events + pointerId + setPointerCapture) ---
     let joystickCenter = { x: 0, y: 0 };
     const MAX_JOYSTICK_RADIUS = 45;
+    let attackPointerId = null;
+    let skillPointerId = null;
 
-    joystickZone.addEventListener('touchstart', (e) => {
+    joystickZone.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        usingTouch = true;
-        const touch = e.changedTouches[0];
-        joystickData.touchId = touch.identifier;
+        if (joystickZone.setPointerCapture) joystickZone.setPointerCapture(e.pointerId);
+        usingTouch = e.pointerType !== 'mouse';
+        joystickData.touchId = e.pointerId;
         const rect = joystickZone.getBoundingClientRect();
         joystickCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        updateJoystick(touch.clientX, touch.clientY);
-    }, { passive: false });
+        updateJoystick(e.clientX, e.clientY);
+    });
 
-    joystickZone.addEventListener('touchmove', (e) => {
+    joystickZone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== joystickData.touchId) return;
         e.preventDefault();
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === joystickData.touchId) {
-                updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
-                break;
-            }
-        }
-    }, { passive: false });
+        updateJoystick(e.clientX, e.clientY);
+    });
 
-    function endJoystickTouch(e) {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === joystickData.touchId) {
-                joystickData.active = false;
-                joystickData.touchId = null;
-                joystickData.dx = 0;
-                joystickData.dy = 0;
-                joystickKnob.style.transform = `translate(-50%, -50%)`;
-                break;
-            }
-        }
+    function endJoystickPointer(e) {
+        if (e.pointerId !== joystickData.touchId) return;
+        joystickData.active = false;
+        joystickData.touchId = null;
+        joystickData.dx = 0;
+        joystickData.dy = 0;
+        joystickKnob.style.transform = `translate(-50%, -50%)`;
     }
-    joystickZone.addEventListener('touchend', endJoystickTouch, { passive: false });
-    joystickZone.addEventListener('touchcancel', endJoystickTouch, { passive: false });
+    joystickZone.addEventListener('pointerup', endJoystickPointer);
+    joystickZone.addEventListener('pointercancel', endJoystickPointer);
 
     function updateJoystick(clientX, clientY) {
         let dx = clientX - joystickCenter.x;
@@ -1654,29 +1649,57 @@
         }
     }
 
-    attackBtn.addEventListener('touchstart', (e) => {
+    attackBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        usingTouch = true;
+        if (attackBtn.setPointerCapture) attackBtn.setPointerCapture(e.pointerId);
+        attackPointerId = e.pointerId;
+        usingTouch = e.pointerType !== 'mouse';
+        SFX.init();
         localInput.attack = true;
         attackBtn.classList.add('active');
-    }, { passive: false });
+    });
 
-    attackBtn.addEventListener('touchend', (e) => {
-        e.preventDefault();
+    const endAttack = (e) => {
+        if (attackPointerId !== null && e.pointerId !== attackPointerId) return;
+        attackPointerId = null;
         localInput.attack = false;
         attackBtn.classList.remove('active');
-    }, { passive: false });
+    };
+    attackBtn.addEventListener('pointerup', endAttack);
+    attackBtn.addEventListener('pointercancel', endAttack);
 
-    skillBtn.addEventListener('touchstart', (e) => {
+    skillBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        usingTouch = true;
+        if (skillBtn.setPointerCapture) skillBtn.setPointerCapture(e.pointerId);
+        skillPointerId = e.pointerId;
+        usingTouch = e.pointerType !== 'mouse';
+        SFX.init();
         localInput.skill = true;
-    }, { passive: false });
+    });
 
-    skillBtn.addEventListener('touchend', (e) => {
-        e.preventDefault();
+    const endSkill = (e) => {
+        if (skillPointerId !== null && e.pointerId !== skillPointerId) return;
+        skillPointerId = null;
         localInput.skill = false;
-    }, { passive: false });
+    };
+    skillBtn.addEventListener('pointerup', endSkill);
+    skillBtn.addEventListener('pointercancel', endSkill);
+
+    function resetAllInputs() {
+        for (const k in keyState) keyState[k] = false;
+        localInput.attack = false;
+        localInput.skill = false;
+        attackPointerId = null;
+        skillPointerId = null;
+        attackBtn.classList.remove('active');
+        joystickData.active = false;
+        joystickData.touchId = null;
+        joystickData.dx = 0;
+        joystickData.dy = 0;
+        joystickKnob.style.transform = `translate(-50%, -50%)`;
+    }
+    window.addEventListener('blur', resetAllInputs);
+    document.addEventListener('dblclick', (e) => e.preventDefault());
 
     // --- 鍵盤與滑鼠支援 ---
     window.addEventListener('keydown', (e) => {
@@ -1703,13 +1726,15 @@
         if (k === 'e' || k === 'shift') localInput.skill = false;
     });
 
-    window.addEventListener('mousemove', (e) => {
+    window.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
         usingTouch = false;
         mouseScreenPos.x = e.clientX;
         mouseScreenPos.y = e.clientY;
     });
 
-    window.addEventListener('mousedown', (e) => {
+    window.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'mouse') return;
         if (e.target.closest('.panel') || e.target.closest('#hud-right') || e.target.closest('#controls-layer') || e.target.closest('#upgrade-drawer')) return;
         usingTouch = false;
         SFX.init();
@@ -1717,7 +1742,8 @@
         if (e.button === 2) localInput.skill = true;
     });
 
-    window.addEventListener('mouseup', (e) => {
+    window.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'mouse') return;
         if (e.button === 0) localInput.attack = false;
         if (e.button === 2) localInput.skill = false;
     });

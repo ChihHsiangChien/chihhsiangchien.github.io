@@ -21,9 +21,20 @@ let state = {
 
 // Web Audio API Context
 const AudioContext = window.AudioContext || window.webkitAudioContext;
-const audioCtx = new AudioContext();
+const audioCtx = AudioContext ? new AudioContext() : null;
+
+function unlockAudio() {
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+}
+document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+document.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 function playSound(type) {
+    if (!audioCtx) return;
     if (audioCtx.state === 'suspended') {
         audioCtx.resume();
     }

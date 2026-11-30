@@ -1,3 +1,4 @@
+document.addEventListener('dblclick', (e) => e.preventDefault());
 class Ball {
     constructor(element, circleContainer, circleRadius, initialAngle, offsetAngle) {
         this.element = element;

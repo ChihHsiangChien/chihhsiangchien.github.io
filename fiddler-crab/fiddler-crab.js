@@ -152,7 +152,7 @@ class FiddlerCrabGame {
         
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         this.renderer.setSize(width, height);
-        this.renderer.setPixelRatio(window.devicePixelRatio);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFShadowShadowMap;
         container.appendChild(this.renderer.domElement);
@@ -618,6 +618,7 @@ class FiddlerCrabGame {
         
         document.getElementById('new-game-btn')?.addEventListener('click', () => this.resetGame());
         document.getElementById('restart-btn')?.addEventListener('click', () => this.resetGame());
+        document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
     }
 
     update() {
@@ -889,7 +890,10 @@ class FiddlerCrabGame {
             crab.state = 'wandering';
         });
 
-        // 隱藏結算彈窗
+        // 隱藏結算彈窗並清除殘留輸入
+        this.keys = {};
+        this.touchVx = 0;
+        this.touchVz = 0;
         const gameOverDiv = document.getElementById('game-over');
         if (gameOverDiv) {
             gameOverDiv.style.display = 'none';

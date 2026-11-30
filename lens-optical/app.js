@@ -1,5 +1,6 @@
 (function (global) {
   'use strict';
+  document.addEventListener('dblclick', (e) => e.preventDefault());
 
   const { Engine, BenchRenderer, ViewfinderRenderer } = global.LensOptics;
 

@@ -1455,6 +1455,7 @@ speedSlider.addEventListener('input', (e) => {
 });
 
 // 啟動模擬
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 initParticles();
 setStage(0);
 requestAnimationFrame(renderLoop);

@@ -175,7 +175,7 @@
     handleResize() {
       if (!this.canvas) return;
       const rect = this.canvas.parentElement.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const width = rect.width || 800;
       const height = window.innerWidth <= 768 ? 380 : 520;
 
@@ -657,7 +657,7 @@
     layoutNetworkNodes() {
       const width = this.networkCanvas.width || 500;
       const height = this.networkCanvas.height || 380;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const lw = width / dpr;
       const lh = height / dpr;
 
@@ -1037,8 +1037,9 @@
 
     renderNetwork() {
       const ctx = this.netCtx;
-      const w = this.networkCanvas.width / (window.devicePixelRatio || 1);
-      const h = this.networkCanvas.height / (window.devicePixelRatio || 1);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = this.networkCanvas.width / dpr;
+      const h = this.networkCanvas.height / dpr;
 
       ctx.clearRect(0, 0, w, h);
 
@@ -1205,7 +1206,7 @@
     handleResize() {
       if (!this.networkCanvas) return;
       const rect = this.networkCanvas.parentElement.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const width = rect.width || 460;
       const height = window.innerWidth <= 768 ? 300 : 380;
 

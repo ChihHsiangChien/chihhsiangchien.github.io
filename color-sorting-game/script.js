@@ -15,6 +15,10 @@ let firstSelectedIdx = null;
 
 // Audio Context
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+document.addEventListener('pointerdown', () => {
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}, { once: true });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 const SoundFX = {
     playTone: (freq, type, duration) => {
@@ -85,9 +89,10 @@ function setupDifficulty() {
 document.querySelectorAll('.btn-diff').forEach(btn => {
     btn.addEventListener('click', (e) => {
         const target = e.target.closest('.btn-diff');
-        const diffKey = target.dataset.id || 'lv2';
+        const levelNum = target.dataset.level;
+        const diffKey = target.dataset.id || (levelNum ? `lv${levelNum}` : 'lv2');
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        startGame(diffKey);
+        startGame(LEVELS[diffKey] ? diffKey : 'lv2');
     });
 });
 
@@ -105,6 +110,8 @@ document.getElementById('next-level-btn').addEventListener('click', () => {
 });
 
 function showMenu() {
+    firstSelectedIdx = null;
+    dragSrcEl = null;
     gameScreen.classList.add('hidden');
     menuScreen.classList.remove('hidden');
 }
@@ -129,6 +136,8 @@ function resetLevel() {
 setupDifficulty();
 
 function initLevel(count) {
+    firstSelectedIdx = null;
+    dragSrcEl = null;
     // 1. Generate Gradient
     targetColors = generateGradient(count);
     

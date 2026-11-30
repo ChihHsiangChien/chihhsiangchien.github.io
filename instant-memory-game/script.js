@@ -138,9 +138,14 @@ function createCard(value, x, y, radius) {
         </div>
     `;
 
-    card.addEventListener('mousedown', (e) => handleCardClick(e, value, card));
+    card.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        handleCardClick(e, value, card);
+    });
     return card;
 }
+
+document.addEventListener('dblclick', (e) => e.preventDefault());
 
 function generatePositions(n, radius) {
     const positions = [];

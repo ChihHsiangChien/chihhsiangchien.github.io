@@ -318,8 +318,19 @@ export function bindUIEvents() {
           state.draggingMoleculeType = null;
         }
       });
+      item.addEventListener("touchcancel", () => {
+        if (state.draggingGhost) {
+          state.draggingGhost.remove();
+          state.draggingGhost = null;
+        }
+        state.draggingType = null;
+        state.draggingEnzymeType = null;
+        state.draggingMoleculeType = null;
+      });
     });
   }
+
+  document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
   // Canvas 拖曳與 pointer 事件
   if (canvas) {

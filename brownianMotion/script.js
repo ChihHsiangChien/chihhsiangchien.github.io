@@ -112,23 +112,15 @@ function animate() {
     requestAnimationFrame(animate); // 呼叫下一幀
 }
 
-// 監聽滑鼠點擊事件
-canvas.addEventListener('click', function(e) {
+// 監聽指標點擊事件 (支援滑鼠與多指觸控)
+canvas.addEventListener('pointerdown', function(e) {
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     addParticlesAt(x, y);
 });
 
-// 監聽觸控事件
-canvas.addEventListener('touchstart', function(e) {
-    const rect = canvas.getBoundingClientRect();
-    for (let i = 0; i < e.touches.length; i++) {
-        const x = e.touches[i].clientX - rect.left;
-        const y = e.touches[i].clientY - rect.top;
-        addParticlesAt(x, y);
-    }
-});
+document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // 開始動畫循環
 animate();

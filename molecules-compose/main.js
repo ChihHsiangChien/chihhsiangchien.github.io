@@ -34,45 +34,51 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // 觸控支援
+    // 觸控 / 指標拖曳支援 (Pointer Events + pointerId + setPointerCapture)
     let touchDraggingAtom = null;
     let touchDragGhost = null;
+    let atomPointerId = null;
+
+    document.addEventListener('dblclick', (e) => e.preventDefault());
 
     atoms.forEach(atom => {
-        atom.addEventListener('touchstart', (e) => {
+        atom.style.touchAction = 'none';
+        atom.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse') return; // 桌面滑鼠保留原生 HTML5 dragstart
             e.preventDefault();
+            atomPointerId = e.pointerId;
+            if (atom.setPointerCapture) atom.setPointerCapture(e.pointerId);
             touchDraggingAtom = atom;
-            // 建立拖曳預覽
             touchDragGhost = atom.cloneNode(true);
             touchDragGhost.style.position = 'fixed';
             touchDragGhost.style.pointerEvents = 'none';
             touchDragGhost.style.opacity = '0.7';
             touchDragGhost.style.zIndex = '9999';
             document.body.appendChild(touchDragGhost);
-            moveTouchGhost(e.touches[0]);
+            moveTouchGhost(e);
         });
-    });
 
-    document.addEventListener('touchmove', (e) => {
-        if (touchDragGhost) {
-            moveTouchGhost(e.touches[0]);
-        }
-    });
+        atom.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== atomPointerId || !touchDragGhost) return;
+            e.preventDefault();
+            moveTouchGhost(e);
+        });
 
-    document.addEventListener('touchend', (e) => {
-        if (touchDragGhost) {
-            // 判斷是否在合成區
-            const touch = e.changedTouches[0];
-            const target = document.elementFromPoint(touch.clientX, touch.clientY);
+        const endAtomDrag = (e) => {
+            if (e.pointerId !== atomPointerId || !touchDragGhost) return;
+            const target = document.elementFromPoint(e.clientX, e.clientY);
             if (target && (target.id === 'synthesis-area' || target.closest('#synthesis-area'))) {
                 const atomType = touchDraggingAtom.querySelector('.atom').textContent;
                 droppedAtoms.push(atomType);
                 updateSynthesisAreaDisplay();
             }
-            document.body.removeChild(touchDragGhost);
+            if (touchDragGhost.parentNode) document.body.removeChild(touchDragGhost);
             touchDragGhost = null;
             touchDraggingAtom = null;
-        }
+            atomPointerId = null;
+        };
+        atom.addEventListener('pointerup', endAtomDrag);
+        atom.addEventListener('pointercancel', endAtomDrag);
     });
 
     function moveTouchGhost(touch) {
@@ -235,40 +241,33 @@ document.addEventListener('DOMContentLoaded', () => {
         drawMolecule(structure, ctx, 100, 100);
         document.body.appendChild(molDiv);
 
-        // 拖曳事件
-        let offsetX, offsetY, dragging = false;
-        molDiv.addEventListener('mousedown', (e) => {
+        // 拖曳事件 (Pointer Events + pointerId + setPointerCapture)
+        molDiv.style.touchAction = 'none';
+        let offsetX = 0, offsetY = 0, dragging = false, activePointerId = null;
+        molDiv.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
             dragging = true;
-            offsetX = e.offsetX;
-            offsetY = e.offsetY;
+            activePointerId = e.pointerId;
+            if (molDiv.setPointerCapture) molDiv.setPointerCapture(e.pointerId);
+            const rect = molDiv.getBoundingClientRect();
+            offsetX = e.clientX - rect.left;
+            offsetY = e.clientY - rect.top;
         });
-        document.addEventListener('mousemove', (e) => {
-            if (dragging) {
+        molDiv.addEventListener('pointermove', (e) => {
+            if (dragging && e.pointerId === activePointerId) {
                 molDiv.style.left = (e.clientX - offsetX) + 'px';
                 molDiv.style.top = (e.clientY - offsetY) + 'px';
             }
         });
-        document.addEventListener('mouseup', () => {
-            dragging = false;
-        });
-
-        // 觸控支援
-        molDiv.addEventListener('touchstart', (e) => {
-            dragging = true;
-            const touch = e.touches[0];
-            offsetX = touch.clientX - molDiv.getBoundingClientRect().left;
-            offsetY = touch.clientY - molDiv.getBoundingClientRect().top;
-        });
-        document.addEventListener('touchmove', (e) => {
-            if (dragging) {
-                const touch = e.touches[0];
-                molDiv.style.left = (touch.clientX - offsetX) + 'px';
-                molDiv.style.top = (touch.clientY - offsetY) + 'px';
+        const endMolDrag = (e) => {
+            if (e.pointerId === activePointerId) {
+                dragging = false;
+                activePointerId = null;
             }
-        });
-        document.addEventListener('touchend', () => {
-            dragging = false;
-        });
+        };
+        molDiv.addEventListener('pointerup', endMolDrag);
+        molDiv.addEventListener('pointercancel', endMolDrag);
     }
 
     // 顯示結果到分子顯示區

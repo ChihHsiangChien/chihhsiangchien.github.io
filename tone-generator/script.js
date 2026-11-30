@@ -15,7 +15,14 @@ function initAudio() {
     if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     }
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
 }
+document.addEventListener('pointerdown', initAudio, { once: true, passive: true });
+document.addEventListener('touchstart', initAudio, { once: true, passive: true });
+document.addEventListener('keydown', initAudio, { once: true, passive: true });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 // Generate Buttons
 function createButtons() {
@@ -40,15 +47,8 @@ function createButtons() {
         // Store frequency on the element dataset
         btn.dataset.freq = freq;
 
-        btn.addEventListener('mousedown', (e) => {
-            initAudio();
-            playTone(parseFloat(btn.dataset.freq));
-            animateButton(btn);
-        });
-
-        // Touch support
-        btn.addEventListener('touchstart', (e) => {
-            e.preventDefault(); // prevent mouse emulation
+        btn.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
             initAudio();
             playTone(parseFloat(btn.dataset.freq));
             animateButton(btn);

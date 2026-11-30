@@ -12,8 +12,8 @@ let fadeWhiteParticles = false;
 const fadeBtn = document.createElement('button');
 fadeBtn.textContent = '淡化未變色粒子';
 fadeBtn.style.position = 'fixed';
-fadeBtn.style.top = '10px';
-fadeBtn.style.left = '10px';
+fadeBtn.style.top = 'max(10px, env(safe-area-inset-top, 0px))';
+fadeBtn.style.left = 'max(10px, env(safe-area-inset-left, 0px))';
 fadeBtn.style.zIndex = 1000;
 fadeBtn.style.padding = '8px 16px';
 fadeBtn.style.fontSize = '16px';
@@ -182,6 +182,7 @@ function getRandomColor() {
 }
 
 // 動畫循環
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 function animate() {
     updateParticles();
     drawParticles();

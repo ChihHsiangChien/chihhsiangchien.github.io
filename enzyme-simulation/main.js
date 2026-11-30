@@ -530,7 +530,7 @@ function fitChartsToContainer() {
   const rate = document.getElementById('rateChart');
   if (summary && summary.parentElement) {
     const rect = summary.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(100, Math.floor(rect.width));
     // clamp height: fallback to width * ratio if parent height is 0 or excessively large
     const parentH = Math.floor(rect.height);
@@ -547,7 +547,7 @@ function fitChartsToContainer() {
   }
   if (rate && rate.parentElement) {
     const rect2 = rate.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w2 = Math.max(100, Math.floor(rect2.width));
     const parentH2 = Math.floor(rect2.height);
     const fallbackH2 = Math.max(60, Math.floor(w2 * 0.18));
@@ -779,7 +779,7 @@ function drawSummaryChart() {
   const chart = document.getElementById('summaryChart');
   if (!chart) return;
   const c = chart.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const drawingW = chart.width / dpr; // logical CSS pixels
   const drawingH = chart.height / dpr;
   c.clearRect(0, 0, chart.width, chart.height);
@@ -882,7 +882,7 @@ function drawSummaryChart() {
 function drawChart() {
   const chart = document.getElementById('rateChart');
   const c = chart.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const drawingW = chart.width / dpr;
   const drawingH = chart.height / dpr;
   const marginLeft = 40, marginRight = 10, marginTop = 8, marginBottom = 34;

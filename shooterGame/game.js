@@ -78,35 +78,36 @@ class Game {
     }
 
     setupEventListeners() {
-        // Mouse move to control player
-        document.addEventListener('mousemove', (e) => {
+        let activePointerId = null;
+
+        // Pointer events for unified mouse/touch/stylus control with pointer capture
+        this.gameBoard.addEventListener('pointerdown', (e) => {
+            if (e.target && e.target.closest('button, input, select, textarea, a')) return;
+            activePointerId = e.pointerId;
+            if (this.gameBoard.setPointerCapture) {
+                try { this.gameBoard.setPointerCapture(e.pointerId); } catch (_) {}
+            }
             const rect = this.gameBoard.getBoundingClientRect();
-            // Update player position if mouse is roughly over the game board area
-            if (e.clientX >= rect.left - player.offsetWidth && e.clientX <= rect.right + player.offsetWidth) { // Wider activation for mouse
-                this.updatePlayerPosition(e.clientX - rect.left);
-            }
+            this.updatePlayerPosition(e.clientX - rect.left);
         });
 
-        // Touch events for player movement (on the gameBoard)
-        this.gameBoard.addEventListener('touchstart', (e) => {
-            if (e.touches.length > 0) {
-                // e.preventDefault(); // Uncomment if tap on board shouldn't also shoot, but might interfere.
+        this.gameBoard.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'mouse' || e.pointerId === activePointerId) {
                 const rect = this.gameBoard.getBoundingClientRect();
-                this.updatePlayerPosition(e.touches[0].clientX - rect.left);
-            }
-        });
-
-        this.gameBoard.addEventListener('touchmove', (e) => {
-            e.preventDefault(); // Prevent page scrolling while dragging player
-            if (e.touches.length > 0) {
-                const rect = this.gameBoard.getBoundingClientRect();
-                // Update player position if touch is within game board horizontal bounds
-                const clientX = e.touches[0].clientX;
-                if (clientX >= rect.left && clientX <= rect.right) {
-                    this.updatePlayerPosition(clientX - rect.left);
+                const playerWidth = this.player ? this.player.offsetWidth : 50;
+                if (e.clientX >= rect.left - playerWidth && e.clientX <= rect.right + playerWidth) {
+                    this.updatePlayerPosition(e.clientX - rect.left);
                 }
             }
-        }, { passive: false }); // passive: false is required for e.preventDefault() in touchmove
+        });
+
+        const clearPointer = (e) => {
+            if (e.pointerId === activePointerId) {
+                activePointerId = null;
+            }
+        };
+        this.gameBoard.addEventListener('pointerup', clearPointer);
+        this.gameBoard.addEventListener('pointercancel', clearPointer);
     }
 
     spawnNextFeature() {
@@ -407,18 +408,16 @@ class Game {
     }
 }
 
-// Add click event listener to shoot
-// Using 'touchend' for better responsiveness on touch devices,
-// and 'click' as a fallback or for mouse users.
-function handleShootInput(event) { // Added event parameter, though not strictly used with current cooldown
+function handleShootInput(event) {
+    if (event.target && event.target.closest('button, input, select, textarea, a')) return;
     const game = window.game;
     if (game && game.gameActive) {
         game.shoot();
     }
 }
 
-document.addEventListener('click', handleShootInput);
-document.addEventListener('touchend', handleShootInput);
+document.addEventListener('pointerdown', handleShootInput);
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 // Start the game when the page loads
 window.addEventListener('load', () => {

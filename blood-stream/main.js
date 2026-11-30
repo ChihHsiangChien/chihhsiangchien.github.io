@@ -1106,6 +1106,9 @@ window.onload = function () {
             }
         }, { passive: false });
         renderer.domElement.addEventListener('touchend', () => { isDragging = false; });
+        renderer.domElement.addEventListener('touchcancel', () => { isDragging = false; });
+        window.addEventListener('blur', () => { isDragging = false; });
+        document.addEventListener('dblclick', (e) => e.preventDefault());
     }
 
     function prepareLoopTubeGeometry(geometry, isFullLoop, heartIndex, centerU, segLength) {

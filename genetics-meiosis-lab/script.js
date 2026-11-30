@@ -2,6 +2,7 @@
  * Genetics Lab - Integrated Macro/Micro Logic
  */
 
+document.addEventListener('dblclick', (e) => e.preventDefault());
 // CHROMO_COLORS[pairIndex].father / .mother
 // Add more pairs here when adding more chromosome pairs
 const CHROMO_COLORS = [

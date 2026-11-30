@@ -495,7 +495,7 @@ function onWindowResize() {
 function animate() {
   requestAnimationFrame(animate);
 
-  const delta = clock.getDelta();
+  const delta = Math.min(clock.getDelta(), 0.1);
   const elapsedTime = clock.getElapsedTime();
 
   // 更新 OrbitControls 阻尼與自轉
@@ -523,3 +523,4 @@ function animate() {
 
   renderer.render(scene, camera);
 }
+document.addEventListener('dblclick', (e) => e.preventDefault());

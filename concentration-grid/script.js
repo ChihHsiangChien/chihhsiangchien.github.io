@@ -25,7 +25,12 @@ function initAudio() {
     if (!audioCtx) {
         audioCtx = new AudioContext();
     }
+    if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+    }
 }
+document.addEventListener('pointerdown', initAudio, { once: true });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 function playSound(type) {
     if (!audioCtx) initAudio();

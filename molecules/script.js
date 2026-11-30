@@ -870,14 +870,22 @@ function setupInteractions() {
     return null;
   }
 
-  // 滑鼠事件
-  canvas.addEventListener("mousedown", (event) => {
+  // Pointer Events 拖曳 (支援滑鼠與觸控，搭配 pointerId 與 setPointerCapture)
+  let dragPointerId = null;
+
+  canvas.addEventListener("dblclick", (event) => event.preventDefault());
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
     const coords = getCanvasCoordinates(event);
     if (!coords) return;
 
     draggedMolecule = findTouchedMolecule(coords.x, coords.y);
     if (draggedMolecule) {
       isDragging = true;
+      dragPointerId = event.pointerId;
+      if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
       // 暫停分子移動
       draggedMolecule.oldVx = draggedMolecule.vx;
       draggedMolecule.oldVy = draggedMolecule.vy;
@@ -886,8 +894,9 @@ function setupInteractions() {
     }
   });
 
-  canvas.addEventListener("mousemove", (event) => {
-    if (!isDragging || !draggedMolecule) return;
+  canvas.addEventListener("pointermove", (event) => {
+    if (!isDragging || !draggedMolecule || event.pointerId !== dragPointerId) return;
+    event.preventDefault();
 
     const coords = getCanvasCoordinates(event);
     if (!coords) return;
@@ -897,7 +906,8 @@ function setupInteractions() {
     draggedMolecule.y = coords.y;
   });
 
-  canvas.addEventListener("mouseup", () => {
+  const endPointerDrag = (event) => {
+    if (dragPointerId !== null && event.pointerId !== dragPointerId) return;
     if (draggedMolecule) {
       // 恢復分子移動，給予隨機速度
       draggedMolecule.vx = getRandom(-maxSpeed, maxSpeed);
@@ -905,85 +915,11 @@ function setupInteractions() {
       draggedMolecule = null;
     }
     isDragging = false;
-  });
+    dragPointerId = null;
+  };
 
-  canvas.addEventListener("mouseleave", () => {
-    if (draggedMolecule) {
-      // 恢復分子移動
-      draggedMolecule.vx = getRandom(-maxSpeed, maxSpeed);
-      draggedMolecule.vy = getRandom(-maxSpeed, maxSpeed);
-      draggedMolecule = null;
-    }
-    isDragging = false;
-  });
-
-  // 觸控事件
-  canvas.addEventListener(
-    "touchstart",
-    (event) => {
-      event.preventDefault(); // 防止觸發滑鼠事件
-      const coords = getCanvasCoordinates(event);
-      if (!coords) return;
-
-      draggedMolecule = findTouchedMolecule(coords.x, coords.y);
-      if (draggedMolecule) {
-        isDragging = true;
-        // 暫停分子移動
-        draggedMolecule.oldVx = draggedMolecule.vx;
-        draggedMolecule.oldVy = draggedMolecule.vy;
-        draggedMolecule.vx = 0;
-        draggedMolecule.vy = 0;
-      }
-    },
-    { passive: false }
-  );
-
-  canvas.addEventListener(
-    "touchmove",
-    (event) => {
-      event.preventDefault(); // 防止畫面滾動
-      if (!isDragging || !draggedMolecule) return;
-
-      const coords = getCanvasCoordinates(event);
-      if (!coords) return;
-
-      // 更新拖曳分子的位置
-      // 更新拖曳分子的位置
-      draggedMolecule.x = coords.x;
-      draggedMolecule.y = coords.y;
-    },
-    { passive: false }
-  );
-
-  canvas.addEventListener(
-    "touchend",
-    (event) => {
-      event.preventDefault();
-      if (draggedMolecule) {
-        // 恢復分子移動，給予隨機速度
-        draggedMolecule.vx = getRandom(-maxSpeed, maxSpeed);
-        draggedMolecule.vy = getRandom(-maxSpeed, maxSpeed);
-        draggedMolecule = null;
-      }
-      isDragging = false;
-    },
-    { passive: false }
-  );
-
-  canvas.addEventListener(
-    "touchcancel",
-    (event) => {
-      event.preventDefault();
-      if (draggedMolecule) {
-        // 恢復分子移動
-        draggedMolecule.vx = getRandom(-maxSpeed, maxSpeed);
-        draggedMolecule.vy = getRandom(-maxSpeed, maxSpeed);
-        draggedMolecule = null;
-      }
-      isDragging = false;
-    },
-    { passive: false }
-  );
+  canvas.addEventListener("pointerup", endPointerDrag);
+  canvas.addEventListener("pointercancel", endPointerDrag);
 }
 
 // --- 初始化模擬 ---
