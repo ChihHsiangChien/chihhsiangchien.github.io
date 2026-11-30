@@ -215,39 +215,11 @@ export const VOYAGE_ROUTES = {
       gustShift: -18,
       label: '暴風颮線區 (28 kt) · 建議立即縮帆！'
     }
-  },
-  rc_pool_relay: {
-    id: 'rc_pool_relay',
-    code: 'POOL · 接力賽',
-    title: '遙控帆船繞標接力賽',
-    subtitle: 'RC Pool Relay · 5-Lap CCW Challenge',
-    difficulty: '競技 · 方形水池 5 圈計時',
-    distanceNm: 1.6,
-    windFrom: 345,
-    windSpeed: 12,
-    startHeading: 310,
-    startPos: { x: 38, z: -34 },
-    parSec: 110,
-    isPoolArena: true,
-    poolHalfSize: 70,
-    centerBuoyRadius: 9,
-    totalLaps: 5,
-    maxSingleTurnDeg: 105,
-    skills: ['四象限逆時針繞標', '貼壁與中心標避讓', '圓弧控舵防轉向過度'],
-    summary: '在標準方形水池中進行 5 圈逆時針 (Q1→Q2→Q3→Q4) 繞標計時賽！固定來自 Q1/Q2 的單向風，觸碰池壁、中央浮標或單次轉向過度 (>90°) 將受罰並退回前一象限安全入口。',
-    waypoints: [
-      { id: 'Q2', label: 'Q2 西北象限標', x: -36, z: -36, radius: 28, quadrant: 1 },
-      { id: 'Q3', label: 'Q3 西南象限標', x: -36, z: 36, radius: 28, quadrant: 2 },
-      { id: 'Q4', label: 'Q4 東南象限標', x: 36, z: 36, radius: 28, quadrant: 3 },
-      { id: 'Q1', label: 'Q1 起終點門', x: 36, z: -36, radius: 28, quadrant: 0, isFinish: true }
-    ],
-    islands: []
   }
 };
 
 export const VOYAGE_ROUTE_LIST = [
   VOYAGE_ROUTES.beginner_practice,
-  VOYAGE_ROUTES.rc_pool_relay,
   VOYAGE_ROUTES.upwind_beat,
   VOYAGE_ROUTES.archipelago,
   VOYAGE_ROUTES.coastal_squall,
@@ -255,6 +227,39 @@ export const VOYAGE_ROUTE_LIST = [
   VOYAGE_ROUTES.double_front_slalom,
   VOYAGE_ROUTES.gale_endurance
 ];
+
+// Standalone RC Pool Relay route (separate from open-water 遠航挑戰 routes)
+export const RC_POOL_ROUTE = {
+  id: 'rc_pool_relay',
+  code: 'POOL · 接力賽',
+  title: '遙控帆船繞標接力賽',
+  subtitle: 'RC Pool Relay · 5-Lap CCW Challenge',
+  difficulty: '競技 · 方形水池 5 圈計時',
+  distanceNm: 1.6,
+  windFrom: 345,
+  windSpeed: 12,
+  startHeading: 310,
+  startPos: { x: 38, z: -34 },
+  parSec: 110,
+  isPoolArena: true,
+  poolHalfSize: 70,
+  centerBuoyRadius: 9,
+  totalLaps: 5,
+  maxSingleTurnDeg: 105,
+  skills: ['四象限逆時針繞標', '貼壁與中心標避讓', '圓弧控舵防轉向過度'],
+  summary: '在標準方形水池中進行 5 圈逆時針 (Q1→Q2→Q3→Q4) 繞標計時賽！固定來自 Q1/Q2 的單向風，觸碰池壁、中央浮標或單次轉向過度 (>90°) 將受罰並退回前一象限安全入口。',
+  waypoints: [
+    { id: 'Q2', label: 'Q2 西北象限標', x: -36, z: -36, radius: 28, quadrant: 1 },
+    { id: 'Q3', label: 'Q3 西南象限標', x: -36, z: 36, radius: 28, quadrant: 2 },
+    { id: 'Q4', label: 'Q4 東南象限標', x: 36, z: 36, radius: 28, quadrant: 3 },
+    { id: 'Q1', label: 'Q1 起終點門', x: 36, z: -36, radius: 28, quadrant: 0, isFinish: true }
+  ],
+  islands: []
+};
+
+export const POOL_ROUTES = {
+  rc_pool_relay: RC_POOL_ROUTE
+};
 
 // =============================================================================
 // 船長實驗室 A–E (Captain's Labs Presets for Pool & Maneuver Experiments)
@@ -401,10 +406,16 @@ export const CAPTAIN_LAB_MAP = Object.fromEntries(CAPTAIN_LABS.map((lab) => [lab
 if (typeof window !== 'undefined') {
   window.CAPTAIN_LABS = CAPTAIN_LABS;
   window.CAPTAIN_LAB_MAP = CAPTAIN_LAB_MAP;
+  window.RC_POOL_ROUTE = RC_POOL_ROUTE;
+  window.POOL_ROUTES = POOL_ROUTES;
+}
+
+export function getVoyageRoute(routeId) {
+  return VOYAGE_ROUTES[routeId] || POOL_ROUTES[routeId] || null;
 }
 
 export function createVoyageSession(routeId, options = {}) {
-  const route = VOYAGE_ROUTES[routeId] || VOYAGE_ROUTES.upwind_beat;
+  const route = VOYAGE_ROUTES[routeId] || POOL_ROUTES[routeId] || VOYAGE_ROUTES.upwind_beat;
   const startX = options.startPos?.x ?? route.startPos?.x ?? 0;
   const startZ = options.startPos?.z ?? route.startPos?.z ?? 0;
   const session = {
@@ -615,7 +626,7 @@ export function stepVoyagePhysics(session, state, dt) {
       rc.lastHeading = entry.heading;
       penaltyNotice = {
         reason: violation.reason,
-        message: `⚠️ 犯規：${violation.label} 已重置至${entry.label}（罰則 +1）`,
+        message: `犯規：${violation.label} 已重置至${entry.label}（罰則 +1）`,
         resetX: entry.x,
         resetZ: entry.z,
         resetHeading: entry.heading,
@@ -632,9 +643,9 @@ export function stepVoyagePhysics(session, state, dt) {
         rc.quadrant = targetWp.quadrant;
         if (session.labId === 'lab_a' && rc.lap === 1 && session.wpIndex === 0) {
           session.labFirstBuoySec = session.elapsedSec;
-          labFeedback = `⏱️ LAB A 抵達第一標 Q2 耗時 ${session.elapsedSec.toFixed(1)}s（船速 ${state.speed.toFixed(1)} kn）`;
+          labFeedback = `LAB A 抵達第一標 Q2 耗時 ${session.elapsedSec.toFixed(1)}s（船速 ${state.speed.toFixed(1)} kn）`;
         } else if (session.labId === 'lab_d') {
-          labFeedback = `🔄 LAB D 過標 ${targetWp.id} 保持船速 ${state.speed.toFixed(1)} kn（單次轉角 ${Math.round(rc.maneuverTurnAccum)}°）`;
+          labFeedback = `LAB D 過標 ${targetWp.id} 保持船速 ${state.speed.toFixed(1)} kn（單次轉角 ${Math.round(rc.maneuverTurnAccum)}°）`;
         }
         session.wpIndex += 1;
         if (session.wpIndex >= route.waypoints.length) {
@@ -730,7 +741,10 @@ export function stepVoyagePhysics(session, state, dt) {
 // =============================================================================
 // 3D World Builder (Buoys, Islands, Shoals, Lighthouse, Squall Cloud)
 // =============================================================================
-export function buildVoyageWorld(THREE, route) {
+export function buildVoyageWorld(THREE, routeOrId) {
+  const route = typeof routeOrId === 'string'
+    ? (VOYAGE_ROUTES[routeOrId] || POOL_ROUTES[routeOrId] || VOYAGE_ROUTES.upwind_beat)
+    : routeOrId;
   const group = new THREE.Group();
   group.name = 'voyageWorld';
   const markMeshes = [];

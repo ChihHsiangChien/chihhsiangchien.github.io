@@ -101,10 +101,12 @@ const cardinalDirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 let forceDeform = true;
 let soundEnabled = true;
+let ambientEnabled = false;
 let audioCtx = null;
+let ambientNodes = null;
 
 function unlockAudio() {
-  if (!soundEnabled) return;
+  if (!soundEnabled && !ambientEnabled) return;
   try {
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -116,6 +118,133 @@ function unlockAudio() {
   } catch {
     // Audio unavailable
   }
+}
+
+function createPinkNoiseBuffer(ctx, durationSec = 2.5) {
+  const sampleRate = ctx.sampleRate || 44100;
+  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.05;
+    b6 = white * 0.115926;
+    data[i] = clamp(pink, -0.95, 0.95);
+  }
+  // Crossfade last 5% into start for seamless looping
+  const fadeLen = Math.min(Math.floor(length * 0.05), 2048);
+  for (let i = 0; i < fadeLen; i++) {
+    const t = i / fadeLen;
+    data[i] = data[i] * t + data[length - fadeLen + i] * (1 - t);
+  }
+  return buffer;
+}
+
+function ensureAmbientEngine() {
+  if (ambientNodes || !audioCtx) return ambientNodes;
+  try {
+    const noiseBuffer = createPinkNoiseBuffer(audioCtx, 2.5);
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0;
+    masterGain.connect(audioCtx.destination);
+
+    // 1. Wind layer (bandpass/lowpass modulated by AWS)
+    const windSrc = audioCtx.createBufferSource();
+    windSrc.buffer = noiseBuffer;
+    windSrc.loop = true;
+    const windFilter = audioCtx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 320;
+    windFilter.Q.value = 0.7;
+    const windGain = audioCtx.createGain();
+    windGain.gain.value = 0;
+    windSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(masterGain);
+    windSrc.start();
+
+    // 2. Water / wake layer (modulated by SOG)
+    const waterSrc = audioCtx.createBufferSource();
+    waterSrc.buffer = noiseBuffer;
+    waterSrc.loop = true;
+    const waterFilter = audioCtx.createBiquadFilter();
+    waterFilter.type = 'lowpass';
+    waterFilter.frequency.value = 420;
+    waterFilter.Q.value = 0.9;
+    const waterGain = audioCtx.createGain();
+    waterGain.gain.value = 0;
+    waterSrc.connect(waterFilter);
+    waterFilter.connect(waterGain);
+    waterGain.connect(masterGain);
+    waterSrc.start();
+
+    // 3. Sail luffing layer (subtle LFO-modulated flutter when noGo / low quality)
+    const luffSrc = audioCtx.createBufferSource();
+    luffSrc.buffer = noiseBuffer;
+    luffSrc.loop = true;
+    const luffFilter = audioCtx.createBiquadFilter();
+    luffFilter.type = 'bandpass';
+    luffFilter.frequency.value = 180;
+    luffFilter.Q.value = 1.4;
+    const luffFlutterGain = audioCtx.createGain();
+    luffFlutterGain.gain.value = 0.5;
+    const luffLfo = audioCtx.createOscillator();
+    luffLfo.type = 'sine';
+    luffLfo.frequency.value = 6.5;
+    const luffLfoDepth = audioCtx.createGain();
+    luffLfoDepth.gain.value = 0.45;
+    luffLfo.connect(luffLfoDepth);
+    luffLfoDepth.connect(luffFlutterGain.gain);
+    const luffGain = audioCtx.createGain();
+    luffGain.gain.value = 0;
+    luffSrc.connect(luffFilter);
+    luffFilter.connect(luffFlutterGain);
+    luffFlutterGain.connect(luffGain);
+    luffGain.connect(masterGain);
+    luffSrc.start();
+    luffLfo.start();
+
+    ambientNodes = {
+      masterGain,
+      windFilter,
+      windGain,
+      waterFilter,
+      waterGain,
+      luffGain,
+    };
+  } catch {
+    ambientNodes = null;
+  }
+  return ambientNodes;
+}
+
+function updateAmbientAudio() {
+  if (!audioCtx || !ambientNodes) return;
+  const now = audioCtx.currentTime;
+  const tc = 0.14;
+  if (!ambientEnabled) {
+    ambientNodes.masterGain.gain.setTargetAtTime(0, now, 0.08);
+    return;
+  }
+  const aws = derived?.awa?.speed ?? 0;
+  const sog = state.speed ?? 0;
+  const awsNorm = clamp(aws / 25, 0, 1);
+  const sogNorm = clamp(sog / 8.5, 0, 1);
+  const isLuffing = (derived?.noGo || (derived?.quality ?? 1) < 0.35) && aws > 2;
+
+  ambientNodes.masterGain.gain.setTargetAtTime(0.2, now, 0.12);
+  ambientNodes.windFilter.frequency.setTargetAtTime(220 + awsNorm * 820, now, tc);
+  ambientNodes.windGain.gain.setTargetAtTime(0.08 + awsNorm * 0.48, now, tc);
+  ambientNodes.waterFilter.frequency.setTargetAtTime(260 + sogNorm * 680, now, tc);
+  ambientNodes.waterGain.gain.setTargetAtTime(sogNorm * 0.42, now, tc);
+  ambientNodes.luffGain.gain.setTargetAtTime(isLuffing ? 0.12 + awsNorm * 0.22 : 0, now, 0.1);
 }
 
 function playTone(freq, duration = 0.06, type = 'sine', gainPeak = 0.04) {
@@ -168,6 +297,20 @@ if ($('toggleSound')) {
     if (soundEnabled) unlockAudio();
     $('toggleSound').setAttribute('aria-pressed', String(soundEnabled));
     $('toggleSound').textContent = soundEnabled ? '🔊 音效' : '🔇 靜音';
+    if (soundEnabled) soundFX.click();
+  });
+}
+
+if ($('toggleAmbient')) {
+  $('toggleAmbient').addEventListener('click', () => {
+    ambientEnabled = !ambientEnabled;
+    if (ambientEnabled) {
+      unlockAudio();
+      ensureAmbientEngine();
+    }
+    $('toggleAmbient').setAttribute('aria-pressed', String(ambientEnabled));
+    $('toggleAmbient').textContent = '環境音';
+    updateAmbientAudio();
     if (soundEnabled) soundFX.click();
   });
 }
@@ -3000,6 +3143,7 @@ function frame(now) {
       syncInputs();
     }
     updateReadouts();
+    if (ambientEnabled) updateAmbientAudio();
   }
 }
 
@@ -3026,11 +3170,17 @@ window.addEventListener('orientationchange', () => {
 document.addEventListener('visibilitychange', () => {
   resetTransientInput();
   if (document.hidden) {
+    if (audioCtx && audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
+    }
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
   } else {
+    if ((soundEnabled || ambientEnabled) && audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
     lastTime = performance.now();
     if (rafId === null) rafId = requestAnimationFrame(frame);
   }
@@ -3307,11 +3457,11 @@ function stepVoyageFrame(dt) {
       tackSide = Math.sign(derived.twa);
     }
     syncInputs();
-    showVoyageAlert(`⚠️ ${vStep.penaltyNotice.message}`, 'danger', 4200);
+    showVoyageAlert(vStep.penaltyNotice.message, 'danger', 4200);
   }
   if (vStep.lapCompleted) {
     soundFX.success();
-    showVoyageAlert(`🏁 完成第 ${Math.max(1, vStep.lapNumber - 1)} / ${vStep.totalLaps} 圈！`, 'good', 3200);
+    showVoyageAlert(`完成第 ${Math.max(1, vStep.lapNumber - 1)} / ${vStep.totalLaps} 圈！`, 'good', 3200);
   }
   if (vStep.labFeedback) {
     showVoyageAlert(vStep.labFeedback, 'info', 4500);
@@ -3365,6 +3515,27 @@ function openVoyagePicker() {
   $('voyageDebriefView').hidden = true;
   const dlg = $('voyageDialog');
   if (!dlg.open) dlg.showModal();
+}
+
+function syncVoyageModeButtons() {
+  const inVoyage = !!(voyageSession && voyageSession.active);
+  const isPool = !!(inVoyage && voyageSession.route?.isPoolArena);
+  const isLab = !!(inVoyage && activeLab);
+  const isOpenVoyage = inVoyage && !isPool;
+  const isRelayOnly = isPool && !isLab;
+
+  if ($('openVoyage')) {
+    $('openVoyage').classList.toggle('active', isOpenVoyage);
+    $('openVoyage').setAttribute('aria-pressed', String(isOpenVoyage));
+  }
+  if ($('captainLabBtn')) {
+    $('captainLabBtn').classList.toggle('active', isPool);
+    $('captainLabBtn').setAttribute('aria-pressed', String(isPool));
+  }
+  document.querySelectorAll('.rc-relay-launch').forEach((btn) => {
+    btn.classList.toggle('active', isRelayOnly);
+    btn.setAttribute('aria-pressed', String(isRelayOnly));
+  });
 }
 
 function startVoyage(routeId, options = {}) {
@@ -3442,6 +3613,7 @@ function startVoyage(routeId, options = {}) {
   updateVoyageHudReadouts(initDist, initBrg);
   renderVoyageChart();
   setView('orbit', true);
+  syncVoyageModeButtons();
   showVoyageAlert(`⛵ 啟航：前往 ${wp0.id} · ${wp0.label}`, 'good', 3500);
 }
 
@@ -3473,6 +3645,7 @@ function exitVoyage(restoreState = true) {
   }
   voyageContainer.position.set(0, 0, 0);
   voyageSession = null;
+  syncVoyageModeButtons();
 
   if (restoreState && voyageBackupState) {
     Object.assign(state, voyageBackupState);
@@ -3485,12 +3658,28 @@ function exitVoyage(restoreState = true) {
     }
     syncInputs();
     updateReadouts();
+    if (ambientEnabled) updateAmbientAudio();
   }
 }
 
 $('openVoyage').addEventListener('click', () => {
   soundFX.click();
   openVoyagePicker();
+});
+
+document.querySelectorAll('.rc-relay-launch').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    soundFX.click();
+    if ($('captainLabModal')?.open) $('captainLabModal').close();
+    if (voyageSession?.active && voyageSession.routeId === 'rc_pool_relay' && !activeLab) {
+      exitVoyage(true);
+      return;
+    }
+    activeLab = null;
+    syncSailLockUI();
+    document.querySelectorAll('.captain-lab-pill').forEach((b) => b.classList.remove('active'));
+    startVoyage('rc_pool_relay');
+  });
 });
 
 $('closeVoyageDialog').addEventListener('click', () => {
@@ -3599,6 +3788,7 @@ rafId = requestAnimationFrame(frame);
 
 const BEGINNER_STORAGE_KEY = 'zephyr45_beginner_mode';
 const TOUR_STORAGE_KEY = 'zephyr45_tour_seen';
+let beginnerPulseTimer = null;
 
 function setBeginnerMode(enabled, persist = true) {
   beginnerMode = !!enabled;
@@ -3617,6 +3807,20 @@ function setBeginnerMode(enabled, persist = true) {
     $('forceVector')?.classList.add('active');
     if (activeTab === 'spin' || activeTab === 'adv') {
       setActiveTab('wind');
+    }
+    if (persist) {
+      if (consoleCollapsed) setConsoleCollapsed(false);
+      const rc = $('rightConsole');
+      if (rc) {
+        rc.classList.remove('just-toggled');
+        void rc.offsetWidth;
+        rc.classList.add('just-toggled');
+        if (beginnerPulseTimer) clearTimeout(beginnerPulseTimer);
+        beginnerPulseTimer = setTimeout(() => {
+          rc.classList.remove('just-toggled');
+          beginnerPulseTimer = null;
+        }, 900);
+      }
     }
   }
   if (persist) {

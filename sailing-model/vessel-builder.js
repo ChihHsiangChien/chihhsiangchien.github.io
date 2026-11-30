@@ -91,9 +91,9 @@ function createNameplateTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, c.width, c.height);
 
-  // Subtle gold trim line between boat name and school name
-  ctx.strokeStyle = 'rgba(255, 210, 120, 0.78)';
-  ctx.lineWidth = 3;
+  // Warm gold trim line between boat name and school name
+  ctx.strokeStyle = 'rgba(255, 225, 132, 0.88)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(96, 152);
   ctx.lineTo(928, 152);
@@ -101,15 +101,15 @@ function createNameplateTexture() {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-  ctx.shadowBlur = 8;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+  ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 2;
 
-  ctx.fillStyle = '#ffe9b8';
+  ctx.fillStyle = '#ffffff';
   ctx.font = '700 98px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
   ctx.fillText('光華號', 512, 88);
 
-  ctx.fillStyle = '#7fe7ff';
+  ctx.fillStyle = '#ffe184';
   ctx.font = '600 44px "Space Grotesk", "Noto Sans TC", sans-serif';
   ctx.fillText('GHJHS · Hsinchu', 512, 198);
 
@@ -126,7 +126,7 @@ function buildHullNameplates() {
     map: tex,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -4,
   });
@@ -204,9 +204,9 @@ function buildHullGeometry() {
   const colors = [];
   const indices = [];
 
-  const colorTopside = new THREE.Color('#132c42');
-  const colorBoot = new THREE.Color('#5be0f8');
-  const colorBottom = new THREE.Color('#c44332');
+  const colorTopside = new THREE.Color('#df5638');
+  const colorBoot = new THREE.Color('#f2c14e');
+  const colorBottom = new THREE.Color('#1e2d3b');
 
   for (let i = 0; i < stations.length; i++) {
     const [z, halfB, yKeel, ySheer, p] = stations[i];
@@ -230,8 +230,8 @@ function buildHullGeometry() {
       const b = (i + 1) * cols + j;
       const c = (i + 1) * cols + (j + 1);
       const d = i * cols + (j + 1);
-      indices.push(a, b, d);
-      indices.push(b, c, d);
+      indices.push(a, d, b);
+      indices.push(b, d, c);
     }
   }
 
@@ -240,8 +240,16 @@ function buildHullGeometry() {
   positions.push(0, 1.15, 6.15);
   colors.push(colorTopside.r, colorTopside.g, colorTopside.b);
   for (let j = 0; j < cols - 1; j++) {
-    indices.push(lastRow + j, transomCenterIdx, lastRow + j + 1);
+    indices.push(lastRow + j, lastRow + j + 1, transomCenterIdx);
   }
+  // Close the top of the transom flush with the cambered aft deck edge
+  const [, aftHalfB, , aftSheer] = stations[stations.length - 1];
+  const aftDeckCamber = 0.06 * (aftHalfB / 2.04);
+  const transomDeckCenterIdx = positions.length / 3;
+  positions.push(0, aftSheer + aftDeckCamber, 6.15);
+  colors.push(colorTopside.r, colorTopside.g, colorTopside.b);
+  indices.push(lastRow + cols - 1, transomDeckCenterIdx, transomCenterIdx);
+  indices.push(transomDeckCenterIdx, lastRow, transomCenterIdx);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -278,8 +286,8 @@ function buildDeckGeometry() {
   for (let i = 0; i < stations.length - 1; i++) {
     const r0 = i * cols;
     const r1 = (i + 1) * cols;
-    indices.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
-    indices.push(r0 + 1, r0 + 2, r1 + 1, r0 + 2, r1 + 2, r1 + 1);
+    indices.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
+    indices.push(r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2);
   }
 
   const geo = new THREE.BufferGeometry();
