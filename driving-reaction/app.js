@@ -151,7 +151,7 @@
     const h = window.innerWidth < 640 ? 280 : 360;
     resizeOne(cockpitCanvas, cockpitWrap, h);
     resizeOne(topdownCanvas, topdownWrap, h);
-    resizeOne(curveCanvas, curveCanvas.parentElement, 156);
+    resizeOne(curveCanvas, curveCanvas.parentElement, 190);
   }
 
   function speedMs() {
@@ -246,80 +246,162 @@
     const h = curveCanvas._h;
     if (!w || !h) return;
 
-    const baseRtMs = state.rtHistory.length
-      ? state.rtHistory.reduce((a, b) => a + b, 0) / state.rtHistory.length
-      : 600;
-    const totalRtSec = (baseRtMs + getAddedDelayMs()) / 1000;
-    chartSubLabel.textContent = `套用反應：${Math.round(totalRtSec * 1000)} ms`;
+    chartSubLabel.textContent = `安全線：${state.gapMeters} m`;
 
     ctx.fillStyle = '#070b14';
     ctx.fillRect(0, 0, w, h);
 
-    const pad = { l: 38, r: 14, t: 14, b: 24 };
+    const pad = { l: 16, r: 16, t: 34, b: 28 };
     const pw = w - pad.l - pad.r;
-    const ph = h - pad.t - pad.b;
 
-    const maxSpeedRes = computePhysics(totalRtSec, 130);
-    const maxDist = Math.max(80, Math.ceil(Math.max(maxSpeedRes.totalDist, state.gapMeters) / 20) * 20);
+    const traveled = getCurrentTraveled();
+    let reactM = 0;
+    let brakeM = 0;
+    let totalM = 0;
 
-    // Grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px system-ui';
-    ctx.textAlign = 'right';
-    for (let i = 0; i <= 4; i++) {
-      const y = pad.t + (ph * i) / 4;
-      const val = Math.round((maxDist * (4 - i)) / 4);
-      ctx.beginPath();
-      ctx.moveTo(pad.l, y);
-      ctx.lineTo(w - pad.r, y);
-      ctx.stroke();
-      ctx.fillText(`${val}m`, pad.l - 5, y + 3);
+    if (state.phase === 'idle' || state.phase === 'cruising') {
+      reactM = 0;
+      brakeM = 0;
+      totalM = 0;
+    } else if (state.phase === 'signal') {
+      reactM = traveled;
+      brakeM = 0;
+      totalM = traveled;
+    } else {
+      reactM = Math.min(state.reactDist, traveled);
+      brakeM = Math.max(0, traveled - state.reactDist);
+      totalM = state.totalDist;
     }
 
-    ctx.textAlign = 'center';
-    [30, 60, 90, 120].forEach((spd) => {
-      const x = pad.l + ((spd - 30) / 100) * pw;
-      ctx.fillText(`${spd}`, x, h - 7);
+    const maxDist = Math.max(state.gapMeters, totalM, traveled, 40) * 1.15;
+    const toX = (m) => pad.l + Math.min(1, Math.max(0, m / maxDist)) * pw;
+
+    // Top Legend
+    ctx.font = 'bold 10.5px system-ui';
+    ctx.textAlign = 'left';
+    const legItems = [
+      { color: '#f59e0b', text: '未煞車前進 (反應距離)' },
+      { color: '#ef4444', text: '煞車距離' },
+      { color: '#38bdf8', text: `安全線 (${state.gapMeters}m)` }
+    ];
+    let lx = pad.l;
+    legItems.forEach((item) => {
+      ctx.fillStyle = item.color;
+      ctx.fillRect(lx, 11, 10, 5);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(item.text, lx + 14, 17);
+      lx += ctx.measureText(item.text).width + 24;
     });
 
-    // Current following gap threshold line
-    const gapY = pad.t + ph - Math.min(1, state.gapMeters / maxDist) * ph;
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    // Horizontal Ruler Ticks
+    const axisY = h - pad.b;
+    const stepM = maxDist > 100 ? 30 : maxDist > 60 ? 20 : 10;
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px system-ui';
+    ctx.textAlign = 'center';
+    for (let m = 0; m <= maxDist; m += stepM) {
+      const tx = toX(m);
+      ctx.beginPath();
+      ctx.moveTo(tx, pad.t);
+      ctx.lineTo(tx, axisY);
+      ctx.stroke();
+      ctx.fillText(`${m}m`, tx, h - 10);
+    }
+
+    // Track Background
+    const barY = pad.t + 26;
+    const barH = 34;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.beginPath();
-    ctx.moveTo(pad.l, gapY);
-    ctx.lineTo(w - pad.r, gapY);
+    ctx.roundRect(pad.l, barY, pw, barH, 6);
+    ctx.fill();
+
+    // Ghost full braking distance when braking/done and exceeding gap
+    if ((state.phase === 'braking' || state.phase === 'done') && state.totalDist > traveled) {
+      const fullReactX = toX(state.reactDist);
+      const fullTotalX = toX(state.totalDist);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+      ctx.fillRect(fullReactX, barY, Math.max(0, fullTotalX - fullReactX), barH);
+    }
+
+    // Orange Bar: Reaction Distance (traveled without braking)
+    const reactW = Math.max(0, toX(reactM) - pad.l);
+    if (reactW > 0) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.roundRect(pad.l, barY, reactW, barH, brakeM > 0 ? [6, 0, 0, 6] : 6);
+      ctx.fill();
+    }
+
+    // Red Bar: Braking Distance
+    const brakeW = Math.max(0, toX(reactM + brakeM) - toX(reactM));
+    if (brakeW > 0) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.roundRect(pad.l + reactW, barY, brakeW, barH, reactW > 0 ? [0, 6, 6, 0] : 6);
+      ctx.fill();
+    }
+
+    // Safety Line (Blue Dashed Vertical Line)
+    const safeX = toX(state.gapMeters);
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(safeX, pad.t + 8);
+    ctx.lineTo(safeX, axisY);
     ctx.stroke();
     ctx.restore();
 
-    // Curves 30..130 km/h
-    const drawCurve = (color, getVal) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      for (let spd = 30; spd <= 130; spd += 5) {
-        const res = computePhysics(totalRtSec, spd);
-        const x = pad.l + ((spd - 30) / 100) * pw;
-        const y = pad.t + ph - Math.min(1, getVal(res) / maxDist) * ph;
-        if (spd === 30) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    };
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 10.5px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(`安全線 ${state.gapMeters}m`, Math.min(w - 36, Math.max(pad.l + 32, safeX)), pad.t + 6);
 
-    drawCurve('#f59e0b', (r) => r.reactDist);
-    drawCurve('#ef4444', (r) => r.totalDist);
-
-    // Current Speed dot
-    const curRes = computePhysics(totalRtSec, state.speedKmh);
-    const curX = pad.l + ((state.speedKmh - 30) / 100) * pw;
-    const curY = pad.t + ph - Math.min(1, curRes.totalDist / maxDist) * ph;
+    // Live Car Position Pointer
+    const carPosX = toX(traveled);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(curX, curY, 4, 0, Math.PI * 2);
+    ctx.moveTo(carPosX, barY - 2);
+    ctx.lineTo(carPosX - 5, barY - 9);
+    ctx.lineTo(carPosX + 5, barY - 9);
+    ctx.closePath();
     ctx.fill();
+
+    // Live Numeric Summary Below Bar
+    const infoY = barY + barH + 22;
+    ctx.font = 'bold 11.5px system-ui';
+    ctx.textAlign = 'left';
+
+    if (state.phase === 'idle' || state.phase === 'cruising') {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(
+        state.phase === 'cruising' ? '巡航中，等待前車訊號… 目前未開始累積煞停距離' : '按下「開始上路測試」後，將即時顯示反應與煞車距離',
+        pad.l,
+        infoY
+      );
+    } else if (state.phase === 'signal') {
+      const over = traveled >= state.gapMeters;
+      ctx.fillStyle = over ? '#ef4444' : '#f59e0b';
+      ctx.fillText(
+        `尚未踩煞車！已前進 ${traveled.toFixed(1)} m / 安全線 ${state.gapMeters} m`,
+        pad.l,
+        infoY
+      );
+    } else {
+      const crossed = state.totalDist > state.gapMeters;
+      ctx.fillStyle = crossed ? '#ef4444' : '#22c55e';
+      const statusText = crossed
+        ? `已過安全線 (+${(state.totalDist - state.gapMeters).toFixed(1)}m 追撞)`
+        : `未過安全線 (安全餘裕 ${(state.gapMeters - state.totalDist).toFixed(1)}m)`;
+      ctx.fillText(
+        `反應 ${state.reactDist.toFixed(1)}m + 煞車 ${state.brakeDist.toFixed(1)}m = ${state.totalDist.toFixed(1)}m ｜ ${statusText}`,
+        pad.l,
+        infoY
+      );
+    }
   }
 
   function spawnFxParticles(x, y, kind, count) {
@@ -952,6 +1034,7 @@
   function drawAll(dt) {
     drawCockpit(dt);
     drawTopDown(dt);
+    drawCurveChart();
   }
 
   function triggerCrashFx() {
