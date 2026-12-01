@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>負片後像視覺錯覺實驗 | Negative Afterimage</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* 淺灰白極簡實驗室風格，鎖定視口防止捲動條出現/消失造成的水平位移 */
+    html, body {
+      margin: 0;
+      background-color: #f8fafc;
+      color: #0f172a;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    /* 絕對防跳動：畫布外框鎖定固定尺寸，無任何 scale、border 粗細或陰影跳動 */
+    .canvas-box {
+      position: relative;
+      width: 420px;
+      height: 420px;
+      max-width: 90vw;
+      max-height: 90vw;
+      aspect-ratio: 1 / 1;
+      background-color: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 16px;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    /* 固定導引橫幅高度，避免文字切換換行推擠下方畫布 */
+    .guide-banner {
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      text-align: center;
+    }
+  </style>
+</head>
+<body class="flex flex-col justify-between">
+
+  <!-- 頂部固定導覽列 -->
+  <header class="w-full h-16 bg-white border-b border-slate-200 flex-shrink-0">
+    <div class="max-w-4xl h-full mx-auto px-4 flex items-center justify-between gap-2">
+      <!-- 品牌識別 -->
+      <div class="flex items-center gap-2">
+        <span class="px-2 py-0.5 text-xs font-extrabold tracking-wider uppercase bg-slate-900 text-white rounded">
+          AFTERIMAGE
+        </span>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-800 whitespace-nowrap">
+          負片後像視覺錯覺
+        </h1>
+      </div>
+
+      <!-- 預設圖案選擇下拉選單與快速切換鈕（固定寬度防止版面位移） -->
+      <div class="flex items-center gap-1.5">
+        <label for="shape-select" class="sr-only">選擇實驗圖案</label>
+        <select id="shape-select" class="w-40 sm:w-44 h-9 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-slate-800 border border-slate-200 focus:outline-none focus:border-slate-400 cursor-pointer">
+          <option value="apple">1. 紅蘋果</option>
+          <option value="fan">2. 黃風車</option>
+          <option value="ring">3. 藍圓環</option>
+          <option value="clover">4. 綠四葉草</option>
+          <option value="star">5. 紫八角星</option>
+          <option value="hexagon">6. 橙六邊蜂巢</option>
+          <option value="taiji">7. 青紅雙色太極</option>
+          <option value="quadrant">8. 彩虹四象限靶心</option>
+        </select>
+        <button id="btn-next-shape" type="button" class="h-9 px-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white whitespace-nowrap transition-colors duration-150 cursor-pointer">
+          下一個
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 中央主實驗區：所有元素高度固定，確保凝視點在螢幕上的像素位置紋絲不動 -->
+  <main class="flex-1 w-full max-w-2xl mx-auto px-4 flex flex-col items-center justify-center gap-4">
+    
+    <!-- 固定高度導引提示橫幅 -->
+    <div id="guide-banner" class="guide-banner w-full max-w-[460px] bg-white border border-slate-200 rounded-xl px-4 text-xs sm:text-sm text-slate-700 shadow-sm">
+      <span>凝視中央圓點 15 秒後，<strong>直接點一下圖片</strong> 切換為淺灰色</span>
+    </div>
+
+    <!-- 鎖定尺寸畫布容器 -->
+    <div id="canvas-container" class="canvas-box" title="點一下切換 彩色 / 淺灰">
+      <canvas id="canvas" class="w-full h-full block"></canvas>
+
+      <!-- 右上角固定寬度模式標籤（僅改變色彩與文字，不推擠版面） -->
+      <div id="status-pill" class="absolute top-3 right-3 w-28 text-center py-1 rounded-full text-xs font-bold tracking-wide bg-rose-600 text-white pointer-events-none transition-colors duration-150">
+        彩色原圖
+      </div>
+
+      <!-- 左下角固定點擊提示 -->
+      <div class="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-900/75 text-white pointer-events-none">
+        點一下圖片切換淺灰
+      </div>
+
+      <!-- 絕對定位倒數計時浮動徽章（無縮放動畫，完全靜止） -->
+      <div id="countdown-badge" class="hidden absolute top-3 left-3 w-10 h-10 rounded-full bg-amber-400 text-slate-950 font-extrabold text-base flex items-center justify-center border border-amber-500 pointer-events-none">
+        15
+      </div>
+    </div>
+
+    <!-- 底部控制列（固定按鈕尺寸與文字，不換行、不位移） -->
+    <div class="w-full max-w-[420px] grid grid-cols-3 gap-2.5">
+      <button id="btn-auto-gaze" type="button" class="h-11 px-2.5 rounded-xl font-bold text-xs sm:text-sm bg-slate-900 hover:bg-slate-800 text-white whitespace-nowrap transition-colors duration-150 flex items-center justify-center cursor-pointer">
+        15秒自動切灰階
+      </button>
+      <button id="btn-toggle-grey" type="button" class="h-11 px-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 whitespace-nowrap transition-colors duration-150 flex items-center justify-center cursor-pointer">
+        切換：彩色 / 淺灰
+      </button>
+      <button id="btn-reset" type="button" class="h-11 px-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 whitespace-nowrap transition-colors duration-150 flex items-center justify-center cursor-pointer">
+        重置為彩色
+      </button>
+    </div>
+
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // --- DOM 元素參考 ---
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const canvasContainer = document.getElementById('canvas-container');
+      const shapeSelect = document.getElementById('shape-select');
+      const btnNextShape = document.getElementById('btn-next-shape');
+      const btnAutoGaze = document.getElementById('btn-auto-gaze');
+      const btnToggleGrey = document.getElementById('btn-toggle-grey');
+      const btnReset = document.getElementById('btn-reset');
+      const guideBanner = document.getElementById('guide-banner');
+      const statusPill = document.getElementById('status-pill');
+      const countdownBadge = document.getElementById('countdown-badge');
+
+      // --- 固定內部繪圖解析度 ---
+      const W = 600;
+      const H = 600;
+      const CX = W / 2; // 300：嚴格對齊畫布正中心 X
+      const CY = H / 2; // 300：嚴格對齊畫布正中心 Y
+
+      // 統一淺灰色色票與高對比凝視點色票
+      const UNIFORM_LIGHT_GREY = '#D1D5DB';
+      const FIXATION_DARK = '#1E293B';
+
+      canvas.width = W;
+      canvas.height = H;
+
+      // --- 圖案清單與互補色說明對照 ---
+      const shapeOrder = ['apple', 'fan', 'ring', 'clover', 'star', 'hexagon', 'taiji', 'quadrant'];
+      const shapeInfo = {
+        apple: { name: '紅蘋果', afterimage: '青綠果身與洋紅葉片' },
+        fan: { name: '黃風車', afterimage: '藍紫色風車與亮白中軸' },
+        ring: { name: '藍圓環', afterimage: '橙黃色圓環' },
+        clover: { name: '綠四葉草', afterimage: '桃粉／洋紅色四葉草' },
+        star: { name: '紫八角星', afterimage: '黃綠色八角星' },
+        hexagon: { name: '橙六邊蜂巢', afterimage: '天藍色六邊蜂巢' },
+        taiji: { name: '青紅雙色太極', afterimage: '左右珊瑚紅與青藍對調' },
+        quadrant: { name: '彩虹四象限靶心', afterimage: '綠／洋紅／金黃／寶藍四色互補' }
+      };
+
+      // --- 狀態變數 ---
+      let currentShape = 'apple';
+      let isGreyscale = false;
+      let gazeTimer = null;
+
+      // --- Web Audio API 柔和切換提示音 ---
+      let audioCtx = null;
+      function playSwitchSound(toGrey) {
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextClass) audioCtx = new AudioContextClass();
+          }
+          if (!audioCtx) return;
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(toGrey ? 660 : 520, now);
+          osc.frequency.exponentialRampToValueAtTime(toGrey ? 820 : 440, now + 0.14);
+
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.2);
+        } catch (_) {
+          // 忽略瀏覽器自動播放限制
+        }
+      }
+
+      // 統一繪製正中央高對比微小凝視點 (半徑 4.5px)
+      function drawCenterFixation(context, color = FIXATION_DARK) {
+        context.beginPath();
+        context.arc(CX, CY, 4.5, 0, Math.PI * 2);
+        context.fillStyle = color;
+        context.fill();
+      }
+
+      // ==========================================
+      // 8 組高飽和視覺錯覺圖案繪製函式
+      // ==========================================
+
+      /**
+       * 1. 紅蘋果（鮮紅果身 #DC2626 ＋ 翠綠葉片 #16A34A）
+       */
+      function drawApple(context, uniformGrey) {
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 右上方葉片
+        context.save();
+        context.translate(CX + 4, CY - 102);
+        context.beginPath();
+        context.moveTo(0, 0);
+        context.bezierCurveTo(-12, -55, 32, -108, 86, -116);
+        context.bezierCurveTo(96, -58, 54, -8, 0, 0);
+        context.closePath();
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#16A34A';
+        context.fill();
+        context.restore();
+
+        // 對稱蘋果果身
+        context.beginPath();
+        context.moveTo(CX, CY - 86);
+        context.bezierCurveTo(CX + 68, CY - 130, CX + 175, CY - 82, CX + 168, CY + 24);
+        context.bezierCurveTo(CX + 162, CY + 124, CX + 72, CY + 186, CX + 14, CY + 164);
+        context.quadraticCurveTo(CX, CY + 158, CX - 14, CY + 164);
+        context.bezierCurveTo(CX - 72, CY + 186, CX - 162, CY + 124, CX - 168, CY + 24);
+        context.bezierCurveTo(CX - 175, CY - 82, CX - 68, CY - 130, CX, CY - 86);
+        context.closePath();
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#DC2626';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 2. 黃風車（亮黃四葉扇葉 #FACC15 ＋ 深黑中軸圓盤 #1C1917）
+       */
+      function drawFan(context, uniformGrey) {
+        const outerR = 218;
+        const innerR = 80;
+
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 四片順時針弧形扇葉
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#FACC15';
+        for (let i = 0; i < 4; i++) {
+          context.save();
+          context.translate(CX, CY);
+          context.rotate((i * Math.PI) / 2);
+
+          context.beginPath();
+          context.moveTo(innerR, -4);
+          context.lineTo(outerR - 22, -2);
+          context.quadraticCurveTo(outerR + 8, -2, outerR, -36);
+          context.bezierCurveTo(outerR - 14, -118, 112, -198, 68, -206);
+          context.bezierCurveTo(46, -210, 44, -192, 54, -172);
+          context.bezierCurveTo(72, -135, 62, -92, 42, -66);
+          context.arc(0, 0, innerR, -Math.PI * 0.32, 0, false);
+          context.closePath();
+          context.fill();
+
+          context.restore();
+        }
+
+        // 白色外圈隔離環
+        context.beginPath();
+        context.arc(CX, CY, 74, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        // 中央圓盤：彩色時為深黑 #1C1917，淺灰模式下同步變為統一淺灰色 #D1D5DB
+        context.beginPath();
+        context.arc(CX, CY, 64, 0, Math.PI * 2);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#1C1917';
+        context.fill();
+
+        // 正中央微小凝視點：彩色時為白點，淺灰模式下為深色 #1E293B
+        drawCenterFixation(context, uniformGrey ? FIXATION_DARK : '#FFFFFF');
+        context.restore();
+      }
+
+      /**
+       * 3. 藍圓環（鈷藍外環 #0284C7 ＋ 純白內環）
+       */
+      function drawRing(context, uniformGrey) {
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        context.beginPath();
+        context.arc(CX, CY, 206, 0, Math.PI * 2);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#0284C7';
+        context.fill();
+
+        context.beginPath();
+        context.arc(CX, CY, 78, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 4. 綠四葉草（祖母綠四心形葉片 #10B981 ＋ 嫩綠葉脈點綴 #34D399）
+       */
+      function drawClover(context, uniformGrey) {
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 繪製四片對角心形葉片
+        for (let i = 0; i < 4; i++) {
+          context.save();
+          context.translate(CX, CY);
+          context.rotate(Math.PI / 4 + (i * Math.PI) / 2);
+
+          // 主心形葉片
+          context.beginPath();
+          context.moveTo(0, -18);
+          context.bezierCurveTo(-68, -72, -138, -162, -62, -206);
+          context.bezierCurveTo(-24, -226, -4, -198, 0, -172);
+          context.bezierCurveTo(4, -198, 24, -226, 62, -206);
+          context.bezierCurveTo(138, -162, 68, -72, 0, -18);
+          context.closePath();
+          context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#10B981';
+          context.fill();
+
+          // 嫩綠葉脈內層點綴
+          context.beginPath();
+          context.moveTo(0, -38);
+          context.bezierCurveTo(-36, -78, -72, -132, -32, -158);
+          context.bezierCurveTo(-12, -170, -2, -152, 0, -138);
+          context.bezierCurveTo(2, -152, 12, -170, 32, -158);
+          context.bezierCurveTo(72, -132, 36, -78, 0, -38);
+          context.closePath();
+          context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#34D399';
+          context.fill();
+
+          context.restore();
+        }
+
+        // 中央純白圓形留白區
+        context.beginPath();
+        context.arc(CX, CY, 34, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 5. 紫八角星（靛紫光芒外星 #7C3AED ＋ 薰衣草紫內星 #A78BFA）
+       */
+      function drawStar(context, uniformGrey) {
+        function traceOctagram(outerR, innerR) {
+          context.beginPath();
+          const points = 16;
+          for (let i = 0; i < points; i++) {
+            const angle = (i * Math.PI) / 8 - Math.PI / 2;
+            const r = i % 2 === 0 ? outerR : innerR;
+            const x = CX + Math.cos(angle) * r;
+            const y = CY + Math.sin(angle) * r;
+            if (i === 0) context.moveTo(x, y);
+            else context.lineTo(x, y);
+          }
+          context.closePath();
+        }
+
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 靛紫光芒外星
+        traceOctagram(224, 118);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#7C3AED';
+        context.fill();
+
+        // 白色分隔星環
+        traceOctagram(146, 82);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        // 薰衣草紫內星
+        traceOctagram(132, 72);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#A78BFA';
+        context.fill();
+
+        // 中央白色圓盤
+        context.beginPath();
+        context.arc(CX, CY, 38, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 6. 橙六邊蜂巢（亮橘外六邊形 #F97316 ＋ 琥珀金內六邊環 #FBBF24）
+       */
+      function drawHexagon(context, uniformGrey) {
+        function traceHex(radius) {
+          context.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const angle = (i * Math.PI) / 3 - Math.PI / 2;
+            const x = CX + Math.cos(angle) * radius;
+            const y = CY + Math.sin(angle) * radius;
+            if (i === 0) context.moveTo(x, y);
+            else context.lineTo(x, y);
+          }
+          context.closePath();
+        }
+
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 亮橘外六邊形
+        traceHex(216);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#F97316';
+        context.fill();
+
+        // 白色分隔六邊環
+        traceHex(156);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        // 琥珀金內六邊環
+        traceHex(140);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#FBBF24';
+        context.fill();
+
+        // 中央白色六邊形核心
+        traceHex(76);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 7. 青紅雙色太極／陰陽輪（左半青藍 #06B6D4 ＋ 右半珊瑚紅 #F43F5E）
+       */
+      function drawTaiji(context, uniformGrey) {
+        const R = 204;
+        const subR = R / 2;
+
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 左半青藍魚身 (#06B6D4)
+        context.beginPath();
+        context.arc(CX, CY, R, Math.PI / 2, (Math.PI * 3) / 2, false);
+        context.arc(CX, CY - subR, subR, (Math.PI * 3) / 2, Math.PI / 2, false);
+        context.arc(CX, CY + subR, subR, (Math.PI * 3) / 2, Math.PI / 2, true);
+        context.closePath();
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#06B6D4';
+        context.fill();
+
+        // 右半珊瑚紅魚身 (#F43F5E)
+        context.beginPath();
+        context.arc(CX, CY, R, -Math.PI / 2, Math.PI / 2, false);
+        context.arc(CX, CY + subR, subR, Math.PI / 2, (Math.PI * 3) / 2, false);
+        context.arc(CX, CY - subR, subR, Math.PI / 2, (Math.PI * 3) / 2, true);
+        context.closePath();
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#F43F5E';
+        context.fill();
+
+        // S 型白色分隔線，確保淺灰模式下仍保有太極曲線輪廓
+        context.beginPath();
+        context.arc(CX, CY - subR, subR, Math.PI / 2, (Math.PI * 3) / 2, false);
+        context.arc(CX, CY + subR, subR, (Math.PI * 3) / 2, Math.PI / 2, true);
+        context.strokeStyle = '#FFFFFF';
+        context.lineWidth = 6;
+        context.stroke();
+
+        // 上魚眼（白圈＋珊瑚紅核心）
+        context.beginPath();
+        context.arc(CX, CY - subR, 30, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+        context.beginPath();
+        context.arc(CX, CY - subR, 20, 0, Math.PI * 2);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#F43F5E';
+        context.fill();
+
+        // 下魚眼（白圈＋青藍核心）
+        context.beginPath();
+        context.arc(CX, CY + subR, 30, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+        context.beginPath();
+        context.arc(CX, CY + subR, 20, 0, Math.PI * 2);
+        context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : '#06B6D4';
+        context.fill();
+
+        // 中央白色凝視圓座與高對比深色點
+        context.beginPath();
+        context.arc(CX, CY, 16, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      /**
+       * 8. 彩虹四象限靶心（左上洋紅 #EC4899、右上萊姆綠 #84CC16、左下寶藍 #2563EB、右下金黃 #EAB308）
+       */
+      function drawQuadrant(context, uniformGrey) {
+        const quadrants = [
+          { start: Math.PI, end: Math.PI * 1.5, color: '#EC4899' },       // 左上：洋紅
+          { start: Math.PI * 1.5, end: Math.PI * 2, color: '#84CC16' },   // 右上：萊姆綠
+          { start: Math.PI * 0.5, end: Math.PI, color: '#2563EB' },       // 左下：寶藍
+          { start: 0, end: Math.PI * 0.5, color: '#EAB308' }              // 右下：金黃
+        ];
+
+        context.save();
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, W, H);
+
+        // 繪製外環四象限扇形
+        quadrants.forEach((q) => {
+          context.beginPath();
+          context.moveTo(CX, CY);
+          context.arc(CX, CY, 210, q.start, q.end);
+          context.closePath();
+          context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : q.color;
+          context.fill();
+        });
+
+        // 白色同心靶環
+        context.beginPath();
+        context.arc(CX, CY, 134, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        // 內圈四象限扇形
+        quadrants.forEach((q) => {
+          context.beginPath();
+          context.moveTo(CX, CY);
+          context.arc(CX, CY, 118, q.start, q.end);
+          context.closePath();
+          context.fillStyle = uniformGrey ? UNIFORM_LIGHT_GREY : q.color;
+          context.fill();
+        });
+
+        // 十字白色分隔線（確保淺灰模式下四象限輪廓清晰可見）
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(CX - 220, CY - 5, 440, 10);
+        context.fillRect(CX - 5, CY - 220, 10, 440);
+
+        // 中央白色圓形靶心區
+        context.beginPath();
+        context.arc(CX, CY, 44, 0, Math.PI * 2);
+        context.fillStyle = '#FFFFFF';
+        context.fill();
+
+        drawCenterFixation(context, FIXATION_DARK);
+        context.restore();
+      }
+
+      // ==========================================
+      // 渲染與狀態同步
+      // ==========================================
+
+      function applyRenderMode() {
+        switch (currentShape) {
+          case 'apple':
+            drawApple(ctx, isGreyscale);
+            break;
+          case 'fan':
+            drawFan(ctx, isGreyscale);
+            break;
+          case 'ring':
+            drawRing(ctx, isGreyscale);
+            break;
+          case 'clover':
+            drawClover(ctx, isGreyscale);
+            break;
+          case 'star':
+            drawStar(ctx, isGreyscale);
+            break;
+          case 'hexagon':
+            drawHexagon(ctx, isGreyscale);
+            break;
+          case 'taiji':
+            drawTaiji(ctx, isGreyscale);
+            break;
+          case 'quadrant':
+            drawQuadrant(ctx, isGreyscale);
+            break;
+        }
+        updateUIState();
+      }
+
+      // ==========================================
+      // UI 狀態更新（零位移設計）
+      // ==========================================
+
+      function updateUIState() {
+        if (isGreyscale) {
+          statusPill.textContent = '統一淺灰';
+          statusPill.className = 'absolute top-3 right-3 w-28 text-center py-1 rounded-full text-xs font-bold tracking-wide bg-slate-600 text-white pointer-events-none transition-colors duration-150';
+        } else {
+          statusPill.textContent = '彩色原圖';
+          statusPill.className = 'absolute top-3 right-3 w-28 text-center py-1 rounded-full text-xs font-bold tracking-wide bg-rose-600 text-white pointer-events-none transition-colors duration-150';
+        }
+
+        if (shapeSelect.value !== currentShape) {
+          shapeSelect.value = currentShape;
+        }
+      }
+
+      function stopGazeTimer() {
+        if (gazeTimer) {
+          clearInterval(gazeTimer);
+          gazeTimer = null;
+        }
+        countdownBadge.classList.add('hidden');
+        btnAutoGaze.disabled = false;
+        btnAutoGaze.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+
+      function setNormalGuide() {
+        const info = shapeInfo[currentShape];
+        guideBanner.innerHTML = `<span>凝視「<strong>${info.name}</strong>」中央圓點 15 秒後，<strong>直接點一下圖片</strong> 切淺灰</span>`;
+      }
+
+      function setGreyGuide() {
+        const info = shapeInfo[currentShape];
+        guideBanner.innerHTML = `<span>看到「<strong>${info.afterimage}</strong>」了嗎？目前為統一淺灰（再點一下切回彩色）</span>`;
+      }
+
+      // ==========================================
+      // 事件監聽器
+      // ==========================================
+
+      function selectShape(newShape) {
+        stopGazeTimer();
+        currentShape = newShape;
+        isGreyscale = false;
+        applyRenderMode();
+        setNormalGuide();
+      }
+
+      function toggleGreyMode() {
+        stopGazeTimer();
+        isGreyscale = !isGreyscale;
+        applyRenderMode();
+        playSwitchSound(isGreyscale);
+
+        if (isGreyscale) {
+          setGreyGuide();
+        } else {
+          setNormalGuide();
+        }
+      }
+
+      // 1. 下拉選單切換圖案
+      shapeSelect.addEventListener('change', (e) => {
+        selectShape(e.target.value);
+      });
+
+      // 2. 「下一個」快速輪播圖案按鈕
+      btnNextShape.addEventListener('click', () => {
+        const idx = shapeOrder.indexOf(currentShape);
+        const nextShape = shapeOrder[(idx + 1) % shapeOrder.length];
+        selectShape(nextShape);
+      });
+
+      // 3. 點擊畫布任意處與手動切換按鈕：即時無縫切換 彩色 / 統一淺灰
+      canvasContainer.addEventListener('click', toggleGreyMode);
+      btnToggleGrey.addEventListener('click', toggleGreyMode);
+
+      // 3. 15 秒凝視自動切灰階
+      btnAutoGaze.addEventListener('click', () => {
+        stopGazeTimer();
+        isGreyscale = false;
+        applyRenderMode();
+
+        let secondsLeft = 15;
+        countdownBadge.textContent = String(secondsLeft);
+        countdownBadge.classList.remove('hidden');
+        btnAutoGaze.disabled = true;
+        btnAutoGaze.classList.add('opacity-50', 'cursor-not-allowed');
+
+        guideBanner.innerHTML = '<span><strong>請專心盯著正中央凝視點，不要轉移視線！</strong></span>';
+
+        gazeTimer = setInterval(() => {
+          secondsLeft -= 1;
+          if (secondsLeft <= 0) {
+            stopGazeTimer();
+            isGreyscale = true;
+            applyRenderMode();
+            playSwitchSound(true);
+            setGreyGuide();
+          } else {
+            countdownBadge.textContent = String(secondsLeft);
+          }
+        }, 1000);
+      });
+
+      // 4. 重置為彩色
+      btnReset.addEventListener('click', () => {
+        stopGazeTimer();
+        if (isGreyscale) {
+          isGreyscale = false;
+          applyRenderMode();
+          playSwitchSound(false);
+        }
+        setNormalGuide();
+      });
+
+      // 防止雙擊縮放
+      document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+      // 初始繪製
+      applyRenderMode();
+      setNormalGuide();
+    })();
+  </script>
+</body>
+</html>
