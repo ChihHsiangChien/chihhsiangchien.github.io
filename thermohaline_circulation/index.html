@@ -1,0 +1,2764 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 互動式海洋環流模擬器 — 風驅表層流與溫鹽環流</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    /* 全域與觸控防護樣式 */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #060d18;
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      color: #f1f5f9;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 主畫布鋪滿視窗，確保面板展開收合時畫布零跳動 */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      z-index: 1;
+      background: radial-gradient(circle at 50% 45%, #0f233c 0%, #050b14 100%);
+    }
+
+    /* 玻璃擬態浮動面板 */
+    .glass-panel {
+      background: rgba(11, 22, 38, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 觸控友善按鈕熱區 (>= 44px) */
+    .touch-btn {
+      min-height: 44px;
+      min-width: 44px;
+      touch-action: manipulation;
+      transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.1s ease;
+    }
+    .touch-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* 自訂觸控滑桿樣式 */
+    input[type="range"].ocean-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 36px;
+      background: transparent;
+      cursor: pointer;
+      touch-action: pan-x;
+    }
+    input[type="range"].ocean-slider::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(51, 65, 85, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    input[type="range"].ocean-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 3px solid #0f172a;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+      margin-top: -9px;
+    }
+    input[type="range"].ocean-slider::-moz-range-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(51, 65, 85, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    input[type="range"].ocean-slider::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 3px solid #0f172a;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+    }
+
+    /* 側邊抽屜平滑過渡（僅位移 transform，不更動畫布尺寸） */
+    #control-drawer {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #control-drawer.drawer-closed {
+      transform: translateX(calc(100% + 16px));
+    }
+
+    /* 捲軸美化 */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 999px;
+    }
+
+    /* 簡化版觀念演示容器 */
+    #simple-demo-container {
+      background: radial-gradient(circle at 50% 25%, #0f2946 0%, #060d18 100%);
+    }
+    .concept-tab.active {
+      background: rgba(14, 165, 233, 0.22);
+      border-color: rgba(56, 189, 248, 0.7);
+      color: #e0f2fe;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.18);
+    }
+  </style>
+  <!-- Import Map 載入 Three.js -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <!-- 全螢幕 3D WebGL 畫布容器 -->
+  <div id="canvas-container" aria-label="3D 海洋環流互動模擬畫布"></div>
+
+  <!-- 2D 畫面覆蓋層：探針標記與空間標籤 -->
+  <div id="overlay-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden">
+    <!-- 動態空間標註標籤（全球各大洋與關鍵環流區） -->
+    <div id="label-pac" class="absolute px-2 py-0.5 rounded bg-slate-900/75 border border-amber-500/40 text-[11px] font-medium text-amber-200 -translate-x-1/2 -translate-y-1/2">北太平洋環流（黑潮）</div>
+    <div id="label-atl" class="absolute px-2 py-0.5 rounded bg-slate-900/75 border border-cyan-500/40 text-[11px] font-medium text-cyan-300 -translate-x-1/2 -translate-y-1/2">北大西洋下沉區（NADW）</div>
+    <div id="label-ind" class="absolute px-2 py-0.5 rounded bg-slate-900/75 border border-rose-500/40 text-[11px] font-medium text-rose-200 -translate-x-1/2 -translate-y-1/2">印度洋湧升與暖水回流</div>
+    <div id="label-acc" class="absolute px-2 py-0.5 rounded bg-slate-900/75 border border-indigo-400/40 text-[11px] font-medium text-indigo-200 -translate-x-1/2 -translate-y-1/2">南極繞極流（ACC）與深層水</div>
+    <div id="label-spg" class="absolute px-2 py-0.5 rounded bg-slate-900/75 border border-amber-500/40 text-[11px] font-medium text-amber-200 -translate-x-1/2 -translate-y-1/2">南半球副熱帶逆時針環流</div>
+
+    <!-- 探針選取鎖定準星 -->
+    <div id="probe-reticle" class="hidden absolute -translate-x-1/2 -translate-y-1/2">
+      <div class="w-8 h-8 rounded-full border-2 border-emerald-400 bg-emerald-400/20 animate-ping absolute inset-0"></div>
+      <div class="w-8 h-8 rounded-full border-2 border-emerald-300 flex items-center justify-center">
+        <div class="w-2 h-2 rounded-full bg-emerald-300"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 頂部標題與一鍵視角切換列 -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- 標題與版本切換 -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2.5 sm:gap-3 pointer-events-auto">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0">
+        <!-- SVG 海洋波浪圖示 -->
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+        </svg>
+      </div>
+      <div>
+        <h1 id="header-title" class="text-sm sm:text-base font-bold tracking-wide text-slate-100 leading-tight">全球尺度 3D 海洋環流模擬器</h1>
+        <p id="header-subtitle" class="text-[11px] text-slate-400 hidden lg:block">全球各大洋風驅環流 × 跨洋溫鹽輸送帶・點擊水體可進行探針取樣</p>
+      </div>
+      <!-- 版本切換藥丸 -->
+      <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-700/70 ml-1">
+        <button id="btn-app-simple" class="touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5" title="均一【觀念】溫鹽環流簡化演示">
+          <span>簡化版：觀念演示</span>
+        </button>
+        <button id="btn-app-global" class="touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition-colors flex items-center gap-1.5" title="全球尺度 3D 海洋環流模擬">
+          <span>全球版：3D 模擬</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 一鍵視角預設工具列（僅全球版顯示） -->
+    <div id="global-view-toolbar" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <button id="btn-view-3d" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-sky-500 text-slate-950 font-semibold flex items-center gap-1.5" title="立體全覽視角">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+          <line x1="12" y1="22.08" x2="12" y2="12" />
+        </svg>
+        <span>立體全覽</span>
+      </button>
+      <button id="btn-view-top" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-800/80 flex items-center gap-1.5" title="海面俯視視角">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0" />
+        </svg>
+        <span>海面俯視</span>
+      </button>
+      <button id="btn-view-side" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-800/80 flex items-center gap-1.5" title="深層跨洋剖視視角">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 6h18M3 18h18M6 6v12M18 6v12" />
+          <path d="M8 10h8l-2-2M16 14H8l2 2" />
+        </svg>
+        <span>深層剖視</span>
+      </button>
+      <div class="w-px h-6 bg-slate-700 mx-0.5"></div>
+      <button id="btn-view-reset" class="touch-btn px-2.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/80 flex items-center gap-1" title="重置縮放與視角">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        <span id="zoom-readout" class="font-mono">100%</span>
+      </button>
+      <!-- 控制面板展開/收合切換按鈕 -->
+      <button id="btn-toggle-drawer" class="touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 border border-slate-600/60 text-sky-300 hover:bg-slate-700 flex items-center gap-1.5" aria-expanded="true">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+          <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+          <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+          <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+        </svg>
+        <span id="drawer-toggle-text">收合參數</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 右側可收合參數控制面板 -->
+  <aside id="control-drawer" class="fixed top-20 right-3 bottom-20 w-[320px] max-w-[calc(100vw-24px)] glass-panel rounded-2xl z-20 flex flex-col overflow-hidden">
+    <div class="p-4 border-b border-slate-700/60 flex items-center justify-between shrink-0">
+      <span class="text-sm font-bold text-slate-100">環流動力與氣候參數</span>
+      <span id="amoc-status-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+        AMOC 運作穩定
+      </span>
+    </div>
+
+    <div class="p-4 overflow-y-auto custom-scroll space-y-5 flex-1">
+      <!-- 1. 環流檢視模式切換 -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-2">顯示圖層與環流系統</label>
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+          <button data-mode="wind" class="mode-btn touch-btn rounded-lg text-xs font-medium py-2 px-1 text-slate-300">全球風驅流</button>
+          <button data-mode="thermohaline" class="mode-btn touch-btn rounded-lg text-xs font-medium py-2 px-1 text-slate-300">全球輸送帶</button>
+          <button data-mode="both" class="mode-btn touch-btn rounded-lg text-xs font-semibold py-2 px-1 bg-sky-500 text-slate-950">雙系統疊加</button>
+        </div>
+      </div>
+
+      <!-- 2. 快速教學情境預設 -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-2">快速教學情境切換</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="preset-normal" class="preset-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 bg-sky-500/20 border border-sky-400/50 text-sky-200">現代氣候</button>
+          <button id="preset-meltwater" class="preset-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-slate-700">極地融冰</button>
+          <button id="preset-nowind" class="preset-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-slate-700">無風純密度</button>
+        </div>
+      </div>
+
+      <!-- 3. 盛行風場強度滑桿 -->
+      <div class="bg-slate-900/55 rounded-xl p-3 border border-slate-800/80">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-xs font-semibold text-amber-300">全球行星風系強度（信風 / 西風）</span>
+          <span id="val-wind" class="text-xs font-mono font-bold text-amber-200">100%</span>
+        </div>
+        <input id="slider-wind" type="range" min="0" max="200" step="5" value="100" class="ocean-slider" />
+        <p class="text-[11px] text-slate-400 leading-relaxed">驅動五大副熱帶大環流（北順南逆）與無陸地阻擋的南極繞極流（ACC）。</p>
+      </div>
+
+      <!-- 4. 高緯度冷卻強度滑桿 -->
+      <div class="bg-slate-900/55 rounded-xl p-3 border border-slate-800/80">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-xs font-semibold text-cyan-300">高緯度海面冷卻強度</span>
+          <span id="val-cooling" class="text-xs font-mono font-bold text-cyan-200">100%</span>
+        </div>
+        <input id="slider-cooling" type="range" min="0" max="150" step="5" value="100" class="ocean-slider" />
+        <p class="text-[11px] text-slate-400 leading-relaxed">極地散熱使表層海水降溫增密，促進深層水下沉。</p>
+      </div>
+
+      <!-- 5. 極地融冰淡水注入滑桿 -->
+      <div class="bg-slate-900/55 rounded-xl p-3 border border-slate-800/80">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-xs font-semibold text-indigo-300">極地融冰淡水注入</span>
+          <span id="val-freshwater" class="text-xs font-mono font-bold text-indigo-200">10% (0.10 Sv)</span>
+        </div>
+        <input id="slider-freshwater" type="range" min="0" max="100" step="5" value="10" class="ocean-slider" />
+        <p class="text-[11px] text-slate-400 leading-relaxed">大量淡水稀釋高緯度鹽度並降低密度，超過 65% 將導致深層下沉顯著減弱。</p>
+      </div>
+
+      <!-- 圖例說明 -->
+      <div class="bg-slate-950/60 rounded-xl p-3 border border-slate-800/80 space-y-2">
+        <div class="text-xs font-semibold text-slate-300">全球流線圖例對照</div>
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <span class="w-4 h-1.5 rounded-full bg-amber-400 inline-block shrink-0"></span>
+          <span>風驅表層流（五大副熱帶環流＋南極繞極流）</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <span class="w-4 h-1.5 rounded-full bg-rose-500 inline-block shrink-0"></span>
+          <span>全球輸送帶—表層暖水跨洋回流路徑</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <span class="w-4 h-1.5 rounded-full bg-indigo-400 inline-block shrink-0"></span>
+          <span>全球輸送帶—北大西洋/南極深層水（千年循環）</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 左下角水團探針即時數據卡 -->
+  <section id="probe-card" class="fixed bottom-20 left-3 w-[290px] max-w-[calc(100vw-24px)] glass-panel rounded-2xl p-3.5 z-20 transition-opacity duration-200">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <h2 class="text-xs font-bold tracking-wide text-emerald-300">水團性質探針（Water Probe）</h2>
+      </div>
+      <button id="btn-clear-probe" class="text-[11px] text-slate-400 hover:text-slate-200 px-2 py-1 rounded bg-slate-800/70">重設預設點</button>
+    </div>
+
+    <div id="probe-zone-title" class="text-sm font-bold text-slate-100 mb-0.5">北大西洋格陵蘭海下沉區（62°N）</div>
+    <div id="probe-mechanism" class="text-[11px] text-sky-300 mb-2.5">主導機制：高緯度冷卻增密，形成北大西洋深層水（NADW）</div>
+
+    <div class="grid grid-cols-2 gap-2 text-xs">
+      <div class="bg-slate-900/75 rounded-xl p-2 border border-slate-800">
+        <div class="text-[10px] text-slate-400">所在深度 / 緯度</div>
+        <div id="probe-depth-lat" class="font-mono font-semibold text-slate-100 mt-0.5">850 m / 62°N</div>
+      </div>
+      <div class="bg-slate-900/75 rounded-xl p-2 border border-slate-800">
+        <div class="text-[10px] text-slate-400">推估流速量級</div>
+        <div id="probe-speed" class="font-mono font-semibold text-amber-300 mt-0.5">~4.2 cm/s</div>
+      </div>
+      <div class="bg-slate-900/75 rounded-xl p-2 border border-slate-800">
+        <div class="text-[10px] text-slate-400">水溫 / 鹽度</div>
+        <div id="probe-ts" class="font-mono font-semibold text-cyan-200 mt-0.5">3.4 °C / 34.9 psu</div>
+      </div>
+      <div class="bg-slate-900/75 rounded-xl p-2 border border-slate-800">
+        <div class="text-[10px] text-slate-400">現場海水密度</div>
+        <div id="probe-density" class="font-mono font-semibold text-indigo-300 mt-0.5">1027.8 kg/m³</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部中央動態展示播放控制列 -->
+  <footer id="global-footer" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)]">
+    <div class="glass-panel rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2">
+      <!-- 播放 / 暫停按鈕 -->
+      <button id="btn-play-pause" class="touch-btn px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+        <svg id="icon-pause" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="6" y="4" width="4" height="16" rx="1" />
+          <rect x="14" y="4" width="4" height="16" rx="1" />
+        </svg>
+        <svg id="icon-play" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="5 3 19 12 5 21 5 3" />
+        </svg>
+        <span id="text-play-pause">暫停</span>
+      </button>
+
+      <!-- 單步推進按鈕 -->
+      <button id="btn-step" class="touch-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium flex items-center gap-1" title="單步推進模擬時間">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 4 15 12 5 20 5 4" />
+          <line x1="19" y1="5" x2="19" y2="19" />
+        </svg>
+        <span class="hidden sm:inline">單步</span>
+      </button>
+
+      <!-- 速度倍率切換 -->
+      <div class="flex items-center bg-slate-950/75 rounded-xl p-1 border border-slate-800">
+        <button data-speed="0.5" class="speed-btn touch-btn px-2.5 py-1.5 rounded-lg text-xs font-mono text-slate-300">0.5x</button>
+        <button data-speed="1" class="speed-btn touch-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-sky-500 text-slate-950">1x</button>
+        <button data-speed="2" class="speed-btn touch-btn px-2.5 py-1.5 rounded-lg text-xs font-mono text-slate-300">2x</button>
+      </div>
+
+      <!-- 重置粒子按鈕 -->
+      <button id="btn-reseed" class="touch-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium" title="重新播種粒子">
+        重置粒子
+      </button>
+
+      <!-- 尺度說明提示 -->
+      <div class="hidden md:flex flex-col pl-2 pr-1 border-l border-slate-700/80 text-[10px] leading-tight text-slate-400">
+        <span>教學視覺尺度對照</span>
+        <span class="text-slate-300">表層流數月 vs 深層流數百年</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       簡化版：溫鹽環流觀念演示（視覺化均一教育平台影片 PTGABr6YuT0 核心內容）
+       ======================================================================== -->
+  <main id="simple-demo-container" class="hidden fixed inset-0 z-20 overflow-y-auto custom-scroll pt-24 sm:pt-20 pb-8 px-3 sm:px-6">
+    <div class="max-w-6xl mx-auto flex flex-col gap-4">
+
+      <!-- 觀念步驟導覽列 + 原教學影片連結 -->
+      <div class="glass-panel rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="溫鹽環流觀念步驟">
+          <button data-step="1" class="concept-tab active touch-btn px-3 py-2 rounded-xl border border-slate-700/80 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-all">
+            ① 表層 vs 深層洋流
+          </button>
+          <button data-step="2" class="concept-tab touch-btn px-3 py-2 rounded-xl border border-slate-700/80 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-all">
+            ② 為什麼極地海水會下沉？
+          </button>
+          <button data-step="3" class="concept-tab touch-btn px-3 py-2 rounded-xl border border-slate-700/80 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-all">
+            ③ 全球輸送帶簡化循環
+          </button>
+          <button data-step="4" class="concept-tab touch-btn px-3 py-2 rounded-xl border border-slate-700/80 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-all">
+            ④ 氣候變遷：極地融冰
+          </button>
+        </div>
+
+        <a href="https://www.youtube.com/watch?v=PTGABr6YuT0" target="_blank" rel="noopener noreferrer"
+           class="touch-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-1.5 shrink-0">
+          <svg class="w-4 h-4 text-rose-400 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/>
+          </svg>
+          <span>均一教學影片【觀念】溫鹽環流</span>
+        </a>
+      </div>
+
+      <!-- 主視覺化畫布與右側互動解說區 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- 左側：2D 觀念動畫畫布 -->
+        <div class="lg:col-span-8 glass-panel rounded-2xl p-3 flex flex-col gap-2.5">
+          <div class="relative w-full h-[340px] sm:h-[430px] lg:h-[480px] rounded-xl overflow-hidden bg-slate-950/90 border border-slate-800/90">
+            <canvas id="simple-canvas" class="w-full h-full block"></canvas>
+            <!-- 左上角即時狀態徽章 -->
+            <div id="simple-canvas-badge" class="absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-slate-900/85 border border-slate-700/80 text-xs font-semibold text-sky-200 pointer-events-none">
+              表層風驅環流（0–400m） vs 深層溫鹽環流（>1000m）
+            </div>
+          </div>
+
+          <!-- 畫布底部圖例列 -->
+          <div id="simple-legend" class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-300">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="flex items-center gap-1.5"><span class="w-3.5 h-1.5 rounded-full bg-rose-500 inline-block"></span>溫暖的表面海流（低密度）</span>
+              <span class="flex items-center gap-1.5"><span class="w-3.5 h-1.5 rounded-full bg-sky-400 inline-block"></span>低溫高鹽度的深海海流（高密度）</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-white inline-block border border-sky-300"></span>被冰晶排出的鹽分</span>
+            </div>
+            <span class="text-[11px] text-slate-400">改編視覺化自 均一教育平台《【觀念】溫鹽環流》</span>
+          </div>
+        </div>
+
+        <!-- 右側：觀念解說與互動控制面板 -->
+        <div class="lg:col-span-4 glass-panel rounded-2xl p-4 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <div>
+              <span id="simple-step-tag" class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 mb-1.5">
+                觀念 1 / 4
+              </span>
+              <h2 id="simple-step-title" class="text-base sm:text-lg font-bold text-slate-100 leading-snug">
+                海洋環流的兩大引擎：風力 vs 密度
+              </h2>
+            </div>
+
+            <div id="simple-step-question" class="hidden rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-xs font-semibold text-amber-200 leading-relaxed">
+            </div>
+
+            <div id="simple-step-desc" class="text-xs sm:text-sm text-slate-300 leading-relaxed space-y-2">
+            </div>
+
+            <!-- 動態互動控制區（依步驟切換內容） -->
+            <div id="simple-controls-area" class="pt-2 border-t border-slate-800 space-y-3">
+            </div>
+          </div>
+
+          <!-- 步驟切換按鈕 -->
+          <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
+            <button id="btn-simple-prev" class="touch-btn px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 disabled:opacity-40">
+              <span>← 上一步</span>
+            </button>
+            <button id="btn-simple-next" class="touch-btn px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1">
+              <span>下一個觀念 →</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    /**
+     * ============================================================================
+     * 1. StateStore：集中管理全球海洋模擬器狀態、物理參數與探針資料
+     * ============================================================================
+     */
+    const StateStore = {
+      viewMode: 'both',          // 'wind' | 'thermohaline' | 'both'
+      windStrength: 1.0,         // 0.0 ~ 2.0 (預設 100%)
+      polarCooling: 1.0,         // 0.0 ~ 1.5 (預設 100%)
+      freshwaterFlux: 0.1,       // 0.0 ~ 1.0 (預設 10%)
+      isPlaying: true,
+      speedMultiplier: 1.0,
+      drawerOpen: true,
+      // 探針預設位置（北大西洋格陵蘭海下沉區）
+      probeWorldPos: new THREE.Vector3(62, -9.0, -56),
+      // 全球水體箱幾何常數（經度 X: -110 ~ +110, 深度 Y: -40 ~ 0, 緯度 Z: -75 ~ +75）
+      basin: {
+        width: 220,   // 經度範圍：-110 (印度洋/西太平洋) ~ +110 (大西洋/東岸)
+        depth: 40,    // 垂直深度：-40 (-4000m) ~ 0 (0m)
+        length: 150   // 緯度範圍：-75 (75°N 北極圈) ~ +75 (75°S 南極洲)
+      },
+      // 擬真全球大陸與島弧海岸線多邊形（經度 lon ∈ [-180, 180], 緯度 lat ∈ [-75, 75]）
+      // 投影中心設於太平洋（150°E 位於中央偏左，使太平洋與大西洋完整呈現）
+      continentPolygons: [
+        {
+          name: '歐亞大陸',
+          coords: [
+            [-9, 36], [-9, 43], [-4, 48], [2, 51], [8, 54], [10, 58], [5, 61], [15, 68],
+            [28, 71], [42, 68], [60, 70], [80, 73], [105, 75], [135, 72], [165, 67],
+            [178, 65], [162, 59], [156, 51], [142, 54], [138, 45], [130, 42], [128, 35],
+            [125, 39], [121, 39], [122, 31], [118, 24], [110, 20], [108, 16], [104, 2],
+            [100, 13], [97, 16], [92, 22], [87, 21], [80, 8], [73, 19], [68, 24],
+            [56, 25], [58, 22], [44, 13], [35, 29], [36, 36], [26, 40], [18, 40],
+            [13, 45], [16, 38], [9, 44], [3, 43], [-5, 36]
+          ]
+        },
+        {
+          name: '英國與愛爾蘭',
+          coords: [[-10, 52], [-6, 58], [-1, 58], [1, 52], [-5, 50]]
+        },
+        {
+          name: '日本群島',
+          coords: [[130, 31], [135, 34], [140, 36], [141, 41], [145, 44], [141, 45], [139, 39], [131, 33]]
+        },
+        {
+          name: '台灣',
+          coords: [[120.2, 22.0], [121.8, 22.2], [121.9, 25.1], [120.4, 24.8]]
+        },
+        {
+          name: '菲律賓群島',
+          coords: [[120, 18], [122, 18], [126, 7], [122, 6], [119, 10], [120, 14]]
+        },
+        {
+          name: '印尼蘇門答臘與爪哇',
+          coords: [[95, 5], [105, -5], [115, -8], [114, -9], [105, -7], [96, 2]]
+        },
+        {
+          name: '婆羅洲與蘇拉威西',
+          coords: [[109, 1], [117, 6], [123, 1], [122, -5], [116, -4], [110, -3]]
+        },
+        {
+          name: '新幾內亞',
+          coords: [[132, -1], [141, -3], [150, -10], [147, -10], [138, -8], [132, -4]]
+        },
+        {
+          name: '非洲大陸',
+          coords: [
+            [-6, 35], [10, 37], [12, 33], [25, 32], [32, 31], [43, 12], [51, 11],
+            [41, -2], [40, -15], [35, -24], [28, -33], [18, -34], [15, -26],
+            [12, -15], [12, -5], [9, 4], [2, 6], [-8, 5], [-17, 15], [-16, 23], [-10, 31]
+          ]
+        },
+        {
+          name: '馬達加斯加',
+          coords: [[44, -25], [47, -25], [50, -13], [48, -13], [44, -19]]
+        },
+        {
+          name: '澳洲大陸',
+          coords: [
+            [114, -22], [122, -17], [131, -12], [136, -12], [142, -11], [146, -19],
+            [153, -28], [150, -37], [140, -38], [131, -32], [122, -34], [115, -34], [113, -26]
+          ]
+        },
+        {
+          name: '紐西蘭',
+          coords: [[167, -46], [174, -41], [178, -37], [174, -35], [172, -41], [166, -45]]
+        },
+        {
+          name: '北美洲',
+          coords: [
+            [-168, 66], [-162, 71], [-140, 70], [-125, 70], [-105, 73], [-85, 72],
+            [-80, 62], [-92, 57], [-78, 53], [-64, 60], [-55, 52], [-66, 44],
+            [-74, 40], [-81, 31], [-80, 25], [-83, 29], [-90, 29], [-97, 26],
+            [-96, 19], [-88, 21], [-83, 10], [-78, 8], [-85, 11], [-94, 16],
+            [-105, 20], [-112, 30], [-117, 33], [-124, 40], [-125, 49], [-136, 58],
+            [-150, 61], [-162, 55], [-165, 61]
+          ]
+        },
+        {
+          name: '古巴與加勒比島弧',
+          coords: [[-84, 22], [-75, 20], [-70, 19], [-72, 18], [-82, 21]]
+        },
+        {
+          name: '南美洲',
+          coords: [
+            [-78, 9], [-72, 12], [-61, 10], [-50, 1], [-35, -6], [-38, -14],
+            [-41, -22], [-48, -28], [-53, -34], [-62, -40], [-66, -47], [-68, -54],
+            [-74, -53], [-73, -41], [-71, -30], [-71, -18], [-81, -5], [-79, 2]
+          ]
+        },
+        {
+          name: '格陵蘭',
+          coords: [
+            [-44, 60], [-52, 65], [-58, 73], [-40, 75], [-20, 75], [-22, 68], [-36, 65]
+          ]
+        },
+        {
+          name: '冰島',
+          coords: [[-24, 64], [-14, 64], [-14, 66.5], [-23, 66]]
+        },
+        {
+          name: '南極洲',
+          coords: [
+            [-180, -75], [-180, -68], [-150, -72], [-110, -73], [-75, -69], [-60, -64],
+            [-55, -72], [-20, -71], [15, -70], [55, -67], [95, -66], [135, -66],
+            [168, -71], [180, -72], [180, -75]
+          ]
+        }
+      ],
+      landMaskCanvas: null,
+      landMaskData: null,
+      maskW: 440,
+      maskH: 300,
+      /**
+       * 將真實經緯度 (lon ∈ [-180, 180], lat ∈ [-75, 75]) 投影至世界座標 (x, z)
+       * 以東經 160° 為中心，使太平洋、印度洋與大西洋的跨洋輸送帶完整連貫呈現
+       */
+      lonLatToWorld(lon, lat) {
+        let shiftedLon = lon - 160;
+        while (shiftedLon > 180) shiftedLon -= 360;
+        while (shiftedLon < -180) shiftedLon += 360;
+        const x = (shiftedLon / 180) * (this.basin.width * 0.5);
+        const z = (-lat / 75) * (this.basin.length * 0.5);
+        return { x, z };
+      },
+      /**
+       * 預先點陣化高解析度全球海岸線陸地遮罩，供粒子碰撞與地形渲染快速查詢
+       */
+      initLandMask() {
+        const canvas = document.createElement('canvas');
+        canvas.width = this.maskW;
+        canvas.height = this.maskH;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, this.maskW, this.maskH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
+
+        this.continentPolygons.forEach((poly) => {
+          // 拆解跨越東西邊界 (x 跳變超過 120) 的多邊形線段
+          const subPaths = [[]];
+          let prevX = null;
+          poly.coords.forEach(([lon, lat]) => {
+            const pt = this.lonLatToWorld(lon, lat);
+            if (prevX !== null && Math.abs(pt.x - prevX) > 120) {
+              subPaths.push([]);
+            }
+            subPaths[subPaths.length - 1].push(pt);
+            prevX = pt.x;
+          });
+
+          subPaths.forEach((pts) => {
+            if (pts.length < 3) return;
+            ctx.beginPath();
+            pts.forEach((pt, idx) => {
+              const u = ((pt.x + this.basin.width * 0.5) / this.basin.width) * this.maskW;
+              const v = ((pt.z + this.basin.length * 0.5) / this.basin.length) * this.maskH;
+              if (idx === 0) ctx.moveTo(u, v);
+              else ctx.lineTo(u, v);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          });
+        });
+
+        this.landMaskCanvas = canvas;
+        this.landMaskData = ctx.getImageData(0, 0, this.maskW, this.maskH).data;
+      },
+      /**
+       * 判斷某世界座標 (x, z) 是否位於擬真大陸陸塊內
+       */
+      isLand(x, z, pad = 1.0) {
+        if (!this.landMaskData) this.initLandMask();
+        const halfW = this.basin.width * 0.5;
+        const halfL = this.basin.length * 0.5;
+        if (Math.abs(z) >= halfL - 0.5) return true;
+
+        const u = Math.floor(((x + halfW) / this.basin.width) * this.maskW);
+        const v = Math.floor(((z + halfL) / this.basin.length) * this.maskH);
+        const clampedU = Math.max(0, Math.min(this.maskW - 1, u));
+        const clampedV = Math.max(0, Math.min(this.maskH - 1, v));
+        const idx = (clampedV * this.maskW + clampedU) * 4;
+        if (this.landMaskData[idx] > 128) return true;
+
+        if (pad > 1.2) {
+          const offsets = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+          for (let i = 0; i < offsets.length; i++) {
+            const nu = Math.max(0, Math.min(this.maskW - 1, clampedU + offsets[i][0]));
+            const nv = Math.max(0, Math.min(this.maskH - 1, clampedV + offsets[i][1]));
+            if (this.landMaskData[(nv * this.maskW + nu) * 4] > 128) return true;
+          }
+        }
+        return false;
+      },
+      /**
+       * 計算當前有效溫鹽環流翻轉強度係數 (0.08 ~ 1.45)
+       */
+      getOverturningFactor() {
+        const coolingDrive = 0.25 + 0.75 * this.polarCooling;
+        const salinityBrake = this.freshwaterFlux > 0.65
+          ? Math.max(0.08, 1.0 - (this.freshwaterFlux - 0.65) * 2.3 - 0.35)
+          : Math.max(0.25, 1.0 - this.freshwaterFlux * 0.55);
+        return Math.max(0.08, coolingDrive * salinityBrake);
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 2. PhysicsModel：全球三維海洋速度場、溫鹽密度狀態與全球輸送帶軌跡引擎
+     * ============================================================================
+     */
+    const PhysicsModel = {
+      /**
+       * 辨識座標所屬大洋盆地名稱
+       */
+      identifyOceanBasin(pos) {
+        if (pos.z > 42) return '南大洋（南極繞極流帶）';
+        if (pos.x >= 44 && pos.x <= 104) {
+          return pos.z < 0 ? '北大西洋' : '南大西洋';
+        }
+        if (pos.x >= -34 && pos.x < 44 && pos.z >= -16) {
+          return '印度洋';
+        }
+        return pos.z < 0 ? '北太平洋' : '南太平洋';
+      },
+
+      /**
+       * 將全球世界座標轉換為物理量（緯度、深度、溫度、鹽度、密度、速度向量）
+       */
+      sampleWaterProperties(pos) {
+        const { depth, length } = StateStore.basin;
+        // 緯度：Z=0 為赤道 0°，Z=-75 為 75°N，Z=+75 為 75°S
+        const signedLat = THREE.MathUtils.clamp((-pos.z / (length * 0.5)) * 75, -75, 75);
+        const absLat = Math.abs(signedLat);
+        const latStr = signedLat >= 0 ? `${signedLat.toFixed(0)}°N` : `${absLat.toFixed(0)}°S`;
+
+        const realDepth = THREE.MathUtils.clamp((-pos.y / depth) * 4000, 0, 4000);
+        const normLat = absLat / 75;
+        const thermoclineWeight = Math.exp(-realDepth / 620);
+        const oceanName = this.identifyOceanBasin(pos);
+
+        // 全球溫度分佈 (°C)
+        const polarCoolBias = signedLat > 40 ? (StateStore.polarCooling - 1.0) * 2.4 : 0;
+        const surfaceTemp = 29.0 - 28.0 * Math.pow(normLat, 1.35) - polarCoolBias;
+        const deepTemp = 1.4 + 1.1 * (1 - normLat);
+        const temp = THREE.MathUtils.clamp(
+          deepTemp + (surfaceTemp - deepTemp) * thermoclineWeight,
+          -1.8,
+          30.5
+        );
+
+        // 全球鹽度分佈 (psu)：大西洋整體略高於太平洋，高緯度受融冰淡水稀釋
+        const atlanticBonus = oceanName.includes('大西洋') ? 0.45 : -0.15;
+        const subtropicalPeak = Math.exp(-Math.pow((absLat - 25) / 15, 2)) * 1.35;
+        const polarFreshEffect = signedLat > 45
+          ? Math.pow((signedLat - 45) / 30, 1.5) * StateStore.freshwaterFlux * 3.8 * thermoclineWeight
+          : 0;
+        const salinity = THREE.MathUtils.clamp(
+          34.6 + atlanticBonus + subtropicalPeak * thermoclineWeight - polarFreshEffect,
+          30.2,
+          37.0
+        );
+
+        // 海水密度 (kg/m³)
+        const density = 1024.4 + 0.78 * (salinity - 34.5) - 0.21 * (temp - 15.0) + 0.00045 * realDepth;
+
+        const windVel = this.getWindDrivenVelocity(pos);
+        const thcVel = this.getThermohalineVelocity(pos);
+        const windMag = windVel.length();
+        const thcMag = thcVel.length();
+
+        let zoneName = '';
+        let mechanism = '';
+        let estSpeedCm = 0;
+
+        if (realDepth <= 420) {
+          if (signedLat >= 55 && oceanName === '北大西洋') {
+            zoneName = `${oceanName}高緯下沉區（${latStr}）`;
+            mechanism = StateStore.freshwaterFlux > 0.65
+              ? '警告：融冰淡化導致表層密度不足，深層水形成受阻'
+              : '主導機制：冷卻增密引發北大西洋深層水（NADW）下沉';
+          } else if (signedLat <= -50) {
+            zoneName = `南極繞極流帶（${latStr}）`;
+            mechanism = '主導機制：西風帶驅動全球唯一無陸地阻擋的繞極環流';
+          } else {
+            const gyreDir = signedLat >= 0 ? '順時針副熱帶環流' : '逆時針副熱帶環流';
+            zoneName = `${oceanName}表層流（${latStr}）`;
+            mechanism = `主導機制：風應力與科氏力驅動之${gyreDir}`;
+          }
+          estSpeedCm = windMag * 4.2 + thcMag * 1.2;
+        } else if (realDepth < 2200) {
+          zoneName = `${oceanName}中層過渡水體（${latStr}）`;
+          mechanism = '主導機制：溫鹽密度梯度驅動之垂直下沉與湧升交換';
+          estSpeedCm = thcMag * 1.5 + windMag * 0.3;
+        } else {
+          zoneName = `${oceanName}深海輸送帶（${latStr}）`;
+          mechanism = '主導機制：全球溫鹽輸送帶深層冷重水跨洋遷移（千年尺度）';
+          estSpeedCm = thcMag * 1.3;
+        }
+
+        return {
+          latStr,
+          realDepth,
+          temp,
+          salinity,
+          density,
+          zoneName,
+          mechanism,
+          estSpeedCm: Math.max(0.1, estSpeedCm)
+        };
+      },
+
+      /**
+       * 計算全球風驅表層洋流三維速度場（五大副熱帶大環流 + 赤道流 + 南極繞極流 ACC）
+       */
+      getWindDrivenVelocity(pos) {
+        const w = StateStore.windStrength;
+        if (w <= 0.001 || pos.y < -6.2) return new THREE.Vector3(0, 0, 0);
+
+        const depthAttenuation = Math.exp(pos.y / 2.2);
+        let vx = 0;
+        let vz = 0;
+
+        // 定義全球五大副熱帶環流中心與方向（對應以 160°E 為中心的擬真海盆座標）
+        const gyres = [
+          { cx: -6,  cz: -24, rx: 38, rz: 19, dir: 1, westBoost: 2.3 },  // 北太平洋環流（黑潮）
+          { cx: -2,  cz: 22,  rx: 34, rz: 18, dir: -1, westBoost: 1.8 }, // 南太平洋環流（東澳暖流）
+          { cx: 76,  cz: -25, rx: 22, rz: 18, dir: 1, westBoost: 2.4 },  // 北大西洋環流（墨西哥灣流）
+          { cx: 88,  cz: 22,  rx: 20, rz: 18, dir: -1, westBoost: 1.8 }, // 南大西洋環流（巴西暖流）
+          { cx: -52, cz: 23,  rx: 22, rz: 16, dir: -1, westBoost: 2.0 }  // 南印度洋環流（阿古拉斯暖流）
+        ];
+
+        for (let i = 0; i < gyres.length; i++) {
+          const g = gyres[i];
+          // 處理太平洋跨東西經度邊界 (-110 與 +110 相連)
+          let dx = pos.x - g.cx;
+          if (dx > 110) dx -= 220;
+          if (dx < -110) dx += 220;
+
+          const nx = dx / g.rx;
+          const nz = (pos.z - g.cz) / g.rz;
+          const r2 = nx * nx + nz * nz;
+
+          if (r2 < 2.6) {
+            const env = Math.exp(-r2 * 1.15);
+            // 西邊界強化效應（nx 接近 -1 時流速加倍）
+            const westFactor = 1.0 + (g.westBoost - 1.0) * Math.exp(-1.6 * (nx + 1));
+            // 北半球順時針：北側向東(+X)、東側向南(+Z)、南側向西(-X)、西側向北(-Z)
+            vx += -g.dir * nz * 15.5 * env;
+            vz += g.dir * nx * 13.5 * env * westFactor;
+          }
+        }
+
+        // 南極繞極流（ACC，緯度 Z ∈ [44, 60] 無陸地阻擋，由西向東 +X 強勁環繞全球）
+        if (pos.z > 40 && pos.z < 61) {
+          const accEnv = Math.sin(((pos.z - 40) / 21) * Math.PI);
+          vx += 19.0 * accEnv;
+        }
+
+        const scale = w * depthAttenuation;
+        return new THREE.Vector3(vx * scale, 0, vz * scale);
+      },
+
+      /**
+       * 計算全球溫鹽輸送帶（Global Conveyor Belt）三維路徑速度場
+       * 路徑：北大西洋高緯度下沉 -> 沿大西洋深海向南 -> 匯入南大洋繞極深層流 ->
+       *       分支進入印度洋與北太平洋深海並緩慢湧升 -> 暖表層水經印尼貫穿流、好望角返回北大西洋
+       */
+      getThermohalineVelocity(pos) {
+        const moc = StateStore.getOverturningFactor();
+        const x = pos.x;
+        const y = pos.y; // -40 ~ 0
+        const z = pos.z; // -75 ~ +75
+        const base = 5.4 * moc;
+
+        let vx = 0;
+        let vy = 0;
+        let vz = 0;
+        // 1. 北大西洋高緯度下沉區 (x ∈ [60, 96], z < -46)
+        if (x > 56 && x < 102 && z < -44) {
+          const sinkEnv = Math.exp(-Math.pow((x - 76) / 16, 2)) * Math.min(1, (-44 - z) / 20);
+          vy = -base * 1.18 * sinkEnv * Math.sin(Math.max(0.15, -y / 40) * Math.PI);
+          vz = base * 0.45; // 下沉後開始向南轉向
+          vx = (68 - x) * 0.08 * moc; // 集中至大西洋西深海邊界
+          return new THREE.Vector3(vx, vy, vz);
+        }
+
+        // 2. 深層水支流 (y < -18，深度超過 1800m)
+        if (y < -18) {
+          if (x > 52 && z < 48) {
+            // 北大西洋深層水（NADW）沿大西洋西側深海一路向南 (+Z) 輸送至南大洋
+            vz = base * 1.05;
+            vx = (66 - x) * 0.12 * moc;
+            vy = -0.15 * moc;
+          } else if (z >= 44) {
+            // 南極底層水與深層繞極輸送：在南大洋向西推進分流進入印度洋與太平洋
+            vx = -base * 1.18;
+            vz = (52 - z) * 0.18 * moc;
+          } else if (x <= 52) {
+            // 深層冷重水在印度洋 (x ∈ [-65, -25]) 與太平洋 (x ∈ [-25, 35]) 向北 (-Z) 推進並緩慢湧升 (+Y)
+            vz = -base * 0.85;
+            const northProgress = THREE.MathUtils.clamp((35 - z) / 70, 0.15, 1.0);
+            vy = base * 0.50 * northProgress;
+            const targetChannelX = x < -28 ? -46 : 4;
+            vx = (targetChannelX - x) * 0.06 * moc;
+          }
+          return new THREE.Vector3(vx, vy, vz);
+        }
+
+        // 3. 表層與次表層暖水回流路徑 (y >= -18)
+        if (x > -28 && x <= 48 && z < 35) {
+          // 太平洋暖水向西匯集，經印尼群島海道（x ≈ -28, z ≈ 5）進入印度洋
+          vx = -base * 0.98;
+          vz = (6 - z) * 0.16 * moc;
+          vy = y < -4 ? base * 0.25 : 0;
+        } else if (x <= -28 && z < 42) {
+          // 印度洋暖表層流向西南繞過非洲南端好望角（跨經度邊界或向南繞行進入大西洋）
+          vx = -base * 0.95;
+          vz = (32 - z) * 0.18 * moc;
+          vy = y < -4 ? base * 0.22 : 0;
+        } else {
+          // 大西洋暖表層水從南大西洋一路向北 (-Z) 跨越赤道送往北大西洋下沉區
+          vz = -base * 1.12;
+          vx = (76 - x) * 0.1 * moc;
+          vy = (y < -4.5) ? base * 0.18 : 0;
+        }
+
+        return new THREE.Vector3(vx, vy, vz);
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 3. SceneRenderer：Three.js 全球 3D 海盆場景、大陸板塊與雙系統粒子流線渲染引擎
+     * ============================================================================
+     */
+    class SceneRenderer {
+      constructor(container) {
+        this.container = container;
+        this.scene = new THREE.Scene();
+
+        const width = container.clientWidth || window.innerWidth;
+        const height = container.clientHeight || window.innerHeight;
+        this.camera = new THREE.PerspectiveCamera(42, width / height, 1, 1200);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        this.renderer.setSize(width, height);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(this.renderer.domElement);
+
+        this.windArrows = [];
+        this.probeMesh = null;
+
+        this.initLights();
+        this.initGlobalBasinBox();
+        this.initWindArrows();
+        this.initParticleSystems();
+        this.initProbeMarker();
+      }
+
+      initLights() {
+        const ambient = new THREE.AmbientLight(0x93c5fd, 1.15);
+        this.scene.add(ambient);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+        dirLight.position.set(80, 140, 90);
+        this.scene.add(dirLight);
+
+        const backLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+        backLight.position.set(-90, -60, -80);
+        this.scene.add(backLight);
+      }
+
+      initGlobalBasinBox() {
+        const { width, depth, length } = StateStore.basin;
+
+        // 1. 半透明水體箱體與線框邊界
+        const boxGeo = new THREE.BoxGeometry(width, depth, length);
+        const boxMat = new THREE.MeshPhongMaterial({
+          color: 0x0c2d48,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const boxMesh = new THREE.Mesh(boxGeo, boxMat);
+        boxMesh.position.set(0, -depth / 2, 0);
+        this.scene.add(boxMesh);
+
+        const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+        const edgesMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.35
+        });
+        const boxWireframe = new THREE.LineSegments(edgesGeo, edgesMat);
+        boxWireframe.position.set(0, -depth / 2, 0);
+        this.scene.add(boxWireframe);
+
+        // 2. 海平面參考網格 (Y = 0) 與風驅層底界參考面 (Y = -4, 約 400m)
+        const surfaceGeo = new THREE.PlaneGeometry(width, length, 22, 15);
+        const surfaceMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.08
+        });
+        const surfaceGrid = new THREE.Mesh(surfaceGeo, surfaceMat);
+        surfaceGrid.rotation.x = -Math.PI / 2;
+        this.scene.add(surfaceGrid);
+
+        const thermoclineGeo = new THREE.PlaneGeometry(width, length);
+        const thermoclineMat = new THREE.MeshBasicMaterial({
+          color: 0x0ea5e9,
+          transparent: true,
+          opacity: 0.06,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const thermoclinePlane = new THREE.Mesh(thermoclineGeo, thermoclineMat);
+        thermoclinePlane.rotation.x = -Math.PI / 2;
+        thermoclinePlane.position.y = -4.0;
+        this.scene.add(thermoclinePlane);
+
+        // 3. 赤道基準線 (Z = 0)
+        const eqPoints = [
+          new THREE.Vector3(-width / 2, 0.2, 0),
+          new THREE.Vector3(width / 2, 0.2, 0)
+        ];
+        const eqGeo = new THREE.BufferGeometry().setFromPoints(eqPoints);
+        const eqMat = new THREE.LineDashedMaterial({
+          color: 0xfbbf24,
+          dashSize: 3,
+          gapSize: 2,
+          transparent: true,
+          opacity: 0.55
+        });
+        const eqLine = new THREE.Line(eqGeo, eqMat);
+        eqLine.computeLineDistances();
+        this.scene.add(eqLine);
+
+        // 4. 深海盆底面 (Y = -40)
+        const floorGeo = new THREE.PlaneGeometry(width, length);
+        const floorMat = new THREE.MeshPhongMaterial({
+          color: 0x0a1628,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide
+        });
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.rotation.x = -Math.PI / 2;
+        floorMesh.position.y = -depth;
+        this.scene.add(floorMesh);
+
+        // 5. 繪製擬真全球大陸立體擠出地形（ExtrudeGeometry）與發光海岸線輪廓
+        const landMat = new THREE.MeshPhongMaterial({
+          color: 0x1e293b,
+          emissive: 0x0f172a,
+          shininess: 25,
+          transparent: true,
+          opacity: 0.92
+        });
+        const coastMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.72
+        });
+        const shelfMat = new THREE.MeshPhongMaterial({
+          color: 0x0e7490,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false
+        });
+
+        StateStore.continentPolygons.forEach((poly) => {
+          const subPaths = [[]];
+          let prevX = null;
+          poly.coords.forEach(([lon, lat]) => {
+            const pt = StateStore.lonLatToWorld(lon, lat);
+            if (prevX !== null && Math.abs(pt.x - prevX) > 120) {
+              subPaths.push([]);
+            }
+            subPaths[subPaths.length - 1].push(pt);
+            prevX = pt.x;
+          });
+
+          subPaths.forEach((pts) => {
+            if (pts.length < 3) return;
+            const shape = new THREE.Shape();
+            const linePts = [];
+            pts.forEach((pt, idx) => {
+              // 旋轉 -PI/2 後，Shape 的 (x, y) 對應世界座標 (x, -z)
+              if (idx === 0) shape.moveTo(pt.x, -pt.z);
+              else shape.lineTo(pt.x, -pt.z);
+              linePts.push(new THREE.Vector3(pt.x, 1.35, pt.z));
+            });
+            shape.closePath();
+            linePts.push(linePts[0].clone());
+
+            const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+              depth: 13.5,
+              bevelEnabled: true,
+              bevelThickness: 0.6,
+              bevelSize: 0.5,
+              bevelSegments: 2
+            });
+            extrudeGeo.rotateX(-Math.PI / 2);
+            const landMesh = new THREE.Mesh(extrudeGeo, landMat);
+            landMesh.position.y = -12.2;
+            this.scene.add(landMesh);
+
+            const coastGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+            const coastLine = new THREE.Line(coastGeo, coastMat);
+            this.scene.add(coastLine);
+
+            const shelfGeo = new THREE.ShapeGeometry(shape);
+            shelfGeo.rotateX(-Math.PI / 2);
+            const shelfMesh = new THREE.Mesh(shelfGeo, shelfMat);
+            shelfMesh.position.y = -2.8;
+            shelfMesh.scale.set(1.03, 1, 1.03);
+            this.scene.add(shelfMesh);
+          });
+        });
+
+        // 7. 射線檢測用不可見水體包圍盒
+        const hitBoxGeo = new THREE.BoxGeometry(width, depth, length);
+        const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
+        this.waterHitBox = new THREE.Mesh(hitBoxGeo, hitBoxMat);
+        this.waterHitBox.position.set(0, -depth / 2, 0);
+        this.scene.add(this.waterHitBox);
+      }
+
+      /**
+       * 建立全球行星風帶 3D 箭頭群（南北半球信風向西、中緯度西風向東）
+       */
+      initWindArrows() {
+        this.windGroup = new THREE.Group();
+        const rowsZ = [-44, -14, 14, 48]; // 北半球西風、北信風、南信風、南半球西風
+        const colsX = [-85, -45, -5, 35, 78];
+
+        rowsZ.forEach((z) => {
+          const isTradeWind = Math.abs(z) < 25;
+          const dir = isTradeWind
+            ? new THREE.Vector3(-0.96, 0, z < 0 ? 0.22 : -0.22).normalize()
+            : new THREE.Vector3(0.96, 0, z < 0 ? -0.2 : 0.2).normalize();
+
+          colsX.forEach((x) => {
+            if (StateStore.isLand(x, z, 2)) return;
+            const origin = new THREE.Vector3(x, 1.5, z);
+            const arrow = new THREE.ArrowHelper(dir, origin, 15, 0xfbbf24, 3.2, 2.2);
+            arrow.line.material.transparent = true;
+            arrow.cone.material.transparent = true;
+            this.windGroup.add(arrow);
+            this.windArrows.push(arrow);
+          });
+        });
+
+        this.scene.add(this.windGroup);
+      }
+
+      /**
+       * 建立雙系統粒子軌跡線段幾何體（全球風驅粒子 + 全球溫鹽輸送帶粒子）
+       */
+      initParticleSystems() {
+        this.windCount = 780;
+        this.thcCount = 720;
+
+        this.windParticles = this.createParticlePool(this.windCount, 'wind');
+        this.thcParticles = this.createParticlePool(this.thcCount, 'thermohaline');
+
+        this.windGeo = new THREE.BufferGeometry();
+        this.windPositions = new Float32Array(this.windCount * 2 * 3);
+        this.windColors = new Float32Array(this.windCount * 2 * 3);
+        this.windGeo.setAttribute('position', new THREE.BufferAttribute(this.windPositions, 3));
+        this.windGeo.setAttribute('color', new THREE.BufferAttribute(this.windColors, 3));
+        this.windMat = new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.92
+        });
+        this.windLines = new THREE.LineSegments(this.windGeo, this.windMat);
+        this.scene.add(this.windLines);
+
+        this.thcGeo = new THREE.BufferGeometry();
+        this.thcPositions = new Float32Array(this.thcCount * 2 * 3);
+        this.thcColors = new Float32Array(this.thcCount * 2 * 3);
+        this.thcGeo.setAttribute('position', new THREE.BufferAttribute(this.thcPositions, 3));
+        this.thcGeo.setAttribute('color', new THREE.BufferAttribute(this.thcColors, 3));
+        this.thcMat = new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.95
+        });
+        this.thcLines = new THREE.LineSegments(this.thcGeo, this.thcMat);
+        this.scene.add(this.thcLines);
+
+        this.syncParticleBuffers(0.016);
+      }
+
+      createParticlePool(count, type) {
+        const list = [];
+        for (let i = 0; i < count; i++) {
+          const p = {
+            pos: new THREE.Vector3(),
+            prevPos: new THREE.Vector3(),
+            age: Math.random() * 14,
+            maxAge: 10 + Math.random() * 12
+          };
+          this.respawnParticle(p, type);
+          list.push(p);
+        }
+        return list;
+      }
+
+      respawnParticle(p, type) {
+        const { width, depth, length } = StateStore.basin;
+        let tries = 0;
+        do {
+          if (type === 'wind') {
+            p.pos.set(
+              (Math.random() - 0.5) * (width - 6),
+              -0.3 - Math.random() * 3.5,
+              (Math.random() - 0.5) * (length - 18)
+            );
+          } else {
+            p.pos.set(
+              (Math.random() - 0.5) * (width - 8),
+              -0.8 - Math.random() * (depth - 2.5),
+              (Math.random() - 0.5) * (length - 18)
+            );
+          }
+          tries++;
+        } while (p.pos.y > -14 && StateStore.isLand(p.pos.x, p.pos.z, 1.0) && tries < 15);
+
+        p.prevPos.copy(p.pos);
+        p.age = 0;
+        p.maxAge = 10 + Math.random() * 12;
+      }
+
+      reseedAll() {
+        this.windParticles.forEach((p) => this.respawnParticle(p, 'wind'));
+        this.thcParticles.forEach((p) => this.respawnParticle(p, 'thermohaline'));
+        this.syncParticleBuffers(0.016);
+      }
+
+      /**
+       * 推進粒子平流運動並處理太平洋東西經度環繞連接
+       */
+      updateParticles(dt) {
+        const { width, depth, length } = StateStore.basin;
+        const halfW = width * 0.5;
+        const halfL = length * 0.5 - 3.0;
+
+        // 1. 更新全球風驅表層粒子
+        for (let i = 0; i < this.windCount; i++) {
+          const p = this.windParticles[i];
+          p.age += dt;
+          const vel = PhysicsModel.getWindDrivenVelocity(p.pos);
+          p.prevPos.copy(p.pos);
+          p.pos.addScaledVector(vel, dt * 1.45);
+
+          // 太平洋東西經度環繞（跨越 ±110 邊界平滑連接）
+          if (p.pos.x > halfW) p.pos.x -= width;
+          if (p.pos.x < -halfW) p.pos.x += width;
+
+          if (
+            p.age > p.maxAge ||
+            Math.abs(p.pos.z) > halfL ||
+            StateStore.isLand(p.pos.x, p.pos.z, 0.5)
+          ) {
+            this.respawnParticle(p, 'wind');
+          }
+        }
+
+        // 2. 更新全球溫鹽輸送帶粒子
+        for (let i = 0; i < this.thcCount; i++) {
+          const p = this.thcParticles[i];
+          p.age += dt;
+          const vel = PhysicsModel.getThermohalineVelocity(p.pos);
+          p.prevPos.copy(p.pos);
+          p.pos.addScaledVector(vel, dt * 1.35);
+
+          if (p.pos.x > halfW) p.pos.x -= width;
+          if (p.pos.x < -halfW) p.pos.x += width;
+
+          const hitUpperLand = p.pos.y > -13.5 && StateStore.isLand(p.pos.x, p.pos.z, 0.5);
+          if (
+            p.age > p.maxAge ||
+            Math.abs(p.pos.z) > halfL ||
+            p.pos.y > -0.3 ||
+            p.pos.y < -depth + 0.8 ||
+            hitUpperLand
+          ) {
+            this.respawnParticle(p, 'thermohaline');
+          }
+        }
+
+        this.syncParticleBuffers(dt);
+      }
+
+      syncParticleBuffers(dt) {
+        const tmpColor = new THREE.Color();
+
+        // 同步風驅粒子線段
+        for (let i = 0; i < this.windCount; i++) {
+          const p = this.windParticles[i];
+          const vel = PhysicsModel.getWindDrivenVelocity(p.pos);
+          const speed = vel.length();
+          const tailVec = speed > 0.05
+            ? vel.clone().normalize().multiplyScalar(Math.min(7.2, 1.5 + speed * 0.18))
+            : new THREE.Vector3(0.3, 0, 0);
+
+          const tailStart = p.pos.clone().sub(tailVec);
+          const idx = i * 6;
+
+          this.windPositions[idx] = tailStart.x;
+          this.windPositions[idx + 1] = tailStart.y;
+          this.windPositions[idx + 2] = tailStart.z;
+          this.windPositions[idx + 3] = p.pos.x;
+          this.windPositions[idx + 4] = p.pos.y;
+          this.windPositions[idx + 5] = p.pos.z;
+
+          const speedRatio = THREE.MathUtils.clamp(speed / 24, 0, 1);
+          tmpColor.setHSL(0.12 - speedRatio * 0.05, 0.95, 0.56 + speedRatio * 0.14);
+
+          this.windColors[idx] = tmpColor.r * 0.35;
+          this.windColors[idx + 1] = tmpColor.g * 0.35;
+          this.windColors[idx + 2] = tmpColor.b * 0.35;
+          this.windColors[idx + 3] = tmpColor.r;
+          this.windColors[idx + 4] = tmpColor.g;
+          this.windColors[idx + 5] = tmpColor.b;
+        }
+        this.windGeo.attributes.position.needsUpdate = true;
+        this.windGeo.attributes.color.needsUpdate = true;
+
+        // 同步全球溫鹽輸送帶粒子線段
+        for (let i = 0; i < this.thcCount; i++) {
+          const p = this.thcParticles[i];
+          const vel = PhysicsModel.getThermohalineVelocity(p.pos);
+          const speed = vel.length();
+          const tailVec = speed > 0.02
+            ? vel.clone().normalize().multiplyScalar(Math.min(5.8, 1.8 + speed * 0.38))
+            : new THREE.Vector3(0, -0.5, 0);
+
+          const tailStart = p.pos.clone().sub(tailVec);
+          const idx = i * 6;
+
+          this.thcPositions[idx] = tailStart.x;
+          this.thcPositions[idx + 1] = tailStart.y;
+          this.thcPositions[idx + 2] = tailStart.z;
+          this.thcPositions[idx + 3] = p.pos.x;
+          this.thcPositions[idx + 4] = p.pos.y;
+          this.thcPositions[idx + 5] = p.pos.z;
+
+          // 表層回流暖水為珊瑚紅/琥珀色；下沉與深層輸送帶為青藍/深靛藍
+          const depthRatio = THREE.MathUtils.clamp(-p.pos.y / 20, 0, 1);
+          const polarSink = (p.pos.x > 48 && p.pos.z < -42) ? 0.55 : 0;
+          const coldness = THREE.MathUtils.clamp(depthRatio * 0.85 + polarSink, 0, 1);
+
+          if (coldness < 0.45) {
+            tmpColor.setHSL(0.02 + coldness * 0.07, 0.92, 0.60);
+          } else {
+            const t = (coldness - 0.45) / 0.55;
+            tmpColor.setHSL(0.54 + t * 0.12, 0.90, 0.62 - t * 0.14);
+          }
+
+          this.thcColors[idx] = tmpColor.r * 0.4;
+          this.thcColors[idx + 1] = tmpColor.g * 0.4;
+          this.thcColors[idx + 2] = tmpColor.b * 0.4;
+          this.thcColors[idx + 3] = tmpColor.r;
+          this.thcColors[idx + 4] = tmpColor.g;
+          this.thcColors[idx + 5] = tmpColor.b;
+        }
+        this.thcGeo.attributes.position.needsUpdate = true;
+        this.thcGeo.attributes.color.needsUpdate = true;
+      }
+
+      updateVisualLayers() {
+        const mode = StateStore.viewMode;
+        const w = StateStore.windStrength;
+
+        this.windLines.visible = mode === 'wind' || mode === 'both';
+        this.windGroup.visible = (mode === 'wind' || mode === 'both') && w > 0.02;
+        this.thcLines.visible = mode === 'thermohaline' || mode === 'both';
+
+        const arrowLen = Math.max(4, 15 * Math.min(1.6, w));
+        const arrowOpacity = THREE.MathUtils.clamp(0.25 + w * 0.55, 0.15, 0.95);
+        this.windArrows.forEach((arrow) => {
+          arrow.setLength(arrowLen, 3.2, 2.2);
+          arrow.line.material.opacity = arrowOpacity;
+          arrow.cone.material.opacity = arrowOpacity;
+        });
+      }
+
+      initProbeMarker() {
+        const geo = new THREE.SphereGeometry(2.0, 20, 20);
+        const mat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+        this.probeMesh = new THREE.Mesh(geo, mat);
+        this.probeMesh.position.copy(StateStore.probeWorldPos);
+        this.scene.add(this.probeMesh);
+      }
+
+      updateProbePosition(vec3) {
+        StateStore.probeWorldPos.copy(vec3);
+        if (this.probeMesh) {
+          this.probeMesh.position.copy(vec3);
+        }
+      }
+
+      resize() {
+        const width = this.container.clientWidth || window.innerWidth;
+        const height = this.container.clientHeight || window.innerHeight;
+        this.camera.aspect = width / height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(width, height);
+      }
+
+      render() {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. CameraController：適配全球寬幅海盆之多點觸控旋轉、縮放平移與視角切換
+     * ============================================================================
+     */
+    class CameraController {
+      constructor(camera, domElement) {
+        this.camera = camera;
+        this.domElement = domElement;
+
+        this.presets = {
+          perspective: {
+            target: new THREE.Vector3(0, -16, 4),
+            radius: 255,
+            phi: 0.92,
+            theta: 0.18
+          },
+          top: {
+            target: new THREE.Vector3(0, -10, 0),
+            radius: 265,
+            phi: 0.05,
+            theta: 0.001
+          },
+          side: {
+            target: new THREE.Vector3(5, -20, 0),
+            radius: 245,
+            phi: Math.PI * 0.48,
+            theta: 0.02
+          }
+        };
+
+        this.target = this.presets.perspective.target.clone();
+        this.spherical = new THREE.Spherical(
+          this.presets.perspective.radius,
+          this.presets.perspective.phi,
+          this.presets.perspective.theta
+        );
+
+        this.baseRadius = 255;
+        this.minRadius = 80;
+        this.maxRadius = 420;
+        this.transition = null;
+
+        this.updateCameraTransform();
+      }
+
+      setPreset(name) {
+        const p = this.presets[name] || this.presets.perspective;
+        this.transition = {
+          startTime: performance.now(),
+          duration: 600,
+          fromTarget: this.target.clone(),
+          toTarget: p.target.clone(),
+          fromRadius: this.spherical.radius,
+          toRadius: p.radius,
+          fromPhi: this.spherical.phi,
+          toPhi: p.phi,
+          fromTheta: this.spherical.theta,
+          toTheta: p.theta
+        };
+      }
+
+      orbit(deltaX, deltaY) {
+        this.transition = null;
+        const rotateSpeed = 0.0065;
+        this.spherical.theta -= deltaX * rotateSpeed;
+        this.spherical.phi -= deltaY * rotateSpeed;
+        this.spherical.phi = THREE.MathUtils.clamp(this.spherical.phi, 0.04, Math.PI * 0.54);
+        this.updateCameraTransform();
+      }
+
+      pan(deltaX, deltaY) {
+        this.transition = null;
+        const panScale = (this.spherical.radius / 255) * 0.24;
+        const right = new THREE.Vector3();
+        const up = new THREE.Vector3();
+        this.camera.matrix.extractBasis(right, up, new THREE.Vector3());
+
+        this.target.addScaledVector(right, -deltaX * panScale);
+        this.target.addScaledVector(up, deltaY * panScale);
+
+        this.target.x = THREE.MathUtils.clamp(this.target.x, -105, 105);
+        this.target.y = THREE.MathUtils.clamp(this.target.y, -42, 18);
+        this.target.z = THREE.MathUtils.clamp(this.target.z, -75, 75);
+        this.updateCameraTransform();
+      }
+
+      zoomByFactor(factor) {
+        this.transition = null;
+        this.spherical.radius = THREE.MathUtils.clamp(
+          this.spherical.radius * factor,
+          this.minRadius,
+          this.maxRadius
+        );
+        this.updateCameraTransform();
+      }
+
+      getZoomPercent() {
+        return Math.round((this.baseRadius / this.spherical.radius) * 100);
+      }
+
+      update(now) {
+        if (!this.transition) return;
+        const elapsed = now - this.transition.startTime;
+        const t = THREE.MathUtils.clamp(elapsed / this.transition.duration, 0, 1);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        this.target.lerpVectors(this.transition.fromTarget, this.transition.toTarget, ease);
+        this.spherical.radius = THREE.MathUtils.lerp(this.transition.fromRadius, this.transition.toRadius, ease);
+        this.spherical.phi = THREE.MathUtils.lerp(this.transition.fromPhi, this.transition.toPhi, ease);
+        this.spherical.theta = THREE.MathUtils.lerp(this.transition.fromTheta, this.transition.toTheta, ease);
+
+        this.updateCameraTransform();
+
+        if (t >= 1) {
+          this.transition = null;
+        }
+      }
+
+      updateCameraTransform() {
+        const offset = new THREE.Vector3().setFromSpherical(this.spherical);
+        this.camera.position.copy(this.target).add(offset);
+        this.camera.lookAt(this.target);
+      }
+
+      worldToScreen(worldVec3) {
+        const rect = this.domElement.getBoundingClientRect();
+        const projected = worldVec3.clone().project(this.camera);
+        return {
+          x: (projected.x * 0.5 + 0.5) * rect.width,
+          y: (-projected.y * 0.5 + 0.5) * rect.height,
+          visible: projected.z < 1.0
+        };
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 5. InputHandler：Pointer Events 統一處理單指旋轉/點選、雙指捏合縮放平移
+     * ============================================================================
+     */
+    class InputHandler {
+      constructor(domElement, cameraCtrl, onTapWorld) {
+        this.domElement = domElement;
+        this.cameraCtrl = cameraCtrl;
+        this.onTapWorld = onTapWorld;
+
+        this.activePointers = new Map();
+        this.downInfo = null;
+        this.prevPinchDist = 0;
+        this.prevPinchCenter = { x: 0, y: 0 };
+
+        this.bindEvents();
+      }
+
+      bindEvents() {
+        this.domElement.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
+        this.domElement.addEventListener('pointermove', (e) => this.handlePointerMove(e));
+        this.domElement.addEventListener('pointerup', (e) => this.handlePointerUp(e));
+        this.domElement.addEventListener('pointercancel', (e) => this.handlePointerUp(e));
+
+        // 滑鼠滾輪縮放
+        this.domElement.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          const factor = e.deltaY > 0 ? 1.08 : 0.92;
+          this.cameraCtrl.zoomByFactor(factor);
+        }, { passive: false });
+
+        // 停用右鍵預設選單以便右鍵平移
+        this.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+
+      handlePointerDown(e) {
+        this.domElement.setPointerCapture(e.pointerId);
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
+
+        if (this.activePointers.size === 1) {
+          this.downInfo = {
+            x: e.clientX,
+            y: e.clientY,
+            time: performance.now(),
+            moved: false,
+            button: e.button
+          };
+        } else if (this.activePointers.size === 2) {
+          // 切換為雙指模式，重置雙指中心與距離基準防止畫面跳動
+          this.downInfo = null;
+          const pts = Array.from(this.activePointers.values());
+          this.prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          this.prevPinchCenter = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+        }
+      }
+
+      handlePointerMove(e) {
+        if (!this.activePointers.has(e.pointerId)) return;
+        const prev = this.activePointers.get(e.pointerId);
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: prev.button });
+
+        if (this.activePointers.size === 1) {
+          if (this.downInfo && Math.hypot(e.clientX - this.downInfo.x, e.clientY - this.downInfo.y) > 6) {
+            this.downInfo.moved = true;
+          }
+          // 滑鼠右鍵或按住 Shift 執行平移，否則執行軌道旋轉
+          if (prev.button === 2 || e.shiftKey) {
+            this.cameraCtrl.pan(dx, dy);
+          } else {
+            this.cameraCtrl.orbit(dx, dy);
+          }
+        } else if (this.activePointers.size === 2) {
+          const pts = Array.from(this.activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+
+          // 雙指平移
+          const panDx = center.x - this.prevPinchCenter.x;
+          const panDy = center.y - this.prevPinchCenter.y;
+          this.cameraCtrl.pan(panDx, panDy);
+
+          // 雙指捏合縮放
+          if (this.prevPinchDist > 10 && dist > 10) {
+            const zoomFactor = this.prevPinchDist / dist;
+            this.cameraCtrl.zoomByFactor(zoomFactor);
+          }
+
+          this.prevPinchDist = dist;
+          this.prevPinchCenter = center;
+        }
+      }
+
+      handlePointerUp(e) {
+        if (this.activePointers.has(e.pointerId)) {
+          this.activePointers.delete(e.pointerId);
+        }
+        if (this.domElement.hasPointerCapture(e.pointerId)) {
+          this.domElement.releasePointerCapture(e.pointerId);
+        }
+
+        // 判定單指快速輕點（Tap）觸發水團探針取樣
+        if (
+          this.activePointers.size === 0 &&
+          this.downInfo &&
+          !this.downInfo.moved &&
+          performance.now() - this.downInfo.time < 280 &&
+          this.downInfo.button !== 2
+        ) {
+          this.onTapWorld(e.clientX, e.clientY);
+        }
+        this.downInfo = null;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 6. UIBinder & 主程式啟動：連結控制項、Raycasting 探針與動畫迴圈
+     * ============================================================================
+     */
+    const container = document.getElementById('canvas-container');
+    const renderer = new SceneRenderer(container);
+    const cameraCtrl = new CameraController(renderer.camera, container);
+    const raycaster = new THREE.Raycaster();
+
+    // 更新水團探針卡片數據
+    function refreshProbeUI() {
+      const data = PhysicsModel.sampleWaterProperties(StateStore.probeWorldPos);
+      document.getElementById('probe-zone-title').textContent = data.zoneName;
+      document.getElementById('probe-mechanism').textContent = data.mechanism;
+      document.getElementById('probe-depth-lat').textContent = `${Math.round(data.realDepth)} m / ${data.latStr}`;
+      document.getElementById('probe-speed').textContent = `~${data.estSpeedCm.toFixed(1)} cm/s`;
+      document.getElementById('probe-ts').textContent = `${data.temp.toFixed(1)} °C / ${data.salinity.toFixed(1)} psu`;
+      document.getElementById('probe-density').textContent = `${data.density.toFixed(1)} kg/m³`;
+    }
+
+    // 畫面點擊轉換為 3D 水體座標取樣 (screenToWorld)
+    function handleCanvasTap(clientX, clientY) {
+      const rect = container.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, renderer.camera);
+      const hits = raycaster.intersectObject(renderer.waterHitBox, false);
+
+      if (hits.length > 0) {
+        const dir = raycaster.ray.direction.clone();
+        const samplePoint = hits[0].point.clone().addScaledVector(dir, 18);
+        const { width, depth, length } = StateStore.basin;
+        samplePoint.x = THREE.MathUtils.clamp(samplePoint.x, -width * 0.48, width * 0.48);
+        samplePoint.y = THREE.MathUtils.clamp(samplePoint.y, -depth * 0.94, -0.5);
+        samplePoint.z = THREE.MathUtils.clamp(samplePoint.z, -length * 0.44, length * 0.44);
+
+        renderer.updateProbePosition(samplePoint);
+        refreshProbeUI();
+      }
+    }
+
+    const inputHandler = new InputHandler(container, cameraCtrl, handleCanvasTap);
+
+    // 同步 2D 覆蓋層全球空間標籤與探針鎖定準星位置（對齊 160°E 中心擬真座標）
+    const labelAnchors = [
+      { el: document.getElementById('label-pac'), pos: new THREE.Vector3(-18, 1.5, -24) },
+      { el: document.getElementById('label-atl'), pos: new THREE.Vector3(76, 1.5, -56) },
+      { el: document.getElementById('label-ind'), pos: new THREE.Vector3(-48, -14, 12) },
+      { el: document.getElementById('label-acc'), pos: new THREE.Vector3(10, -5, 52) },
+      { el: document.getElementById('label-spg'), pos: new THREE.Vector3(-5, 1.5, 22) }
+    ];
+    const probeReticle = document.getElementById('probe-reticle');
+
+    function updateScreenOverlays() {
+      labelAnchors.forEach((item) => {
+        const sc = cameraCtrl.worldToScreen(item.pos);
+        if (sc.visible) {
+          item.el.style.display = 'block';
+          item.el.style.left = `${sc.x}px`;
+          item.el.style.top = `${sc.y}px`;
+        } else {
+          item.el.style.display = 'none';
+        }
+      });
+
+      const probeScreen = cameraCtrl.worldToScreen(StateStore.probeWorldPos);
+      if (probeScreen.visible) {
+        probeReticle.classList.remove('hidden');
+        probeReticle.style.left = `${probeScreen.x}px`;
+        probeReticle.style.top = `${probeScreen.y}px`;
+      } else {
+        probeReticle.classList.add('hidden');
+      }
+
+      document.getElementById('zoom-readout').textContent = `${cameraCtrl.getZoomPercent()}%`;
+    }
+
+    // 綁定視角預設按鈕
+    const viewButtons = {
+      perspective: document.getElementById('btn-view-3d'),
+      top: document.getElementById('btn-view-top'),
+      side: document.getElementById('btn-view-side')
+    };
+
+    function setActiveViewButton(activeKey) {
+      Object.entries(viewButtons).forEach(([key, btn]) => {
+        if (key === activeKey) {
+          btn.className = 'touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-sky-500 text-slate-950 font-semibold flex items-center gap-1.5';
+        } else {
+          btn.className = 'touch-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-800/80 flex items-center gap-1.5';
+        }
+      });
+    }
+
+    viewButtons.perspective.addEventListener('click', () => {
+      cameraCtrl.setPreset('perspective');
+      setActiveViewButton('perspective');
+    });
+    viewButtons.top.addEventListener('click', () => {
+      cameraCtrl.setPreset('top');
+      setActiveViewButton('top');
+    });
+    viewButtons.side.addEventListener('click', () => {
+      cameraCtrl.setPreset('side');
+      setActiveViewButton('side');
+    });
+    document.getElementById('btn-view-reset').addEventListener('click', () => {
+      cameraCtrl.setPreset('perspective');
+      setActiveViewButton('perspective');
+    });
+
+    // 右側參數抽屜收合/展開（不改變主畫布尺寸）
+    const drawer = document.getElementById('control-drawer');
+    const toggleDrawerBtn = document.getElementById('btn-toggle-drawer');
+    const toggleDrawerText = document.getElementById('drawer-toggle-text');
+    toggleDrawerBtn.addEventListener('click', () => {
+      StateStore.drawerOpen = !StateStore.drawerOpen;
+      drawer.classList.toggle('drawer-closed', !StateStore.drawerOpen);
+      toggleDrawerBtn.setAttribute('aria-expanded', String(StateStore.drawerOpen));
+      toggleDrawerText.textContent = StateStore.drawerOpen ? '收合參數' : '展開參數';
+    });
+
+    // 環流顯示模式按鈕綁定
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        StateStore.viewMode = btn.dataset.mode;
+        document.querySelectorAll('.mode-btn').forEach((b) => {
+          const active = b.dataset.mode === StateStore.viewMode;
+          b.className = active
+            ? 'mode-btn touch-btn rounded-lg text-xs font-semibold py-2 px-1 bg-sky-500 text-slate-950'
+            : 'mode-btn touch-btn rounded-lg text-xs font-medium py-2 px-1 text-slate-300';
+        });
+        renderer.updateVisualLayers();
+      });
+    });
+
+    // 滑桿與 AMOC 狀態更新邏輯
+    const sliderWind = document.getElementById('slider-wind');
+    const sliderCooling = document.getElementById('slider-cooling');
+    const sliderFreshwater = document.getElementById('slider-freshwater');
+    const amocBadge = document.getElementById('amoc-status-badge');
+
+    function syncSlidersToUI() {
+      const windPct = Math.round(StateStore.windStrength * 100);
+      const coolPct = Math.round(StateStore.polarCooling * 100);
+      const freshPct = Math.round(StateStore.freshwaterFlux * 100);
+
+      sliderWind.value = windPct;
+      sliderCooling.value = coolPct;
+      sliderFreshwater.value = freshPct;
+
+      document.getElementById('val-wind').textContent = `${windPct}%`;
+      document.getElementById('val-cooling').textContent = `${coolPct}%`;
+      document.getElementById('val-freshwater').textContent = `${freshPct}% (${StateStore.freshwaterFlux.toFixed(2)} Sv)`;
+
+      // 更新 AMOC 運作狀態徽章
+      const moc = StateStore.getOverturningFactor();
+      if (moc < 0.38) {
+        amocBadge.textContent = 'AMOC 顯著減弱';
+        amocBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+      } else if (moc < 0.72) {
+        amocBadge.textContent = 'AMOC 輕度減緩';
+        amocBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      } else {
+        amocBadge.textContent = 'AMOC 運作穩定';
+        amocBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      }
+
+      renderer.updateVisualLayers();
+      refreshProbeUI();
+    }
+
+    sliderWind.addEventListener('input', (e) => {
+      StateStore.windStrength = Number(e.target.value) / 100;
+      syncSlidersToUI();
+    });
+    sliderCooling.addEventListener('input', (e) => {
+      StateStore.polarCooling = Number(e.target.value) / 100;
+      syncSlidersToUI();
+    });
+    sliderFreshwater.addEventListener('input', (e) => {
+      StateStore.freshwaterFlux = Number(e.target.value) / 100;
+      syncSlidersToUI();
+    });
+
+    // 快速教學情境預設按鈕
+    function highlightPreset(activeId) {
+      ['preset-normal', 'preset-meltwater', 'preset-nowind'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.className = id === activeId
+          ? 'preset-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 bg-sky-500/20 border border-sky-400/50 text-sky-200'
+          : 'preset-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-slate-700';
+      });
+    }
+
+    document.getElementById('preset-normal').addEventListener('click', () => {
+      StateStore.windStrength = 1.0;
+      StateStore.polarCooling = 1.0;
+      StateStore.freshwaterFlux = 0.1;
+      highlightPreset('preset-normal');
+      syncSlidersToUI();
+    });
+
+    document.getElementById('preset-meltwater').addEventListener('click', () => {
+      StateStore.windStrength = 1.0;
+      StateStore.polarCooling = 0.7;
+      StateStore.freshwaterFlux = 0.85;
+      highlightPreset('preset-meltwater');
+      syncSlidersToUI();
+    });
+
+    document.getElementById('preset-nowind').addEventListener('click', () => {
+      StateStore.windStrength = 0.0;
+      StateStore.polarCooling = 1.15;
+      StateStore.freshwaterFlux = 0.05;
+      highlightPreset('preset-nowind');
+      syncSlidersToUI();
+    });
+
+    // 重設探針預設點（北大西洋格陵蘭海下沉區）
+    document.getElementById('btn-clear-probe').addEventListener('click', () => {
+      renderer.updateProbePosition(new THREE.Vector3(76, -9.0, -56));
+      refreshProbeUI();
+    });
+
+    // 播放 / 暫停 / 單步 / 倍率控制
+    const btnPlayPause = document.getElementById('btn-play-pause');
+    const iconPause = document.getElementById('icon-pause');
+    const iconPlay = document.getElementById('icon-play');
+    const textPlayPause = document.getElementById('text-play-pause');
+
+    function setPlayingState(playing) {
+      StateStore.isPlaying = playing;
+      iconPause.classList.toggle('hidden', !playing);
+      iconPlay.classList.toggle('hidden', playing);
+      textPlayPause.textContent = playing ? '暫停' : '播放';
+    }
+
+    btnPlayPause.addEventListener('click', () => {
+      setPlayingState(!StateStore.isPlaying);
+    });
+
+    document.getElementById('btn-step').addEventListener('click', () => {
+      setPlayingState(false);
+      renderer.updateParticles(0.08 * StateStore.speedMultiplier);
+    });
+
+    document.querySelectorAll('.speed-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        StateStore.speedMultiplier = Number(btn.dataset.speed);
+        document.querySelectorAll('.speed-btn').forEach((b) => {
+          const active = Number(b.dataset.speed) === StateStore.speedMultiplier;
+          b.className = active
+            ? 'speed-btn touch-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-sky-500 text-slate-950'
+            : 'speed-btn touch-btn px-2.5 py-1.5 rounded-lg text-xs font-mono text-slate-300';
+        });
+      });
+    });
+
+    document.getElementById('btn-reseed').addEventListener('click', () => {
+      renderer.reseedAll();
+    });
+
+    // 視窗大小變更監聽
+    window.addEventListener('resize', () => {
+      renderer.resize();
+      if (SimpleDemoEngine.isActive) {
+        SimpleDemoEngine.resize();
+      }
+    });
+
+    /**
+     * ============================================================================
+     * 6. SimpleDemoEngine：簡化版《【觀念】溫鹽環流》互動視覺化引擎
+     *    對應均一教育平台影片 (PTGABr6YuT0) 四大核心觀念
+     * ============================================================================
+     */
+    const SimpleDemoEngine = {
+      isActive: false,
+      step: 1,              // 1..4
+      time: 0,
+      canvas: document.getElementById('simple-canvas'),
+      ctx: null,
+      width: 800,
+      height: 460,
+      dpr: 1,
+
+      // 步驟互動狀態
+      s1Layer: 'both',      // 'both' | 'surface' | 'deep'
+      s2Ice: 85,            // 0..100 (%)
+      s2Temp: 0.5,          // -1.8..20 (°C)
+      s3Station: 0,         // 0=全部, 1=極地下沉, 2=深海潛行, 3=低緯湧升, 4=表層暖流
+      s4Meltwater: 10,      // 0..100 (%)
+
+      // 粒子池
+      particles: [],
+      saltParticles: [],
+
+      init() {
+        this.ctx = this.canvas.getContext('2d');
+        this.initParticles();
+        this.resize();
+        this.renderStepUI();
+      },
+
+      initParticles() {
+        this.particles = [];
+        for (let i = 0; i < 64; i++) {
+          this.particles.push({
+            t: i / 64,
+            lane: (Math.random() - 0.5) * 2,
+            speedJitter: 0.85 + Math.random() * 0.3,
+            size: 2.5 + Math.random() * 2
+          });
+        }
+        this.saltParticles = [];
+        for (let i = 0; i < 48; i++) {
+          this.saltParticles.push({
+            xOffset: (Math.random() - 0.5) * 180,
+            y: Math.random(),
+            vy: 0.15 + Math.random() * 0.25,
+            vx: (Math.random() - 0.5) * 18,
+            alpha: 0.4 + Math.random() * 0.6,
+            r: 1.6 + Math.random() * 1.8
+          });
+        }
+      },
+
+      resize() {
+        if (!this.canvas || !this.canvas.parentElement) return;
+        const rect = this.canvas.parentElement.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.width = rect.width;
+        this.height = rect.height;
+        this.canvas.width = Math.floor(this.width * this.dpr);
+        this.canvas.height = Math.floor(this.height * this.dpr);
+        if (this.ctx) {
+          this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        }
+      },
+
+      setStep(newStep) {
+        this.step = Math.max(1, Math.min(4, newStep));
+        this.renderStepUI();
+      },
+
+      // 共用繪圖工具：圓角標籤與箭頭
+      drawPillLabel(ctx, text, x, y, bgColor, borderColor, textColor = '#f8fafc', fontSize = 12) {
+        ctx.save();
+        ctx.font = `600 ${fontSize}px "Noto Sans TC", "Inter", sans-serif`;
+        const padX = 10;
+        const w = ctx.measureText(text).width + padX * 2;
+        const h = fontSize + 12;
+        ctx.fillStyle = bgColor;
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x, y + 0.5);
+        ctx.restore();
+      },
+
+      drawArrowHead(ctx, x, y, angle, size, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(size, 0);
+        ctx.lineTo(-size * 0.75, -size * 0.65);
+        ctx.lineTo(-size * 0.4, 0);
+        ctx.lineTo(-size * 0.75, size * 0.65);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      },
+
+      drawOceanBackdrop(ctx, w, h, surfaceY, floorY, polarLeft = true) {
+        // 大氣層背景
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, surfaceY);
+        skyGrad.addColorStop(0, '#071324');
+        skyGrad.addColorStop(1, '#0f294a');
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, surfaceY);
+
+        // 海洋水體背景（表層較亮，深海較深）
+        const seaGrad = ctx.createLinearGradient(0, surfaceY, 0, floorY);
+        seaGrad.addColorStop(0, '#0c4a6e');
+        seaGrad.addColorStop(0.28, '#082f49');
+        seaGrad.addColorStop(1, '#041224');
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(0, surfaceY, w, floorY - surfaceY);
+
+        // 海面波浪線
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 12) {
+          const wave = Math.sin(x * 0.03 + this.time * 2.2) * 2.2;
+          if (x === 0) ctx.moveTo(x, surfaceY + wave);
+          else ctx.lineTo(x, surfaceY + wave);
+        }
+        ctx.stroke();
+
+        // 海底地形
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(0, floorY);
+        for (let x = 0; x <= w; x += 24) {
+          const bump = Math.sin(x * 0.025) * 4 + Math.cos(x * 0.06) * 2;
+          ctx.lineTo(x, floorY + bump);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 極地 / 低緯度太陽標示
+        if (polarLeft) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+          ctx.font = '600 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('❄ 高緯度極區（寒冷・結冰）', 16, 24);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.9)';
+          ctx.fillText('☀ 低緯度赤道（溫暖・受熱）', w - 16, 24);
+        }
+      },
+
+      // 步驟 1：表層洋流 vs 深層洋流
+      drawStep1(ctx, w, h) {
+        const surfaceY = h * 0.22;
+        const thermoclineY = h * 0.44;
+        const floorY = h * 0.88;
+        this.drawOceanBackdrop(ctx, w, h, surfaceY, floorY, true);
+
+        // 斜溫層分隔線
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, thermoclineY);
+        ctx.lineTo(w, thermoclineY);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+        ctx.font = '500 11px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('表層海洋（約 0–400m）', 14, surfaceY + 18);
+        ctx.fillText('深層海洋（> 1000m）', 14, thermoclineY + 20);
+
+        const showSurface = this.s1Layer === 'both' || this.s1Layer === 'surface';
+        const showDeep = this.s1Layer === 'both' || this.s1Layer === 'deep';
+
+        // 繪製風力箭頭與表層洋流
+        if (showSurface) {
+          // 大氣行星風系（吹拂海面）
+          for (let i = 0; i < 4; i++) {
+            const wx = ((w * 0.22 * i + this.time * 55) % (w * 0.85)) + w * 0.08;
+            const wy = surfaceY - 24;
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(wx + 24, wy);
+            ctx.lineTo(wx - 24, wy);
+            ctx.stroke();
+            this.drawArrowHead(ctx, wx - 24, wy, Math.PI, 7, '#fbbf24');
+          }
+          this.drawPillLabel(ctx, '🌬 行星風系吹拂（信風・西風）', w * 0.5, surfaceY - 46, 'rgba(120, 53, 15, 0.75)', 'rgba(251, 191, 36, 0.6)', '#fde68a', 11);
+
+          // 表層流線（快速暖流）
+          const sy = (surfaceY + thermoclineY) * 0.52;
+          ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(w * 0.88, sy);
+          ctx.bezierCurveTo(w * 0.62, sy - 10, w * 0.38, sy + 10, w * 0.12, sy);
+          ctx.stroke();
+
+          // 快速表層粒子
+          for (let i = 0; i < this.particles.length; i++) {
+            const p = this.particles[i];
+            if (i % 2 !== 0) continue;
+            const t = (p.t + this.time * 0.28 * p.speedJitter) % 1;
+            const px = w * 0.88 - t * (w * 0.76);
+            const py = sy + Math.sin(t * Math.PI * 3 + p.lane) * 8 + p.lane * 8;
+            ctx.fillStyle = '#fb7185';
+            ctx.beginPath();
+            ctx.arc(px, py, p.size + 0.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          this.drawArrowHead(ctx, w * 0.14, sy, Math.PI, 9, '#fb7185');
+          this.drawPillLabel(ctx, '表層洋流：風力驅動・流速快（黑潮、灣流、赤道流）', w * 0.52, sy + 28, 'rgba(136, 19, 55, 0.78)', 'rgba(244, 63, 94, 0.6)', '#fecdd3', 11);
+        }
+
+        // 繪製深層溫鹽環流
+        if (showDeep) {
+          const deepTopY = thermoclineY + 34;
+          const deepBotY = floorY - 28;
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          ctx.lineWidth = 12;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(w * 0.14, surfaceY + 28);
+          ctx.quadraticCurveTo(w * 0.14, deepBotY, w * 0.3, deepBotY);
+          ctx.lineTo(w * 0.86, deepBotY);
+          ctx.stroke();
+
+          // 緩慢深層粒子
+          for (let i = 0; i < this.particles.length; i++) {
+            const p = this.particles[i];
+            if (i % 2 === 0) continue;
+            const t = (p.t + this.time * 0.09 * p.speedJitter) % 1;
+            let px, py;
+            if (t < 0.28) {
+              const u = t / 0.28;
+              px = w * 0.14 + u * (w * 0.16) + p.lane * 6;
+              py = (surfaceY + 28) + Math.pow(u, 0.85) * (deepBotY - surfaceY - 28);
+            } else {
+              const u = (t - 0.28) / 0.72;
+              px = w * 0.3 + u * (w * 0.56);
+              py = deepBotY + p.lane * 10;
+            }
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(px, py, p.size + 0.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          this.drawArrowHead(ctx, w * 0.14, (deepTopY + deepBotY) * 0.5, Math.PI / 2, 8, '#38bdf8');
+          this.drawArrowHead(ctx, w * 0.84, deepBotY, 0, 9, '#38bdf8');
+          this.drawPillLabel(ctx, '深層洋流（溫鹽環流）：溫度與鹽度差驅動・緩慢潛行數百年', w * 0.55, deepBotY - 30, 'rgba(12, 74, 110, 0.82)', 'rgba(56, 189, 248, 0.6)', '#bae6fd', 11);
+        }
+      },
+
+      // 步驟 2：為什麼極地海水比較容易下沉？（微觀結冰排鹽實驗，對應截圖 3）
+      drawStep2(ctx, w, h) {
+        const surfaceY = h * 0.26;
+        const floorY = h * 0.90;
+        this.drawOceanBackdrop(ctx, w, h, surfaceY, floorY, false);
+
+        // 計算即時鹽度與密度
+        const salinity = 34.0 + (this.s2Ice / 100) * 1.8;
+        const density = 1024.4 + 0.78 * (salinity - 34.5) - 0.21 * (this.s2Temp - 15.0);
+        const deepRefDensity = 1027.5;
+        const sinkStrength = THREE.MathUtils.clamp((density - (deepRefDensity - 0.5)) / 2.2, 0, 1.3);
+        const isSinking = density >= deepRefDensity;
+
+        // 極地標題與斜射陽光
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        ctx.font = '700 13px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('極地微觀剖面：降溫 + 結冰排鹽 → 密度劇增', 16, 26);
+
+        // 繪製中央冰山（呼應截圖 3）
+        const cx = w * 0.5;
+        const iceScale = 0.55 + (this.s2Ice / 100) * 0.55;
+        ctx.save();
+        ctx.translate(cx, surfaceY);
+        ctx.scale(iceScale, iceScale);
+
+        // 冰山水下部分
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.55)';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-70, 0);
+        ctx.lineTo(-92, 58);
+        ctx.lineTo(-55, 132);
+        ctx.lineTo(-8, 172);
+        ctx.lineTo(48, 128);
+        ctx.lineTo(86, 62);
+        ctx.lineTo(65, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // 冰山水上尖峰
+        const topGrad = ctx.createLinearGradient(0, -85, 0, 0);
+        topGrad.addColorStop(0, '#f0f9ff');
+        topGrad.addColorStop(1, '#7dd3fc');
+        ctx.fillStyle = topGrad;
+        ctx.beginPath();
+        ctx.moveTo(-62, 0);
+        ctx.lineTo(-34, -46);
+        ctx.lineTo(-4, -84);
+        ctx.lineTo(28, -50);
+        ctx.lineTo(58, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // 冰塊內部純淡水標示
+        ctx.fillStyle = '#0c4a6e';
+        ctx.font = '700 12px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('海冰幾乎為純淡水', 0, 48);
+        ctx.restore();
+
+        // 周圍高密度冷鹹水團暈光
+        if (sinkStrength > 0.15) {
+          const plumeGrad = ctx.createRadialGradient(cx, surfaceY + 95, 20, cx, h * 0.65, 190);
+          plumeGrad.addColorStop(0, `rgba(14, 165, 233, ${0.32 * sinkStrength})`);
+          plumeGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+          ctx.fillStyle = plumeGrad;
+          ctx.fillRect(cx - 220, surfaceY, 440, floorY - surfaceY);
+        }
+
+        // 排出鹽分粒子動畫（白色鹽粒）
+        const activeSaltCount = Math.floor((this.s2Ice / 100) * this.saltParticles.length);
+        for (let i = 0; i < activeSaltCount; i++) {
+          const sp = this.saltParticles[i];
+          const fallSpeed = isSinking ? sp.vy * (0.45 + sinkStrength * 0.7) : sp.vy * 0.15;
+          sp.y = (sp.y + fallSpeed * 0.016) % 1;
+          const px = cx + sp.xOffset * (0.65 + sp.y * 0.5) + Math.sin(this.time * 2 + i) * 4;
+          const py = surfaceY + 12 + sp.y * (floorY - surfaceY - 24);
+          ctx.fillStyle = `rgba(255, 255, 255, ${sp.alpha})`;
+          ctx.beginPath();
+          ctx.arc(px, py, sp.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 下沉箭頭指示
+        if (isSinking) {
+          const offset = (this.time * 36 * sinkStrength) % 36;
+          for (let side of [-1, 1]) {
+            const ax = cx + side * 125;
+            for (let k = 0; k < 3; k++) {
+              const ay = surfaceY + 45 + k * 58 + offset;
+              if (ay < floorY - 22) {
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(ax, ay - 16);
+                ctx.lineTo(ax, ay + 10);
+                ctx.stroke();
+                this.drawArrowHead(ctx, ax, ay + 12, Math.PI / 2, 7, '#38bdf8');
+              }
+            }
+          }
+          // 底部向外擴散成為深層洋流
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(cx - 40, floorY - 22);
+          ctx.lineTo(cx - 210, floorY - 22);
+          ctx.moveTo(cx + 40, floorY - 22);
+          ctx.lineTo(cx + 210, floorY - 22);
+          ctx.stroke();
+          this.drawArrowHead(ctx, cx - 210, floorY - 22, Math.PI, 8, '#38bdf8');
+          this.drawArrowHead(ctx, cx + 210, floorY - 22, 0, 8, '#38bdf8');
+
+          this.drawPillLabel(ctx, '密度大 → 劇烈對流下沉，成為深層洋流！', cx, floorY - 48, 'rgba(12, 74, 110, 0.88)', 'rgba(56, 189, 248, 0.75)', '#e0f2fe', 12);
+        } else {
+          this.drawPillLabel(ctx, '表層密度不足（水太暖或未結冰排鹽）→ 無法下沉', cx, floorY - 48, 'rgba(127, 29, 29, 0.82)', 'rgba(248, 113, 113, 0.7)', '#fecaca', 12);
+        }
+
+        // 右上角即時水質儀表
+        this.drawPillLabel(
+          ctx,
+          `水溫 ${this.s2Temp.toFixed(1)}°C ｜ 鹽度 ${salinity.toFixed(1)} psu ｜ 密度 ${density.toFixed(2)} kg/m³`,
+          w - 195,
+          26,
+          'rgba(15, 23, 42, 0.86)',
+          isSinking ? 'rgba(56, 189, 248, 0.6)' : 'rgba(248, 113, 113, 0.6)',
+          isSinking ? '#bae6fd' : '#fecaca',
+          11
+        );
+      },
+
+      // 步驟 3 & 步驟 4：簡化版全球溫鹽輸送帶剖面（含融冰影響）
+      drawConveyorCrossSection(ctx, w, h, meltwaterPct, activeStation = 0) {
+        const surfaceY = h * 0.24;
+        const floorY = h * 0.88;
+        this.drawOceanBackdrop(ctx, w, h, surfaceY, floorY, true);
+
+        const leftX = w * 0.16;
+        const rightX = w * 0.84;
+        const topY = surfaceY + 34;
+        const botY = floorY - 34;
+
+        // 計算環流強度（融冰 > 65% 時大幅減弱）
+        const flowFactor = meltwaterPct <= 0
+          ? 1.0
+          : THREE.MathUtils.clamp(1.0 - Math.pow(meltwaterPct / 100, 1.35) * 0.86, 0.14, 1.0);
+
+        // 極地冰層（隨融冰量縮小，並出現淡水層）
+        const iceWidth = 110 * (1 - (meltwaterPct / 100) * 0.55);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.roundRect(leftX - iceWidth * 0.5, surfaceY - 12, iceWidth, 22, 6);
+        ctx.fill();
+
+        if (meltwaterPct > 25) {
+          // 極地融冰淡水覆蓋層
+          ctx.fillStyle = `rgba(165, 243, 252, ${0.15 + (meltwaterPct / 100) * 0.35})`;
+          ctx.fillRect(leftX - 110, surfaceY, 220, 24);
+          this.drawPillLabel(ctx, '💧 大量融冰淡水稀釋鹽度（密度降低）', leftX + 45, surfaceY - 26, 'rgba(22, 78, 99, 0.85)', 'rgba(34, 211, 238, 0.65)', '#cffafe', 11);
+        }
+
+        // 繪製 4 段輸送帶主路徑
+        const drawSeg = (isHighlight, color, drawFn) => {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = isHighlight ? 16 : 11;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (isHighlight) {
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 14;
+          }
+          ctx.beginPath();
+          drawFn();
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        // 1. 極地下沉段 (左)
+        drawSeg(activeStation === 1, `rgba(56, 189, 248, ${0.28 + 0.32 * flowFactor})`, () => {
+          ctx.moveTo(leftX, topY);
+          ctx.lineTo(leftX, botY - 24);
+          ctx.quadraticCurveTo(leftX, botY, leftX + 26, botY);
+        });
+        // 2. 深海潛行段 (底)
+        drawSeg(activeStation === 2, `rgba(59, 130, 246, ${0.25 + 0.32 * flowFactor})`, () => {
+          ctx.moveTo(leftX + 26, botY);
+          ctx.lineTo(rightX - 26, botY);
+        });
+        // 3. 低緯湧升加熱段 (右)
+        drawSeg(activeStation === 3, `rgba(249, 115, 22, ${0.25 + 0.3 * flowFactor})`, () => {
+          ctx.moveTo(rightX - 26, botY);
+          ctx.quadraticCurveTo(rightX, botY, rightX, botY - 24);
+          ctx.lineTo(rightX, topY + 24);
+          ctx.quadraticCurveTo(rightX, topY, rightX - 26, topY);
+        });
+        // 4. 表層暖流回流段 (頂)
+        drawSeg(activeStation === 4, `rgba(244, 63, 94, ${0.28 + 0.34 * flowFactor})`, () => {
+          ctx.moveTo(rightX - 26, topY);
+          ctx.lineTo(leftX + 26, topY);
+          ctx.quadraticCurveTo(leftX, topY, leftX, topY + 24);
+        });
+
+        // 沿著閉合環流移動的粒子
+        for (let i = 0; i < this.particles.length; i++) {
+          const p = this.particles[i];
+          const t = (p.t + this.time * 0.14 * flowFactor * p.speedJitter) % 1;
+          let px, py, col;
+          if (t < 0.2) {
+            // 下沉
+            const u = t / 0.2;
+            px = leftX + p.lane * 5;
+            py = topY + u * (botY - topY);
+            col = '#38bdf8';
+          } else if (t < 0.55) {
+            // 深海往右
+            const u = (t - 0.2) / 0.35;
+            px = leftX + u * (rightX - leftX);
+            py = botY + p.lane * 5;
+            col = '#60a5fa';
+          } else if (t < 0.7) {
+            // 低緯湧升
+            const u = (t - 0.55) / 0.15;
+            px = rightX + p.lane * 5;
+            py = botY - u * (botY - topY);
+            col = u < 0.5 ? '#a855f7' : '#fb923c';
+          } else {
+            // 表層暖流往左
+            const u = (t - 0.7) / 0.3;
+            px = rightX - u * (rightX - leftX);
+            py = topY + p.lane * 5;
+            col = '#fb7185';
+          }
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(px, py, p.size + 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 方向箭頭
+        this.drawArrowHead(ctx, leftX, (topY + botY) * 0.5, Math.PI / 2, 8, '#38bdf8');
+        this.drawArrowHead(ctx, w * 0.5, botY, 0, 9, '#60a5fa');
+        this.drawArrowHead(ctx, rightX, (topY + botY) * 0.5, -Math.PI / 2, 8, '#fb923c');
+        this.drawArrowHead(ctx, w * 0.5, topY, Math.PI, 9, '#fb7185');
+
+        // 4 個站點標籤
+        this.drawPillLabel(ctx, '① 極地下沉（低溫高鹽）', leftX + 35, (topY + botY) * 0.48, activeStation === 1 ? 'rgba(14, 165, 233, 0.9)' : 'rgba(15, 23, 42, 0.85)', 'rgba(56, 189, 248, 0.6)', '#e0f2fe', 11);
+        this.drawPillLabel(ctx, '② 深海海流（向印度洋/太平洋）', w * 0.5, botY - 24, activeStation === 2 ? 'rgba(37, 99, 235, 0.9)' : 'rgba(15, 23, 42, 0.85)', 'rgba(96, 165, 250, 0.6)', '#dbeafe', 11);
+        this.drawPillLabel(ctx, '③ 湧升並受熱變暖', rightX - 30, (topY + botY) * 0.48, activeStation === 3 ? 'rgba(234, 88, 12, 0.9)' : 'rgba(15, 23, 42, 0.85)', 'rgba(251, 146, 60, 0.6)', '#ffedd5', 11);
+        this.drawPillLabel(ctx, '④ 溫暖表面海流（輸送熱能至高緯）', w * 0.5, topY + 24, activeStation === 4 ? 'rgba(225, 29, 72, 0.9)' : 'rgba(15, 23, 42, 0.85)', 'rgba(251, 113, 133, 0.6)', '#ffe4e6', 11);
+
+        if (meltwaterPct >= 65) {
+          this.drawPillLabel(ctx, `⚠ 融冰過多，輸送帶流速降至 ${(flowFactor * 100).toFixed(0)}%！`, w * 0.5, h * 0.54, 'rgba(127, 29, 29, 0.88)', 'rgba(248, 113, 113, 0.8)', '#fecaca', 12);
+        }
+      },
+
+      render(dt) {
+        if (!this.isActive || !this.ctx) return;
+        this.time += dt;
+        const ctx = this.ctx;
+        const w = this.width;
+        const h = this.height;
+        ctx.clearRect(0, 0, w, h);
+
+        if (this.step === 1) {
+          this.drawStep1(ctx, w, h);
+        } else if (this.step === 2) {
+          this.drawStep2(ctx, w, h);
+        } else if (this.step === 3) {
+          this.drawConveyorCrossSection(ctx, w, h, 0, this.s3Station);
+        } else {
+          this.drawConveyorCrossSection(ctx, w, h, this.s4Meltwater, 0);
+        }
+      },
+
+      renderStepUI() {
+        // 更新上方 4 步驟按鈕狀態
+        document.querySelectorAll('.concept-tab').forEach((btn) => {
+          btn.classList.toggle('active', Number(btn.dataset.step) === this.step);
+        });
+
+        const tag = document.getElementById('simple-step-tag');
+        const title = document.getElementById('simple-step-title');
+        const question = document.getElementById('simple-step-question');
+        const desc = document.getElementById('simple-step-desc');
+        const controls = document.getElementById('simple-controls-area');
+        const badge = document.getElementById('simple-canvas-badge');
+        const prevBtn = document.getElementById('btn-simple-prev');
+        const nextBtn = document.getElementById('btn-simple-next');
+
+        prevBtn.disabled = this.step === 1;
+        nextBtn.textContent = this.step === 4 ? '前往 3D 全球模擬 →' : '下一個觀念 →';
+        tag.textContent = `觀念 ${this.step} / 4`;
+
+        if (this.step === 1) {
+          badge.textContent = '表層風驅環流（0–400m） vs 深層溫鹽環流（>1000m）';
+          title.textContent = '海洋環流的兩大系統：表層 vs 深層';
+          question.classList.add('hidden');
+          desc.innerHTML = `
+            <p><strong class="text-rose-300">表層洋流（風驅洋流）</strong>：由地球行星風系（信風、西風）吹拂海面驅動，流速較快（如黑潮、灣流）。</p>
+            <p><strong class="text-sky-300">深層洋流（溫鹽環流）</strong>：不受風力直接影響，而是由海水<strong>溫度</strong>與<strong>鹽度</strong>造成的<strong>密度差異</strong>所驅動，在深海緩慢流動。</p>
+          `;
+          controls.innerHTML = `
+            <div class="text-xs font-semibold text-slate-300 mb-1.5">切換觀察圖層：</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button data-s1="both" class="s1-btn touch-btn rounded-xl text-xs font-semibold px-2 py-2 border ${this.s1Layer === 'both' ? 'bg-sky-500 text-slate-950 border-sky-400' : 'bg-slate-800 text-slate-300 border-slate-700'}">雙系統對比</button>
+              <button data-s1="surface" class="s1-btn touch-btn rounded-xl text-xs font-semibold px-2 py-2 border ${this.s1Layer === 'surface' ? 'bg-rose-500 text-white border-rose-400' : 'bg-slate-800 text-slate-300 border-slate-700'}">僅表層風驅</button>
+              <button data-s1="deep" class="s1-btn touch-btn rounded-xl text-xs font-semibold px-2 py-2 border ${this.s1Layer === 'deep' ? 'bg-cyan-500 text-slate-950 border-cyan-400' : 'bg-slate-800 text-slate-300 border-slate-700'}">僅深層溫鹽</button>
+            </div>
+          `;
+          controls.querySelectorAll('.s1-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              this.s1Layer = b.dataset.s1;
+              this.renderStepUI();
+            });
+          });
+        } else if (this.step === 2) {
+          badge.textContent = '極地微觀實驗：結冰排鹽 × 低溫增密';
+          title.textContent = '為什麼極地的海水比較容易下沉？';
+          question.textContent = '💡 影片思考題：為什麼極地的海水比較容易下沉，進而成為深層洋流？';
+          question.classList.remove('hidden');
+          desc.innerHTML = `
+            <p>1. <strong class="text-cyan-300">溫度低，密度大</strong>：極地氣溫嚴寒，海水降溫收縮、密度增加。</p>
+            <p>2. <strong class="text-white">結冰排鹽，鹽度激增</strong>：海水結冰時幾乎是純淡水，會把鹽分排出到周圍海水中，使周圍海水<strong>又冷又鹹</strong>、密度達到最高而下沉！</p>
+          `;
+          controls.innerHTML = `
+            <div class="bg-slate-900/65 rounded-xl p-2.5 border border-slate-800">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-sky-300 font-semibold">極地海面結冰強度（排鹽量）</span>
+                <span id="s2-ice-val" class="font-mono text-sky-200">${this.s2Ice}%</span>
+              </div>
+              <input id="s2-ice-slider" type="range" min="0" max="100" step="5" value="${this.s2Ice}" class="ocean-slider" />
+            </div>
+            <div class="bg-slate-900/65 rounded-xl p-2.5 border border-slate-800">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-amber-300 font-semibold">極地海水溫度</span>
+                <span id="s2-temp-val" class="font-mono text-amber-200">${this.s2Temp.toFixed(1)} °C</span>
+              </div>
+              <input id="s2-temp-slider" type="range" min="-1.8" max="20" step="0.5" value="${this.s2Temp}" class="ocean-slider" />
+            </div>
+          `;
+          document.getElementById('s2-ice-slider').addEventListener('input', (e) => {
+            this.s2Ice = Number(e.target.value);
+            document.getElementById('s2-ice-val').textContent = `${this.s2Ice}%`;
+          });
+          document.getElementById('s2-temp-slider').addEventListener('input', (e) => {
+            this.s2Temp = Number(e.target.value);
+            document.getElementById('s2-temp-val').textContent = `${this.s2Temp.toFixed(1)} °C`;
+          });
+        } else if (this.step === 3) {
+          badge.textContent = '簡化剖面：全球溫鹽輸送帶（千年循環）';
+          title.textContent = '從極地下沉到全球回流：海洋輸送帶';
+          question.classList.add('hidden');
+          const stationNotes = [
+            '極地冷鹹水下沉後沿洋底向印度洋與太平洋流動，於低緯度緩慢湧升受熱，再由表層暖流帶回高緯度，調節全球氣候。',
+            '① 極地下沉：北大西洋高緯度散熱與結冰排鹽，使表層水變重沉入深海。',
+            '② 深海潛行：低溫高鹽的深層水沿著洋底向南流動，經過大西洋進入印度洋與太平洋。',
+            '③ 低緯湧升：深層水在其他海域緩慢向上湧升，吸收太陽熱能變暖、密度變小。',
+            '④ 表層暖流回流：溫暖的表層海水流回高緯度（如灣流），釋放熱量溫暖高緯地區。'
+          ];
+          desc.innerHTML = `<p>${stationNotes[this.s3Station]}</p>`;
+          controls.innerHTML = `
+            <div class="text-xs font-semibold text-slate-300 mb-1.5">點選查看輸送帶各階段：</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button data-st="1" class="s3-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 border ${this.s3Station === 1 ? 'bg-sky-500 text-slate-950 border-sky-400 font-bold' : 'bg-slate-800 text-slate-300 border-slate-700'}">① 極地下沉</button>
+              <button data-st="2" class="s3-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 border ${this.s3Station === 2 ? 'bg-blue-500 text-white border-blue-400 font-bold' : 'bg-slate-800 text-slate-300 border-slate-700'}">② 深海潛行</button>
+              <button data-st="3" class="s3-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 border ${this.s3Station === 3 ? 'bg-orange-500 text-white border-orange-400 font-bold' : 'bg-slate-800 text-slate-300 border-slate-700'}">③ 低緯湧升</button>
+              <button data-st="4" class="s3-btn touch-btn rounded-xl text-xs font-medium px-2 py-2 border ${this.s3Station === 4 ? 'bg-rose-500 text-white border-rose-400 font-bold' : 'bg-slate-800 text-slate-300 border-slate-700'}">④ 表層暖流</button>
+            </div>
+          `;
+          controls.querySelectorAll('.s3-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              const val = Number(b.dataset.st);
+              this.s3Station = this.s3Station === val ? 0 : val;
+              this.renderStepUI();
+            });
+          });
+        } else {
+          badge.textContent = '氣候變遷模擬：極地融冰對溫鹽環流的衝擊';
+          title.textContent = '全球暖化融冰會如何影響溫鹽環流？';
+          question.textContent = '🌍 延伸思考：當極地冰川大量融化，大量淡水進入海洋會發生什麼事？';
+          question.classList.remove('hidden');
+          desc.innerHTML = `
+            <p>全球暖化使極地冰層融化，大量<strong class="text-cyan-300">低鹽度淡水</strong>覆蓋在極地海面，稀釋海水鹽度並降低密度。</p>
+            <p>海水變得「沉不下去」，導致深層下沉減弱、表層暖流輸送變慢，進而衝擊全球氣候平衡！</p>
+          `;
+          controls.innerHTML = `
+            <div class="grid grid-cols-2 gap-1.5 mb-2">
+              <button id="s4-normal" class="touch-btn rounded-xl text-xs font-semibold px-2 py-2 border ${this.s4Meltwater < 30 ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200' : 'bg-slate-800 border-slate-700 text-slate-300'}">現代正常氣候</button>
+              <button id="s4-warm" class="touch-btn rounded-xl text-xs font-semibold px-2 py-2 border ${this.s4Meltwater >= 65 ? 'bg-rose-500/25 border-rose-400 text-rose-200' : 'bg-slate-800 border-slate-700 text-slate-300'}">極地大量融冰</button>
+            </div>
+            <div class="bg-slate-900/65 rounded-xl p-2.5 border border-slate-800">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-cyan-300 font-semibold">極地融冰淡水注入量</span>
+                <span id="s4-melt-val" class="font-mono text-cyan-200">${this.s4Meltwater}%</span>
+              </div>
+              <input id="s4-melt-slider" type="range" min="0" max="100" step="5" value="${this.s4Meltwater}" class="ocean-slider" />
+            </div>
+          `;
+          document.getElementById('s4-normal').addEventListener('click', () => {
+            this.s4Meltwater = 10;
+            this.renderStepUI();
+          });
+          document.getElementById('s4-warm').addEventListener('click', () => {
+            this.s4Meltwater = 85;
+            this.renderStepUI();
+          });
+          document.getElementById('s4-melt-slider').addEventListener('input', (e) => {
+            this.s4Meltwater = Number(e.target.value);
+            document.getElementById('s4-melt-val').textContent = `${this.s4Meltwater}%`;
+          });
+        }
+      }
+    };
+
+    // 7. 版本切換：簡化版（觀念演示） vs 全球版（3D 模擬）
+    let currentAppMode = 'global';
+    const btnAppSimple = document.getElementById('btn-app-simple');
+    const btnAppGlobal = document.getElementById('btn-app-global');
+    const simpleContainer = document.getElementById('simple-demo-container');
+    const globalElements = [
+      document.getElementById('canvas-container'),
+      document.getElementById('overlay-layer'),
+      document.getElementById('global-view-toolbar'),
+      document.getElementById('control-drawer'),
+      document.getElementById('probe-card'),
+      document.getElementById('global-footer')
+    ];
+
+    function setAppMode(mode) {
+      currentAppMode = mode;
+      const isSimple = mode === 'simple';
+      SimpleDemoEngine.isActive = isSimple;
+
+      simpleContainer.classList.toggle('hidden', !isSimple);
+      globalElements.forEach((el) => {
+        if (el) el.classList.toggle('hidden', isSimple);
+      });
+
+      btnAppSimple.className = isSimple
+        ? 'touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition-colors flex items-center gap-1.5'
+        : 'touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5';
+      btnAppGlobal.className = !isSimple
+        ? 'touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition-colors flex items-center gap-1.5'
+        : 'touch-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5';
+
+      document.getElementById('header-title').textContent = isSimple
+        ? '簡化版：溫鹽環流觀念演示'
+        : '全球尺度 3D 海洋環流模擬器';
+      document.getElementById('header-subtitle').textContent = isSimple
+        ? '視覺化均一教育平台《【觀念】溫鹽環流》・從表層風驅到極地結冰排鹽下沉'
+        : '全球各大洋風驅環流 × 跨洋溫鹽輸送帶・點擊水體可進行探針取樣';
+
+      if (isSimple) {
+        requestAnimationFrame(() => SimpleDemoEngine.resize());
+      } else {
+        renderer.resize();
+      }
+    }
+
+    btnAppSimple.addEventListener('click', () => setAppMode('simple'));
+    btnAppGlobal.addEventListener('click', () => setAppMode('global'));
+
+    document.querySelectorAll('.concept-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SimpleDemoEngine.setStep(Number(btn.dataset.step));
+      });
+    });
+
+    document.getElementById('btn-simple-prev').addEventListener('click', () => {
+      SimpleDemoEngine.setStep(SimpleDemoEngine.step - 1);
+    });
+
+    document.getElementById('btn-simple-next').addEventListener('click', () => {
+      if (SimpleDemoEngine.step < 4) {
+        SimpleDemoEngine.setStep(SimpleDemoEngine.step + 1);
+      } else {
+        setAppMode('global');
+      }
+    });
+
+    // 初始化簡化版引擎
+    SimpleDemoEngine.init();
+
+    // 初始同步 UI
+    syncSlidersToUI();
+
+    // 主動畫迴圈 (requestAnimationFrame + deltaTime)
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      if (currentAppMode === 'simple') {
+        SimpleDemoEngine.render(dt);
+        return;
+      }
+
+      cameraCtrl.update(now);
+
+      if (StateStore.isPlaying) {
+        renderer.updateParticles(dt * StateStore.speedMultiplier);
+      }
+
+      updateScreenOverlays();
+      renderer.render();
+    }
+
+    window.onload = () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('mode') === 'simple') {
+        setAppMode('simple');
+      }
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
