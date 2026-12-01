@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>駕駛反應時間與安全距離模擬器 | Driving Reaction & Stopping Distance</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <a href="../index.html" class="back-link" title="回首頁">← 首頁</a>
+        <div>
+          <h1>駕駛反應時間與安全距離模擬器</h1>
+          <p class="subtitle">實測煞車反應時間 × 物理煞停距離 × 台灣道路標線（4m 線段 / 6m 間距）</p>
+        </div>
+      </div>
+      <div class="top-stats">
+        <div class="stat-chip">上次反應：<strong id="lastRt">—</strong></div>
+        <div class="stat-chip">平均反應：<strong id="avgRt">—</strong></div>
+        <button id="fxToggleBtn" class="fx-toggle is-on" type="button" aria-pressed="true">視覺特效：開</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- Left: Dual Road Simulation Viewports -->
+      <section class="stage-card">
+        <div class="dual-views">
+          <div class="view-pane">
+            <div class="view-label">駕駛人視角（擋風玻璃）</div>
+            <div class="canvas-wrap" id="cockpitWrap">
+              <canvas id="cockpitCanvas"></canvas>
+              <!-- Interactive Dual-Task Overlay (iPad-friendly touch targets) -->
+              <div id="dualTaskBox" class="dual-task-box hidden" role="dialog" aria-label="雙重任務手機干擾">
+                <div class="dt-header">手機訊息：請快速心算回覆</div>
+                <div id="dtPrompt" class="dt-prompt">8 + 5 = ?</div>
+                <div id="dtOptions" class="dt-options"></div>
+              </div>
+            </div>
+          </div>
+          <div class="view-pane">
+            <div class="view-label">上帝視角（垂直距離俯瞰）</div>
+            <div class="canvas-wrap" id="topdownWrap">
+              <canvas id="topdownCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="brake-bar">
+          <button id="startBtn" class="btn primary">開始上路測試</button>
+          <button id="brakeBtn" class="btn brake" disabled>緊急煞車（空白鍵 / 點擊）</button>
+        </div>
+
+        <div id="statusBanner" class="status-banner">
+          設定行車條件後，按下「開始上路測試」，看到前車<strong>亮起紅燈</strong>或出現<strong>靜止車陣</strong>時立刻煞車！
+        </div>
+
+        <!-- Result Breakdown Card -->
+        <div id="resultCard" class="result-card hidden">
+          <div class="result-head">
+            <h2 id="resultTitle">安全煞停！</h2>
+            <span id="resultBadge" class="badge ok">安全</span>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric">
+              <span>總有效反應時間</span>
+              <strong id="mRt">0 ms</strong>
+            </div>
+            <div class="metric orange">
+              <span>反應距離 (v × t)</span>
+              <strong id="mReactDist">0.0 m</strong>
+            </div>
+            <div class="metric red">
+              <span>煞車距離 (v² / 2μg)</span>
+              <strong id="mBrakeDist">0.0 m</strong>
+            </div>
+            <div class="metric accent">
+              <span>總煞停距離</span>
+              <strong id="mTotalDist">0.0 m</strong>
+            </div>
+          </div>
+
+          <div class="dist-bar-wrap">
+            <div class="dist-bar-labels">
+              <span>總煞停距離比例圖</span>
+              <span id="distCompareText"></span>
+            </div>
+            <div class="dist-bar">
+              <div id="barReact" class="bar-seg orange"></div>
+              <div id="barBrake" class="bar-seg red"></div>
+            </div>
+            <div class="dist-legend">
+              <span><i class="dot orange"></i>反應距離（含生理／氣壓煞車延遲）</span>
+              <span><i class="dot red"></i>煞車距離（輪胎摩擦減速）</span>
+            </div>
+          </div>
+
+          <div id="adviceBox" class="advice-box"></div>
+        </div>
+
+        <!-- Analytics: Focus vs Distracted Comparison & Speed-Distance Curve -->
+        <div class="analytics-grid">
+          <div class="analytics-card">
+            <div class="analytics-head">
+              <h3>專心 vs 分心 對照統計</h3>
+              <button id="clearStatsBtn" class="mini-btn" type="button">清除紀錄</button>
+            </div>
+            <div class="compare-table">
+              <div class="cmp-col">
+                <span class="cmp-title">專心駕駛（無干擾）</span>
+                <div>次數：<strong id="cmpFocusN">0</strong></div>
+                <div>平均反應：<strong id="cmpFocusRt">—</strong></div>
+                <div>追撞率：<strong id="cmpFocusCrash">—</strong></div>
+              </div>
+              <div class="cmp-col warn">
+                <span class="cmp-title">分心駕駛（含雙重任務）</span>
+                <div>次數：<strong id="cmpDistN">0</strong></div>
+                <div>平均反應：<strong id="cmpDistRt">—</strong></div>
+                <div>追撞率：<strong id="cmpDistCrash">—</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="analytics-card">
+            <div class="analytics-head">
+              <h3>車速 × 煞停距離曲線（30–130 km/h）</h3>
+              <span class="chart-sub" id="chartSubLabel">基準反應：600 ms</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="curveCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Driving Parameters -->
+      <aside class="controls-card">
+        <h2>行車條件設定</h2>
+
+        <div class="control-block">
+          <label for="speedSlider">行駛車速：<strong id="speedVal">80</strong> km/h（<span id="speedMsVal">22.2</span> m/s）</label>
+          <input type="range" id="speedSlider" min="30" max="130" step="10" value="80">
+          <div class="preset-row">
+            <button type="button" class="preset-btn" data-speed="40">市區 40</button>
+            <button type="button" class="preset-btn" data-speed="60">省道 60</button>
+            <button type="button" class="preset-btn active" data-speed="80">快速 80</button>
+            <button type="button" class="preset-btn" data-speed="110">國道 110</button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="label-title">路面狀況（摩擦係數 μ）</span>
+          <div class="seg-3">
+            <button type="button" class="road-btn active" data-mu="0.75" data-road="dry">乾燥柏油<br><small>μ = 0.75</small></button>
+            <button type="button" class="road-btn" data-mu="0.45" data-road="wet">雨天濕滑<br><small>μ = 0.45</small></button>
+            <button type="button" class="road-btn" data-mu="0.20" data-road="ice">結冰路面<br><small>μ = 0.20</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="label-title">車種與制動系統</span>
+          <div class="seg-2">
+            <button type="button" class="veh-btn active" data-veh="car">小客車<br><small>反應無延遲</small></button>
+            <button type="button" class="veh-btn" data-veh="truck">滿載大貨車<br><small>氣壓煞車 +0.35s</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="label-title">駕駛生理狀態</span>
+          <div class="seg-3">
+            <button type="button" class="drv-btn active" data-drv="alert">清醒<br><small>+0 ms</small></button>
+            <button type="button" class="drv-btn" data-drv="fatigue">疲勞<br><small>+220 ms</small></button>
+            <button type="button" class="drv-btn" data-drv="drunk">酒駕<br><small>+380 ms</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="label-title">前車情境</span>
+          <div class="seg-2">
+            <button type="button" class="lead-btn active" data-lead="sudden">行駛中急煞<br><small>突發煞車燈</small></button>
+            <button type="button" class="lead-btn" data-lead="stopped">靜止塞車尾端<br><small>彎道後出現</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="label-title">分心干擾模式</span>
+          <div class="seg-3">
+            <button type="button" class="dist-btn active" data-dist="off">無干擾<br><small>專心駕駛</small></button>
+            <button type="button" class="dist-btn" data-dist="ambient">環境干擾<br><small>聲光假警報</small></button>
+            <button type="button" class="dist-btn" data-dist="dualtask">雙重任務<br><small>手機答題</small></button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <label for="gapSlider">與前車保持距離：<strong id="gapVal">45</strong> 公尺</label>
+          <input type="range" id="gapSlider" min="15" max="120" step="5" value="45">
+          <div class="rule-hint" id="ruleHint">
+            兩秒安全距離建議：約 <strong>44.4 m</strong>
+          </div>
+        </div>
+
+        <div class="formula-card">
+          <h3>物理與台灣道路標線規則</h3>
+          <ul>
+            <li><strong>台灣車道線規格</strong>：白虛線為<strong>線段 4 公尺、間距 6 公尺</strong>（每組週期 <strong>10 公尺</strong>），行車時數過 4 組虛線即約 40 公尺。</li>
+            <li><strong>有效反應時間</strong>：包含駕駛本身反應、疲勞／酒駕生理延遲與大貨車氣壓煞車建壓時間。</li>
+            <li><strong>煞車距離</strong>與車速<strong>平方</strong>成正比（d<sub>b</sub> = v² / 2μg）：車速加倍，煞車距離變為 <strong>4 倍</strong>！</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
