@@ -10,9 +10,6 @@
   const topdownCtx = topdownCanvas.getContext('2d');
   const topdownWrap = document.getElementById('topdownWrap');
 
-  const curveCanvas = document.getElementById('curveCanvas');
-  const curveCtx = curveCanvas.getContext('2d');
-
   const dualTaskBox = document.getElementById('dualTaskBox');
   const dtPrompt = document.getElementById('dtPrompt');
   const dtOptions = document.getElementById('dtOptions');
@@ -32,7 +29,6 @@
   const lastRtEl = document.getElementById('lastRt');
   const avgRtEl = document.getElementById('avgRt');
   const fxToggleBtn = document.getElementById('fxToggleBtn');
-  const chartSubLabel = document.getElementById('chartSubLabel');
 
   const VEHICLE_CFG = {
     car: { brakeLagMs: 0, muFactor: 1.0, lenM: 4.8 },
@@ -51,8 +47,19 @@
     roadType: 'dry',
     vehicleType: 'car',
     driverState: 'alert',
-    leadMode: 'sudden', // 'sudden' | 'stopped'
-    distractMode: 'off', // 'off' | 'ambient' | 'dualtask'
+    selectedScenarios: new Set(['debris']),
+    leadMode: 'debris', // 'debris' | 'stopped' | 'dynamic' | 'cutin'
+    debrisKind: 'cargo', // 'cargo' | 'pothole'
+    hadLeadCar: false,
+    leadSwerveProgress: 0,
+    cutinProgress: 0,
+    cutinColor: { top: '#93c5fd', bot: '#2563eb' },
+    trafficEnabled: false,
+    leftTraffic: [
+      { z: 14, relMs: -4.5, top: '#93c5fd', bot: '#2563eb' },
+      { z: 42, relMs: 3.8, top: '#fda4af', bot: '#e11d48' }
+    ],
+    distractModes: new Set(), // 'ambient' | 'dualtask'
     gapMeters: 45,
     fxEnabled: true,
     phase: 'idle', // 'idle' | 'cruising' | 'signal' | 'braking' | 'done'
@@ -151,7 +158,6 @@
     const h = window.innerWidth < 640 ? 280 : 360;
     resizeOne(cockpitCanvas, cockpitWrap, h);
     resizeOne(topdownCanvas, topdownWrap, h);
-    resizeOne(curveCanvas, curveCanvas.parentElement, 190);
   }
 
   function speedMs() {
@@ -166,34 +172,62 @@
     return DRIVER_CFG[state.driverState].delayMs + VEHICLE_CFG[state.vehicleType].brakeLagMs;
   }
 
+  function getLeadBrakeDist(speedKmh = state.speedKmh) {
+    if (state.leadMode !== 'dynamic') return 0;
+    const v = speedKmh / 3.6;
+    return (v * v) / (2 * state.mu * G);
+  }
+
+  function getEffectiveGap(speedKmh = state.speedKmh) {
+    return state.gapMeters + getLeadBrakeDist(speedKmh);
+  }
+
   function computePhysics(totalRtSec, speedKmh = state.speedKmh) {
     const v = speedKmh / 3.6;
     const muEff = getEffectiveMu();
     const reactDist = v * totalRtSec;
     const brakeDist = (v * v) / (2 * muEff * G);
     const totalDist = reactDist + brakeDist;
-    const crashed = totalDist > state.gapMeters;
+    const effGap = getEffectiveGap(speedKmh);
+    const crashed = totalDist > effGap;
     let impactSpeedKmh = 0;
 
     if (crashed) {
-      if (reactDist >= state.gapMeters) {
+      if (reactDist >= effGap) {
         impactSpeedKmh = speedKmh;
       } else {
-        const remDist = state.gapMeters - reactDist;
+        const remDist = effGap - reactDist;
         const vImpact = Math.sqrt(Math.max(0, v * v - 2 * muEff * G * remDist));
         impactSpeedKmh = vImpact * 3.6;
       }
     }
 
-    return { reactDist, brakeDist, totalDist, crashed, impactSpeedKmh };
+    return { reactDist, brakeDist, totalDist, effGap, leadBrakeDist: getLeadBrakeDist(speedKmh), crashed, impactSpeedKmh };
+  }
+
+  function getLeadTraveled() {
+    if (state.leadMode !== 'dynamic') return 0;
+    const leadMax = getLeadBrakeDist();
+    if (state.phase === 'signal') {
+      const t = Math.max(0, (performance.now() - state.signalTime) / 1000);
+      const v = speedMs();
+      const tStop = v / (state.mu * G);
+      const tc = Math.min(t, tStop);
+      return Math.min(leadMax, v * tc - 0.5 * state.mu * G * tc * tc);
+    }
+    if (state.phase === 'braking' || state.phase === 'done') {
+      return leadMax * Math.min(1, state.brakeAnimProgress * 1.15);
+    }
+    return 0;
   }
 
   function getCurrentTraveled() {
+    const effGap = getEffectiveGap();
     if (state.phase === 'signal') {
-      return Math.min(state.unbrakedDist, state.gapMeters);
+      return Math.min(state.unbrakedDist, state.gapMeters + getLeadTraveled());
     }
     if (state.phase === 'braking' || state.phase === 'done') {
-      const targetTraveled = Math.min(state.totalDist, state.gapMeters);
+      const targetTraveled = Math.min(state.totalDist, effGap);
       const startTraveled = Math.min(state.reactDist, targetTraveled);
       return startTraveled + (targetTraveled - startTraveled) * state.brakeAnimProgress;
     }
@@ -222,7 +256,6 @@
     const twoSec = v * 2 * roadFactor * vehFactor;
     ruleHint.innerHTML = `建議安全距離（含車種／路面）：約 <strong>${twoSec.toFixed(1)} m</strong>`;
 
-    drawCurveChart();
     if (state.phase === 'done' && state.reactionMs > 0) {
       renderResults();
     }
@@ -238,170 +271,6 @@
     document.getElementById('cmpDistN').textContent = d.n;
     document.getElementById('cmpDistRt').textContent = d.n ? `${Math.round(d.sumRt / d.n)} ms` : '—';
     document.getElementById('cmpDistCrash').textContent = d.n ? `${Math.round((d.crashes / d.n) * 100)}%` : '—';
-  }
-
-  function drawCurveChart() {
-    const ctx = curveCtx;
-    const w = curveCanvas._w;
-    const h = curveCanvas._h;
-    if (!w || !h) return;
-
-    chartSubLabel.textContent = `安全線：${state.gapMeters} m`;
-
-    ctx.fillStyle = '#070b14';
-    ctx.fillRect(0, 0, w, h);
-
-    const pad = { l: 16, r: 16, t: 34, b: 28 };
-    const pw = w - pad.l - pad.r;
-
-    const traveled = getCurrentTraveled();
-    let reactM = 0;
-    let brakeM = 0;
-    let totalM = 0;
-
-    if (state.phase === 'idle' || state.phase === 'cruising') {
-      reactM = 0;
-      brakeM = 0;
-      totalM = 0;
-    } else if (state.phase === 'signal') {
-      reactM = traveled;
-      brakeM = 0;
-      totalM = traveled;
-    } else {
-      reactM = Math.min(state.reactDist, traveled);
-      brakeM = Math.max(0, traveled - state.reactDist);
-      totalM = state.totalDist;
-    }
-
-    const maxDist = Math.max(state.gapMeters, totalM, traveled, 40) * 1.15;
-    const toX = (m) => pad.l + Math.min(1, Math.max(0, m / maxDist)) * pw;
-
-    // Top Legend
-    ctx.font = 'bold 10.5px system-ui';
-    ctx.textAlign = 'left';
-    const legItems = [
-      { color: '#f59e0b', text: '未煞車前進 (反應距離)' },
-      { color: '#ef4444', text: '煞車距離' },
-      { color: '#38bdf8', text: `安全線 (${state.gapMeters}m)` }
-    ];
-    let lx = pad.l;
-    legItems.forEach((item) => {
-      ctx.fillStyle = item.color;
-      ctx.fillRect(lx, 11, 10, 5);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(item.text, lx + 14, 17);
-      lx += ctx.measureText(item.text).width + 24;
-    });
-
-    // Horizontal Ruler Ticks
-    const axisY = h - pad.b;
-    const stepM = maxDist > 100 ? 30 : maxDist > 60 ? 20 : 10;
-    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px system-ui';
-    ctx.textAlign = 'center';
-    for (let m = 0; m <= maxDist; m += stepM) {
-      const tx = toX(m);
-      ctx.beginPath();
-      ctx.moveTo(tx, pad.t);
-      ctx.lineTo(tx, axisY);
-      ctx.stroke();
-      ctx.fillText(`${m}m`, tx, h - 10);
-    }
-
-    // Track Background
-    const barY = pad.t + 26;
-    const barH = 34;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-    ctx.beginPath();
-    ctx.roundRect(pad.l, barY, pw, barH, 6);
-    ctx.fill();
-
-    // Ghost full braking distance when braking/done and exceeding gap
-    if ((state.phase === 'braking' || state.phase === 'done') && state.totalDist > traveled) {
-      const fullReactX = toX(state.reactDist);
-      const fullTotalX = toX(state.totalDist);
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
-      ctx.fillRect(fullReactX, barY, Math.max(0, fullTotalX - fullReactX), barH);
-    }
-
-    // Orange Bar: Reaction Distance (traveled without braking)
-    const reactW = Math.max(0, toX(reactM) - pad.l);
-    if (reactW > 0) {
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.roundRect(pad.l, barY, reactW, barH, brakeM > 0 ? [6, 0, 0, 6] : 6);
-      ctx.fill();
-    }
-
-    // Red Bar: Braking Distance
-    const brakeW = Math.max(0, toX(reactM + brakeM) - toX(reactM));
-    if (brakeW > 0) {
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.roundRect(pad.l + reactW, barY, brakeW, barH, reactW > 0 ? [0, 6, 6, 0] : 6);
-      ctx.fill();
-    }
-
-    // Safety Line (Blue Dashed Vertical Line)
-    const safeX = toX(state.gapMeters);
-    ctx.save();
-    ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(safeX, pad.t + 8);
-    ctx.lineTo(safeX, axisY);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 10.5px system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText(`安全線 ${state.gapMeters}m`, Math.min(w - 36, Math.max(pad.l + 32, safeX)), pad.t + 6);
-
-    // Live Car Position Pointer
-    const carPosX = toX(traveled);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(carPosX, barY - 2);
-    ctx.lineTo(carPosX - 5, barY - 9);
-    ctx.lineTo(carPosX + 5, barY - 9);
-    ctx.closePath();
-    ctx.fill();
-
-    // Live Numeric Summary Below Bar
-    const infoY = barY + barH + 22;
-    ctx.font = 'bold 11.5px system-ui';
-    ctx.textAlign = 'left';
-
-    if (state.phase === 'idle' || state.phase === 'cruising') {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(
-        state.phase === 'cruising' ? '巡航中，等待前車訊號… 目前未開始累積煞停距離' : '按下「開始上路測試」後，將即時顯示反應與煞車距離',
-        pad.l,
-        infoY
-      );
-    } else if (state.phase === 'signal') {
-      const over = traveled >= state.gapMeters;
-      ctx.fillStyle = over ? '#ef4444' : '#f59e0b';
-      ctx.fillText(
-        `尚未踩煞車！已前進 ${traveled.toFixed(1)} m / 安全線 ${state.gapMeters} m`,
-        pad.l,
-        infoY
-      );
-    } else {
-      const crossed = state.totalDist > state.gapMeters;
-      ctx.fillStyle = crossed ? '#ef4444' : '#22c55e';
-      const statusText = crossed
-        ? `已過安全線 (+${(state.totalDist - state.gapMeters).toFixed(1)}m 追撞)`
-        : `未過安全線 (安全餘裕 ${(state.gapMeters - state.totalDist).toFixed(1)}m)`;
-      ctx.fillText(
-        `反應 ${state.reactDist.toFixed(1)}m + 煞車 ${state.brakeDist.toFixed(1)}m = ${state.totalDist.toFixed(1)}m ｜ ${statusText}`,
-        pad.l,
-        infoY
-      );
-    }
   }
 
   function spawnFxParticles(x, y, kind, count) {
@@ -434,7 +303,10 @@
   }
 
   /* ================= VIEW 1: 1ST-PERSON WINDSHIELD ================= */
-  function drawLeadCarRear(ctx, cx, bottomY, carW, brakeOn, wetReflection) {
+  function drawLeadCarRear(ctx, cx, bottomY, carW, brakeOn, wetReflection, palette = null) {
+    const colTop = palette ? palette.top : '#f1f5f9';
+    const colMid = palette ? palette.top : '#cbd5e1';
+    const colBot = palette ? palette.bot : '#64748b';
     const carH = carW * 0.56;
     const x = cx - carW / 2;
     const y = bottomY - carH;
@@ -461,15 +333,15 @@
     ctx.roundRect(x + carW * 0.77, bottomY - tireH, tireW, tireH, 3);
     ctx.fill();
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = colBot;
     ctx.beginPath();
     ctx.roundRect(x - carW * 0.04, y + carH * 0.28, carW * 0.09, carH * 0.11, 2);
     ctx.roundRect(x + carW * 0.95, y + carH * 0.28, carW * 0.09, carH * 0.11, 2);
     ctx.fill();
 
     const cabinGrad = ctx.createLinearGradient(0, y, 0, y + carH * 0.45);
-    cabinGrad.addColorStop(0, '#f1f5f9');
-    cabinGrad.addColorStop(1, '#cbd5e1');
+    cabinGrad.addColorStop(0, colTop);
+    cabinGrad.addColorStop(1, colMid);
     ctx.fillStyle = cabinGrad;
     ctx.beginPath();
     ctx.moveTo(x + carW * 0.17, y + carH * 0.02);
@@ -493,9 +365,9 @@
     ctx.fill();
 
     const bodyGrad = ctx.createLinearGradient(0, y + carH * 0.4, 0, bottomY - carH * 0.12);
-    bodyGrad.addColorStop(0, '#e2e8f0');
-    bodyGrad.addColorStop(0.55, '#94a3b8');
-    bodyGrad.addColorStop(1, '#64748b');
+    bodyGrad.addColorStop(0, colTop);
+    bodyGrad.addColorStop(0.55, colMid);
+    bodyGrad.addColorStop(1, colBot);
     ctx.fillStyle = bodyGrad;
     ctx.beginPath();
     ctx.roundRect(x, y + carH * 0.4, carW, carH * 0.48, 6);
@@ -532,6 +404,32 @@
     }
   }
 
+  function drawDebrisCockpit(ctx, cx, bottomY, objW) {
+    const h = objW * 0.55;
+    const x = cx - objW / 2;
+    const y = bottomY - h;
+
+    if (state.debrisKind === 'pothole') {
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.ellipse(cx, bottomY - 4, objW * 0.52, h * 0.25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#52525b';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.roundRect(x + objW * 0.12, y + h * 0.16, objW * 0.76, h * 0.8, 3);
+      ctx.fill();
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(x + objW * 0.16, y + h * 0.2, objW * 0.68, h * 0.24);
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x + objW * 0.12, y + h * 0.16, objW * 0.76, h * 0.8);
+    }
+  }
+
   function drawCockpit(dt) {
     const ctx = cockpitCtx;
     const w = cockpitCanvas._w;
@@ -542,6 +440,13 @@
     const isMoving = state.phase === 'cruising' || state.phase === 'signal' || state.phase === 'braking';
 
     ctx.save();
+    const crashedDone = state.phase === 'done' && state.crashed && state.brakeAnimProgress >= 1;
+    const isPotholeCrash = crashedDone && state.leadMode === 'debris' && state.debrisKind === 'pothole';
+    if (isPotholeCrash && state.fxEnabled) {
+      ctx.translate(vx, h);
+      ctx.rotate(0.045);
+      ctx.translate(-vx, -h + 7);
+    }
     if (state.fxEnabled && state.shakeTime > 0) {
       const mag = state.shakeTime * 14;
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
@@ -600,9 +505,10 @@
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, horizonY, w, h - horizonY);
 
-    // Perspective Road
-    const roadTopW = w * 0.08;
-    const roadBotW = w * 1.1;
+    // Perspective 2-lane Highway (driver & lead car are centered in the right lane at vx)
+    const laneTopW = w * 0.055;
+    const laneBotW = w * 0.68;
+    const laneWAt = (d) => laneTopW + (laneBotW - laneTopW) * d;
     const roadGrad = ctx.createLinearGradient(0, horizonY, 0, h);
     if (state.roadType === 'ice') {
       roadGrad.addColorStop(0, '#475569');
@@ -616,20 +522,20 @@
     }
     ctx.fillStyle = roadGrad;
     ctx.beginPath();
-    ctx.moveTo(vx - roadTopW / 2, horizonY);
-    ctx.lineTo(vx + roadTopW / 2, horizonY);
-    ctx.lineTo(vx + roadBotW / 2, h);
-    ctx.lineTo(vx - roadBotW / 2, h);
+    ctx.moveTo(vx - laneTopW * 1.5, horizonY);
+    ctx.lineTo(vx + laneTopW * 0.5, horizonY);
+    ctx.lineTo(vx + laneBotW * 0.5, h);
+    ctx.lineTo(vx - laneBotW * 1.5, h);
     ctx.closePath();
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(vx - roadTopW * 0.46, horizonY);
-    ctx.lineTo(vx - roadBotW * 0.46, h);
-    ctx.moveTo(vx + roadTopW * 0.46, horizonY);
-    ctx.lineTo(vx + roadBotW * 0.46, h);
+    ctx.moveTo(vx - laneTopW * 1.46, horizonY);
+    ctx.lineTo(vx - laneBotW * 1.46, h);
+    ctx.moveTo(vx + laneTopW * 0.46, horizonY);
+    ctx.lineTo(vx + laneBotW * 0.46, h);
     ctx.stroke();
 
     if (isMoving) {
@@ -646,18 +552,21 @@
       if (z < zNear) continue;
       const depth = zNear / z;
       const py = projectY(z);
-      const halfW = (roadTopW + (roadBotW - roadTopW) * depth) * 0.54;
+      const lw = laneWAt(depth);
+      const leftEdge = vx - lw * 1.54;
+      const rightEdge = vx + lw * 0.54;
       const postH = 5 + depth * 36;
       const postW = 1.5 + depth * 3.5;
 
       ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(vx - halfW - postW, py - postH, postW, postH);
-      ctx.fillRect(vx + halfW, py - postH, postW, postH);
+      ctx.fillRect(leftEdge - postW, py - postH, postW, postH);
+      ctx.fillRect(rightEdge, py - postH, postW, postH);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(vx - halfW - postW, py - postH * 0.78, postW, Math.max(1.5, postH * 0.14));
-      ctx.fillRect(vx + halfW, py - postH * 0.78, postW, Math.max(1.5, postH * 0.14));
+      ctx.fillRect(leftEdge - postW, py - postH * 0.78, postW, Math.max(1.5, postH * 0.14));
+      ctx.fillRect(rightEdge, py - postH * 0.78, postW, Math.max(1.5, postH * 0.14));
     }
 
+    // Center lane divider (to the driver's left: vx - 0.5 * laneW)
     ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     for (let zStart = -10 - state.roadScroll; zStart < 140; zStart += 10) {
       const z1 = Math.max(zNear, zStart);
@@ -667,38 +576,82 @@
       const d2 = zNear / z2;
       const y1 = projectY(z1);
       const y2 = projectY(z2);
-      const w1 = 1.5 + d1 * 6.5;
-      const w2 = 1.5 + d2 * 6.5;
+      const x1 = vx - laneWAt(d1) * 0.5;
+      const x2 = vx - laneWAt(d2) * 0.5;
+      const w1 = 1.5 + d1 * 6.0;
+      const w2 = 1.5 + d2 * 6.0;
       ctx.beginPath();
-      ctx.moveTo(vx - w1 / 2, y1);
-      ctx.lineTo(vx + w1 / 2, y1);
-      ctx.lineTo(vx + w2 / 2, y2);
-      ctx.lineTo(vx - w2 / 2, y2);
+      ctx.moveTo(x1 - w1 / 2, y1);
+      ctx.lineTo(x1 + w1 / 2, y1);
+      ctx.lineTo(x2 + w2 / 2, y2);
+      ctx.lineTo(x2 - w2 / 2, y2);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Lead Car Visibility (in 'stopped' mode, hidden around curve during cruising)
-    const showLead = state.leadMode === 'sudden' || state.phase !== 'cruising';
+    // Optional Left-Lane Traffic in Cockpit View
+    if (state.trafficEnabled) {
+      state.leftTraffic.forEach((tc) => {
+        if (tc.z >= zNear && tc.z <= 135) {
+          const td = zNear / tc.z;
+          const tY = projectY(tc.z);
+          const tX = vx - laneWAt(td) * 1.0;
+          const tW = Math.max(20, td * (w * 0.5));
+          drawLeadCarRear(ctx, tX, tY, tW, Boolean(tc.braking), state.roadType === 'wet', { top: tc.top, bot: tc.bot });
+        }
+      });
+    }
+
+    // Lead Obstacle / Car Visibility
+    const showLead = state.leadMode === 'dynamic' || state.leadMode === 'cutin' || state.hadLeadCar || state.phase !== 'cruising';
     const traveled = getCurrentTraveled();
-    const remGap = Math.max(0.4, state.gapMeters - traveled);
+    const leadTraveled = getLeadTraveled();
+    const remGap = Math.max(0.4, state.gapMeters + leadTraveled - traveled);
     const zLead = remGap + zNear;
     const leadDepth = Math.max(0.05, Math.min(1, zNear / zLead));
     const carBottomY = projectY(zLead);
     const carW = Math.max(24, leadDepth * (w * 0.52));
 
     const leadBrake = state.phase === 'signal' || state.phase === 'braking' || state.phase === 'done';
-    const crashedDone = state.phase === 'done' && state.crashed && state.brakeAnimProgress >= 1;
 
     if (showLead) {
-      if (state.driverState === 'drunk') {
-        ctx.save();
-        ctx.globalAlpha = 0.35;
-        drawLeadCarRear(ctx, vx - 7, carBottomY, carW, leadBrake, false);
-        drawLeadCarRear(ctx, vx + 7, carBottomY, carW, leadBrake, false);
-        ctx.restore();
+      if (state.leadMode === 'debris') {
+        if (state.phase !== 'cruising') {
+          if (crashedDone && state.debrisKind === 'cargo' && state.fxEnabled) {
+            // Scattered broken crate splinters on impact
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(vx - 36, carBottomY - 18, 18, 10);
+            ctx.fillRect(vx + 14, carBottomY - 22, 20, 9);
+            ctx.fillRect(vx - 6, carBottomY - 10, 16, 8);
+          } else {
+            drawDebrisCockpit(ctx, vx, carBottomY, carW * 0.85);
+          }
+        }
+        // If a lead car was cruising ahead, it swerves into the left lane to dodge the obstacle!
+        if (state.hadLeadCar && state.leadSwerveProgress < 1) {
+          const swerveX = vx - laneWAt(leadDepth) * state.leadSwerveProgress;
+          drawLeadCarRear(ctx, swerveX, carBottomY, carW, false, state.roadType === 'wet');
+        }
+      } else if (state.leadMode === 'cutin') {
+        const cutX = vx - laneWAt(leadDepth) * (1 - state.cutinProgress);
+        if (state.driverState === 'drunk') {
+          ctx.save();
+          ctx.globalAlpha = 0.35;
+          drawLeadCarRear(ctx, cutX - 7, carBottomY, carW, leadBrake, false, state.cutinColor);
+          drawLeadCarRear(ctx, cutX + 7, carBottomY, carW, leadBrake, false, state.cutinColor);
+          ctx.restore();
+        }
+        drawLeadCarRear(ctx, cutX, carBottomY, carW, leadBrake, state.roadType === 'wet', state.cutinColor);
+      } else {
+        if (state.driverState === 'drunk') {
+          ctx.save();
+          ctx.globalAlpha = 0.35;
+          drawLeadCarRear(ctx, vx - 7, carBottomY, carW, leadBrake, false);
+          drawLeadCarRear(ctx, vx + 7, carBottomY, carW, leadBrake, false);
+          ctx.restore();
+        }
+        drawLeadCarRear(ctx, vx, carBottomY, carW, leadBrake, state.roadType === 'wet');
       }
-      drawLeadCarRear(ctx, vx, carBottomY, carW, leadBrake, state.roadType === 'wet');
     }
 
     // Weather particles
@@ -727,19 +680,33 @@
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Cracked windshield
+    // Crash Visuals in Cockpit (different for Car vs Cargo vs Pothole)
     if (crashedDone && state.fxEnabled) {
-      const cx = w * 0.52;
-      const cy = h * 0.48;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      for (let i = 0; i < 11; i++) {
-        const a = (i * Math.PI * 2) / 11 + 0.15;
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * w * 0.42, cy + Math.sin(a) * h * 0.42);
+      if (state.leadMode === 'debris' && state.debrisKind === 'pothole') {
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(vx - 110, 42, 220, 30, 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('壓入坑洞！前輪與底盤受損', vx, 62);
+      } else {
+        const isCargo = state.leadMode === 'debris' && state.debrisKind === 'cargo';
+        const cx = isCargo ? w * 0.5 : w * 0.52;
+        const cy = isCargo ? h * 0.72 : h * 0.48;
+        const rays = isCargo ? 6 : 11;
+        const reach = isCargo ? 0.22 : 0.42;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i < rays; i++) {
+          const a = (i * Math.PI * 2) / rays + 0.15;
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(a) * w * reach, cy + Math.sin(a) * h * reach);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
 
     // Cockpit Frame
@@ -796,7 +763,7 @@
     ctx.fillStyle = '#38bdf8';
     ctx.font = 'bold 13px system-ui';
     ctx.textAlign = 'center';
-    const gapText = showLead ? `${Math.max(0, state.gapMeters - traveled).toFixed(0)}m` : '盲區';
+    const gapText = showLead ? `${Math.max(0, state.gapMeters + leadTraveled - traveled).toFixed(0)}m` : '盲區';
     ctx.fillText(`${Math.round(curKmh)} km/h  |  ${gapText}`, vx, h - 18);
 
     // Ambient Distractions
@@ -835,7 +802,12 @@
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 15px system-ui';
-      ctx.fillText(state.leadMode === 'stopped' ? '前方靜止車陣！快煞車！' : '前車急煞！快踩煞車！', vx, 62);
+      const alertText = state.leadMode === 'debris'
+        ? (state.debrisKind === 'pothole' ? '前方大坑洞！快煞車！' : '前方掉落物！快煞車！')
+        : state.leadMode === 'stopped'
+          ? '前方靜止車陣！快煞車！'
+          : '前車急煞！快踩煞車！';
+      ctx.fillText(alertText, vx, 62);
     }
 
     ctx.restore();
@@ -843,16 +815,17 @@
 
   /* ================= VIEW 2: VERTICAL TOP-DOWN ================= */
   function getTopDownMetrics(w, h) {
-    const maxScaleM = Math.max(state.gapMeters, state.totalDist, 45) * 1.15 + 14;
+    const maxScaleM = Math.max(getEffectiveGap(), state.totalDist, 45) * 1.15 + 14;
     const pxPerM = (h - 28) / maxScaleM;
     const leadCarH = Math.max(14, 4.8 * pxPerM);
     const playerCarH = Math.max(14, VEHICLE_CFG[state.vehicleType].lenM * pxPerM);
     const carW = Math.max(9, leadCarH * 0.52);
     const playerW = state.vehicleType === 'truck' ? Math.max(11, carW * 1.2) : carW;
-    const roadW = Math.max(48, Math.min(w * 0.72, 11.0 * pxPerM));
+    const roadW = Math.max(54, Math.min(w * 0.72, 12.5 * pxPerM));
     const roadLeft = (w - roadW) / 2;
+    const rightLaneX = w / 2 + roadW * 0.25;
     const myFrontY = h - 14 - playerCarH;
-    return { maxScaleM, pxPerM, leadCarH, playerCarH, carW, playerW, roadW, roadLeft, myFrontY };
+    return { maxScaleM, pxPerM, leadCarH, playerCarH, carW, playerW, roadW, roadLeft, rightLaneX, myFrontY };
   }
 
   function drawTopDownCar(ctx, x, y, w, h, bodyTop, bodyBot, brakeOn, headlightsOn, damageType = null) {
@@ -861,7 +834,7 @@
       const cx = x + w / 2;
       const cy = y + h / 2;
       ctx.translate(cx, cy);
-      ctx.rotate(damageType === 'front' ? -0.1 : 0.06);
+      ctx.rotate(damageType === 'pothole' ? 0.22 : damageType === 'front' ? -0.1 : 0.06);
       ctx.translate(-cx, -cy);
     }
 
@@ -898,7 +871,7 @@
     ctx.roundRect(x + 2, y + h * 0.18, w - 4, h * 0.22, 3);
     ctx.fill();
 
-    if (damageType && state.fxEnabled) {
+    if (damageType && state.fxEnabled && damageType !== 'pothole') {
       ctx.fillStyle = '#1e293b';
       if (damageType === 'front') ctx.fillRect(x + 1, y - 1, w - 2, 6);
       else ctx.fillRect(x + 1, y + h - 5, w - 2, 6);
@@ -919,7 +892,7 @@
     const ctx = topdownCtx;
     const w = topdownCanvas._w;
     const h = topdownCanvas._h;
-    const { maxScaleM, pxPerM, leadCarH, playerCarH, carW, playerW, roadW, roadLeft, myFrontY } = getTopDownMetrics(w, h);
+    const { maxScaleM, pxPerM, leadCarH, playerCarH, carW, playerW, roadW, roadLeft, rightLaneX, myFrontY } = getTopDownMetrics(w, h);
 
     ctx.save();
     if (state.fxEnabled && state.shakeTime > 0) {
@@ -937,7 +910,8 @@
     ctx.fillRect(roadLeft, 0, 3, h);
     ctx.fillRect(roadLeft + roadW - 3, 0, 3, h);
 
-    const leadY = myFrontY - leadCarH - state.gapMeters * pxPerM;
+    const leadTraveled = getLeadTraveled();
+    const leadY = myFrontY - leadCarH - (state.gapMeters + leadTraveled) * pxPerM;
 
     const periodPx = 10 * pxPerM;
     const dashPx = 4 * pxPerM;
@@ -963,46 +937,89 @@
 
     const traveled = getCurrentTraveled();
     const myY = myFrontY - traveled * pxPerM;
-    const pX = w / 2 - playerW / 2;
-    const lX = w / 2 - carW / 2;
+    const pX = rightLaneX - playerW / 2;
+    const lX = rightLaneX - carW / 2;
 
     if (state.phase === 'signal' || state.phase === 'braking' || state.phase === 'done') {
       const reactM = state.phase === 'signal' ? traveled : Math.min(state.reactDist, traveled);
       const reactPx = reactM * pxPerM;
       ctx.fillStyle = 'rgba(245, 158, 11, 0.65)';
-      ctx.fillRect(pX - 9, myFrontY - reactPx, 5, reactPx);
+      ctx.fillRect(roadLeft + 5, myFrontY - reactPx, 4, reactPx);
 
       const brakeM = state.phase === 'signal' ? 0 : Math.max(0, traveled - state.reactDist);
       const brakePx = brakeM * pxPerM;
       if (brakePx > 0) {
         ctx.fillStyle = 'rgba(239, 68, 68, 0.78)';
-        ctx.fillRect(pX - 9, myFrontY - reactPx - brakePx, 5, brakePx);
+        ctx.fillRect(roadLeft + 5, myFrontY - reactPx - brakePx, 4, brakePx);
 
         if (state.fxEnabled) {
           ctx.fillStyle = state.roadType === 'dry' ? 'rgba(9, 9, 11, 0.72)' : 'rgba(15, 23, 42, 0.45)';
           ctx.fillRect(pX + 2, myFrontY - reactPx - brakePx, 3, brakePx);
           ctx.fillRect(pX + playerW - 5, myFrontY - reactPx - brakePx, 3, brakePx);
           if (state.phase === 'braking' && Math.random() < 0.45) {
-            spawnFxParticles(w / 2, myY + playerCarH - 4, 'tire', 1);
+            spawnFxParticles(rightLaneX, myY + playerCarH - 4, 'tire', 1);
           }
         }
       }
     }
 
-    const showLead = state.leadMode === 'sudden' || state.phase !== 'cruising';
+    // Optional Left-Lane Traffic in Top-Down View (both cars always in visible range)
+    const leftLaneX = w / 2 - roadW * 0.25;
+    if (state.trafficEnabled) {
+      state.leftTraffic.forEach((tc) => {
+        const ty = myY - tc.z * pxPerM;
+        if (ty > -leadCarH && ty < h + leadCarH) {
+          drawTopDownCar(ctx, leftLaneX - carW / 2, ty, carW, leadCarH, tc.top, tc.bot, Boolean(tc.braking), true, null);
+        }
+      });
+    }
+
+    const showLead = state.leadMode === 'dynamic' || state.leadMode === 'cutin' || state.hadLeadCar || state.phase !== 'cruising';
     const crashedDone = state.phase === 'done' && state.crashed && state.brakeAnimProgress >= 1;
     const leadBrake = state.phase === 'signal' || state.phase === 'braking' || state.phase === 'done';
     const playerBrake = state.phase === 'braking' || state.phase === 'done';
 
     if (showLead) {
-      drawTopDownCar(ctx, lX, leadY, carW, leadCarH, '#e2e8f0', '#94a3b8', leadBrake, false, crashedDone ? 'rear' : null);
+      if (state.leadMode === 'debris') {
+        if (state.phase !== 'cruising') {
+          const obsY = myFrontY - state.gapMeters * pxPerM;
+          if (state.debrisKind === 'pothole') {
+            ctx.fillStyle = '#09090b';
+            ctx.beginPath();
+            ctx.ellipse(rightLaneX, obsY - 5, carW * 0.48, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#52525b';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          } else if (crashedDone && state.fxEnabled) {
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(lX - 4, obsY - 12, carW * 0.4, 5);
+            ctx.fillRect(lX + carW * 0.65, obsY - 14, carW * 0.42, 5);
+            ctx.fillRect(lX + 2, obsY - 6, carW * 0.35, 4);
+          } else {
+            ctx.fillStyle = '#d97706';
+            ctx.fillRect(lX, obsY - Math.max(10, carW * 0.8), carW * 0.85, Math.max(10, carW * 0.75));
+          }
+        }
+        if (state.hadLeadCar && state.leadSwerveProgress < 1) {
+          const swerveX = lX - (rightLaneX - leftLaneX) * state.leadSwerveProgress;
+          const swerveY = leadY - state.leadSwerveProgress * leadCarH * 1.4;
+          drawTopDownCar(ctx, swerveX, swerveY, carW, leadCarH, '#e2e8f0', '#94a3b8', false, false, null);
+        }
+      } else if (state.leadMode === 'cutin') {
+        const cutTopX = (leftLaneX - carW / 2) + (rightLaneX - leftLaneX) * state.cutinProgress;
+        drawTopDownCar(ctx, cutTopX, leadY, carW, leadCarH, state.cutinColor.top, state.cutinColor.bot, leadBrake, false, crashedDone ? 'rear' : null);
+      } else {
+        drawTopDownCar(ctx, lX, leadY, carW, leadCarH, '#e2e8f0', '#94a3b8', leadBrake, false, crashedDone ? 'rear' : null);
+      }
     }
     const pColTop = state.vehicleType === 'truck' ? '#fb923c' : '#38bdf8';
     const pColBot = state.vehicleType === 'truck' ? '#c2410c' : '#0284c7';
-    drawTopDownCar(ctx, pX, myY, playerW, playerCarH, pColTop, pColBot, playerBrake, true, crashedDone ? 'front' : null);
+    const playerDmg = !crashedDone ? null : (state.leadMode === 'debris' && state.debrisKind === 'pothole') ? 'pothole' : 'front';
+    drawTopDownCar(ctx, pX, myY, playerW, playerCarH, pColTop, pColBot, playerBrake, true, playerDmg);
 
-    if (crashedDone && state.fxEnabled && Math.random() < 0.25) {
-      spawnFxParticles(w / 2, myY + 4, 'smoke', 1);
+    if (crashedDone && state.fxEnabled && !(state.leadMode === 'debris' && state.debrisKind === 'pothole') && Math.random() < 0.25) {
+      spawnFxParticles(rightLaneX, myY + 4, 'smoke', 1);
     }
 
     if (state.fxEnabled) {
@@ -1010,7 +1027,7 @@
         ctx.strokeStyle = `rgba(249, 115, 22, ${1 - state.shockRadius / 70})`;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(w / 2, leadY + leadCarH, state.shockRadius, 0, Math.PI * 2);
+        ctx.arc(rightLaneX, leadY + leadCarH, state.shockRadius, 0, Math.PI * 2);
         ctx.stroke();
       }
 
@@ -1034,7 +1051,6 @@
   function drawAll(dt) {
     drawCockpit(dt);
     drawTopDown(dt);
-    drawCurveChart();
   }
 
   function triggerCrashFx() {
@@ -1045,9 +1061,9 @@
       state.shockRadius = 4;
       const w = topdownCanvas._w;
       const h = topdownCanvas._h;
-      const { pxPerM, myFrontY } = getTopDownMetrics(w, h);
-      const leadBottomY = myFrontY - state.gapMeters * pxPerM;
-      spawnFxParticles(w / 2, leadBottomY, 'crash', 26);
+      const { pxPerM, rightLaneX, myFrontY } = getTopDownMetrics(w, h);
+      const leadBottomY = myFrontY - getEffectiveGap() * pxPerM;
+      spawnFxParticles(rightLaneX, leadBottomY, 'crash', 26);
     }
   }
 
@@ -1069,9 +1085,49 @@
       if (state.activeDistraction.timer <= 0) state.activeDistraction = null;
     }
 
+    if (state.trafficEnabled && (state.phase === 'cruising' || state.phase === 'signal' || state.phase === 'braking')) {
+      const playerSpd = getCurrentSpeedKmh() / 3.6;
+      const baseTrafficSpd = speedMs();
+      const maxVisM = Math.max(66, getEffectiveGap() + 10);
+      state.leftTraffic.forEach((tc) => {
+        const trafficAbsSpd = baseTrafficSpd + tc.relMs;
+        tc.z += (trafficAbsSpd - playerSpd) * dt;
+        tc.braking = false;
+      });
+      // Prevent rear car from passing through front car in the same left lane
+      const [c0, c1] = state.leftTraffic;
+      if (c0 && c1) {
+        const rear = c0.z <= c1.z ? c0 : c1;
+        const front = c0.z <= c1.z ? c1 : c0;
+        if (front.z - rear.z < 11) {
+          rear.z = front.z - 11;
+          rear.braking = true;
+        }
+      }
+      state.leftTraffic.forEach((tc) => {
+        if (state.leadMode === 'cutin' && state.cutinProgress < 0.7 && Math.abs(tc.z - state.gapMeters) < 11) {
+          if (tc.z <= state.gapMeters) {
+            tc.z = state.gapMeters - 11;
+            tc.braking = true;
+          } else {
+            tc.z = state.gapMeters + 11;
+          }
+        }
+        if (tc.z < -5) tc.z = maxVisM - 2;
+        if (tc.z > maxVisM) tc.z = -3;
+      });
+    }
+
+    if (state.hadLeadCar && state.leadMode === 'debris' && (state.phase === 'signal' || state.phase === 'braking' || state.phase === 'done')) {
+      state.leadSwerveProgress = Math.min(1, state.leadSwerveProgress + dt * 2.4);
+    }
+    if (state.leadMode === 'cutin' && (state.phase === 'signal' || state.phase === 'braking' || state.phase === 'done')) {
+      state.cutinProgress = Math.min(1, state.cutinProgress + dt * 2.8);
+    }
+
     if (state.phase === 'signal') {
       state.unbrakedDist = speedMs() * ((performance.now() - state.signalTime) / 1000);
-      if (state.unbrakedDist >= state.gapMeters) {
+      if (state.unbrakedDist >= getEffectiveGap()) {
         state.rawReactionMs = Math.round(performance.now() - state.signalTime);
         state.reactionMs = state.rawReactionMs;
         state.noBrakeCrash = true;
@@ -1140,12 +1196,14 @@
   }
 
   function triggerDistraction() {
-    if (state.phase !== 'cruising') return;
-    if (state.distractMode === 'dualtask') {
+    if (state.phase !== 'cruising' || state.distractModes.size === 0) return;
+    const modes = Array.from(state.distractModes);
+    const chosen = modes[Math.floor(Math.random() * modes.length)];
+    if (chosen === 'dualtask') {
       showDualTask();
-      return;
+      if (!state.distractModes.has('ambient')) return;
     }
-    if (state.distractMode !== 'ambient') return;
+    if (chosen !== 'ambient' && Math.random() < 0.5) return;
 
     const kinds = ['horn', 'glare', 'sign', 'bird'];
     const pick = kinds[Math.floor(Math.random() * kinds.length)];
@@ -1169,6 +1227,16 @@
     clearTimeout(state.distractTimer);
     cancelAnimationFrame(state.rafId);
 
+    const pool = Array.from(state.selectedScenarios);
+    state.leadMode = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 'debris';
+    state.debrisKind = Math.random() < 0.5 ? 'cargo' : 'pothole';
+    state.hadLeadCar = state.selectedScenarios.has('dynamic') && state.leadMode === 'debris';
+    state.leadSwerveProgress = 0;
+    state.cutinProgress = 0;
+    state.cutinColor = Math.random() < 0.5
+      ? { top: '#93c5fd', bot: '#2563eb' }
+      : { top: '#fda4af', bot: '#e11d48' };
+
     state.phase = 'cruising';
     state.brakeAnimProgress = 0;
     state.unbrakedDist = 0;
@@ -1184,12 +1252,16 @@
     startBtn.disabled = true;
     brakeBtn.disabled = false;
     statusBanner.className = 'status-banner';
-    statusBanner.textContent = state.leadMode === 'stopped'
-      ? '行駛中… 注意前方彎道！出現靜止車陣時立刻緊急煞車！'
-      : '行駛中… 請專注盯著前車尾燈，亮起紅燈時立刻按下煞車！';
+    statusBanner.textContent = state.leadMode === 'debris'
+      ? '行駛中… 注意前方路面！發現掉落物或坑洞時立刻緊急煞車！'
+      : state.leadMode === 'stopped'
+        ? '行駛中… 注意前方彎道！出現靜止車陣時立刻緊急煞車！'
+        : state.leadMode === 'cutin'
+          ? '行駛中… 注意左側車道車輛動態，若突然切入請立刻緊急煞車！'
+          : '行駛中… 請專注盯著前車尾燈，亮起紅燈時立刻按下煞車！';
 
     const delayMs = 2100 + Math.random() * 3200;
-    if (state.distractMode !== 'off') {
+    if (state.distractModes.size > 0) {
       const distDelay = 650 + Math.random() * Math.max(400, delayMs - 1100);
       state.distractTimer = setTimeout(triggerDistraction, distDelay);
     }
@@ -1200,9 +1272,13 @@
       state.signalTime = performance.now();
       beep(880, 0.12, 'square', 0.15);
       statusBanner.className = 'status-banner warn';
-      statusBanner.textContent = state.leadMode === 'stopped'
-        ? '前方出現靜止車陣！！快按空白鍵或點擊緊急煞車！'
-        : '前車急煞！！快按空白鍵或點擊緊急煞車！';
+      statusBanner.textContent = state.leadMode === 'debris'
+        ? (state.debrisKind === 'pothole' ? '前方出現大坑洞！！快按空白鍵或點擊緊急煞車！' : '前方出現掉落物！！快按空白鍵或點擊緊急煞車！')
+        : state.leadMode === 'stopped'
+          ? '前方出現靜止車陣！！快按空白鍵或點擊緊急煞車！'
+          : state.leadMode === 'cutin'
+            ? '左側車輛突然切入！！快按空白鍵或點擊緊急煞車！'
+            : '前車急煞！！快按空白鍵或點擊緊急煞車！';
     }, delayMs);
 
     state.rafId = requestAnimationFrame(loop);
@@ -1244,8 +1320,10 @@
 
   function renderResults(recordTrial = false) {
     const rtSec = state.reactionMs / 1000;
+    const effGap = getEffectiveGap();
+    const leadBrakeDist = getLeadBrakeDist();
     const res = state.noBrakeCrash
-      ? { reactDist: state.gapMeters, brakeDist: 0, totalDist: state.gapMeters, crashed: true, impactSpeedKmh: state.speedKmh }
+      ? { reactDist: effGap, brakeDist: 0, totalDist: effGap, effGap, leadBrakeDist, crashed: true, impactSpeedKmh: state.speedKmh }
       : computePhysics(rtSec);
     state.reactDist = res.reactDist;
     state.brakeDist = res.brakeDist;
@@ -1254,7 +1332,7 @@
     state.impactSpeedKmh = res.impactSpeedKmh;
 
     if (recordTrial) {
-      const bucket = state.distractMode === 'off' ? state.compareStats.focus : state.compareStats.dist;
+      const bucket = state.distractModes.size === 0 ? state.compareStats.focus : state.compareStats.dist;
       bucket.n += 1;
       bucket.sumRt += state.reactionMs;
       if (res.crashed) bucket.crashes += 1;
@@ -1270,9 +1348,20 @@
     document.getElementById('mBrakeDist').textContent = `${res.brakeDist.toFixed(1)} m`;
     document.getElementById('mTotalDist').textContent = `${res.totalDist.toFixed(1)} m`;
 
-    const reactPct = res.totalDist > 0 ? (res.reactDist / res.totalDist) * 100 : 100;
+    const maxBar = Math.max(res.totalDist, effGap, 1) * 1.1;
+    const reactPct = (res.reactDist / maxBar) * 100;
+    const brakePct = (res.brakeDist / maxBar) * 100;
+    const safePct = (effGap / maxBar) * 100;
+    const remainDist = (!state.noBrakeCrash && !res.crashed) ? Math.max(0, effGap - res.totalDist) : 0;
+    const remainPct = (remainDist / maxBar) * 100;
     document.getElementById('barReact').style.width = `${reactPct.toFixed(1)}%`;
-    document.getElementById('barBrake').style.width = `${(100 - reactPct).toFixed(1)}%`;
+    const barBrakeEl = document.getElementById('barBrake');
+    barBrakeEl.style.width = `${brakePct.toFixed(1)}%`;
+    barBrakeEl.classList.toggle('has-remain', remainDist > 0);
+    const barRemainEl = document.getElementById('barRemain');
+    barRemainEl.style.width = `${remainPct.toFixed(1)}%`;
+    barRemainEl.textContent = remainPct >= 10 ? `剩 ${remainDist.toFixed(1)}m` : '';
+    document.getElementById('barSafeLine').style.left = `${safePct.toFixed(1)}%`;
 
     const badge = document.getElementById('resultBadge');
     const title = document.getElementById('resultTitle');
@@ -1280,32 +1369,38 @@
 
     const extraMs = getAddedDelayMs();
     const delayNote = extraMs > 0 ? `（含生理／氣壓煞車額外延遲 +${extraMs} ms）` : '';
+    const dynNote = state.leadMode === 'dynamic'
+      ? `（前車也滑行了 ${leadBrakeDist.toFixed(1)} m，安全線為 ${effGap.toFixed(1)} m）`
+      : state.leadMode === 'cutin'
+        ? '（鄰車低速切入佔據車道，無滑行緩衝，須承受完整煞停距離）'
+        : '（靜止障礙無滑行緩衝，須承受完整煞停距離）';
 
     if (state.noBrakeCrash) {
-      title.textContent = '未及時煞車，直接追撞！';
+      title.textContent = '未及時煞車，直接撞擊！';
       badge.textContent = `時速 ${state.speedKmh} km/h 撞擊`;
       badge.className = 'badge bad';
       statusBanner.className = 'status-banner warn';
-      statusBanner.textContent = `你在 ${(state.reactionMs / 1000).toFixed(2)} 秒內完全未踩煞車，車輛以原速直接撞上前車！`;
-      advice.innerHTML = `在時速 <strong>${state.speedKmh} km/h</strong> 與跟車距離 <strong>${state.gapMeters} 公尺</strong> 下，若超過 <strong>${(state.gapMeters / speedMs()).toFixed(2)} 秒</strong> 仍未踩煞車就會直接撞上。`;
+      statusBanner.textContent = `你在 ${(state.reactionMs / 1000).toFixed(2)} 秒內完全未踩煞車，車輛以原速直接撞上！`;
+      advice.innerHTML = `在時速 <strong>${state.speedKmh} km/h</strong> 與總安全線 <strong>${effGap.toFixed(1)} 公尺</strong> 下，若超過 <strong>${(effGap / speedMs()).toFixed(2)} 秒</strong> 仍未踩煞車就會直接撞上。`;
     } else if (res.crashed) {
-      title.textContent = '發生追撞！跟車距離不足';
-      badge.textContent = `不足 ${(res.totalDist - state.gapMeters).toFixed(1)} m`;
+      title.textContent = '發生碰撞！距離不足';
+      badge.textContent = `不足 ${(res.totalDist - effGap).toFixed(1)} m`;
       badge.className = 'badge bad';
       statusBanner.className = 'status-banner warn';
-      statusBanner.textContent = `總煞停距離 ${res.totalDist.toFixed(1)} m 大於跟車距離 ${state.gapMeters} m，發生追撞！`;
-      advice.innerHTML = `有效反應時間 <strong>${state.reactionMs} ms</strong> ${delayNote}，光反應期間就滑行了 <strong>${res.reactDist.toFixed(1)} 公尺</strong>。建議將跟車距離拉大至 <strong>${Math.ceil(res.totalDist + 5)} 公尺</strong>以上！`;
+      statusBanner.textContent = `總煞停距離 ${res.totalDist.toFixed(1)} m 大於安全線 ${effGap.toFixed(1)} m，發生碰撞！`;
+      advice.innerHTML = `有效反應時間 <strong>${state.reactionMs} ms</strong> ${delayNote}，光反應期間就滑行了 <strong>${res.reactDist.toFixed(1)} 公尺</strong> ${dynNote}。`;
     } else {
       title.textContent = '成功安全煞停！';
-      badge.textContent = `餘裕 ${(state.gapMeters - res.totalDist).toFixed(1)} m`;
+      badge.textContent = `餘裕 ${(effGap - res.totalDist).toFixed(1)} m`;
       badge.className = 'badge ok';
       statusBanner.className = 'status-banner ok';
-      statusBanner.textContent = `安全煞停！總煞停距離 ${res.totalDist.toFixed(1)} m 小於跟車距離 ${state.gapMeters} m。`;
-      advice.innerHTML = `有效反應時間 <strong>${state.reactionMs} ms</strong> ${delayNote}。試著切換「雙重任務分心」、「疲勞／酒駕」或「滿載大貨車」來比較煞停差異！`;
+      statusBanner.textContent = `安全煞停！總煞停距離 ${res.totalDist.toFixed(1)} m 小於安全線 ${effGap.toFixed(1)} m。`;
+      advice.innerHTML = `有效反應時間 <strong>${state.reactionMs} ms</strong> ${delayNote} ${dynNote}。可切換「靜止掉落物」與「前車急煞」對比兩者差距！`;
     }
 
-    document.getElementById('distCompareText').textContent = `煞停 ${res.totalDist.toFixed(1)}m vs 跟車 ${state.gapMeters}m`;
-    drawCurveChart();
+    document.getElementById('distCompareText').textContent = (!state.noBrakeCrash && !res.crashed)
+      ? `煞停 ${res.totalDist.toFixed(1)}m vs 安全線 ${effGap.toFixed(1)}m（距前方剩餘 ${remainDist.toFixed(1)} m）`
+      : `煞停 ${res.totalDist.toFixed(1)}m vs 安全線 ${effGap.toFixed(1)}m（超出 ${(res.totalDist - effGap).toFixed(1)} m）`;
     if (state.phase === 'done') drawAll(0);
   }
 
@@ -1355,14 +1450,51 @@
 
   bindGroup('.veh-btn', (btn) => { state.vehicleType = btn.dataset.veh; });
   bindGroup('.drv-btn', (btn) => { state.driverState = btn.dataset.drv; });
-  bindGroup('.lead-btn', (btn) => { state.leadMode = btn.dataset.lead; });
-  bindGroup('.dist-btn', (btn) => {
-    state.distractMode = btn.dataset.dist;
-    if (state.distractMode === 'off') {
-      clearTimeout(state.distractTimer);
-      state.activeDistraction = null;
-      hideDualTask();
-    }
+  document.querySelectorAll('.lead-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.lead;
+      if (state.selectedScenarios.has(mode)) {
+        if (state.selectedScenarios.size <= 1) return; // keep at least one selected
+        state.selectedScenarios.delete(mode);
+        btn.classList.remove('active');
+        btn.setAttribute('aria-pressed', 'false');
+      } else {
+        state.selectedScenarios.add(mode);
+        btn.classList.add('active');
+        btn.setAttribute('aria-pressed', 'true');
+      }
+      state.leadMode = Array.from(state.selectedScenarios)[0];
+      state.hadLeadCar = state.selectedScenarios.has('dynamic') && state.leadMode === 'debris';
+      state.cutinProgress = 0;
+      updateControlsUI();
+      if (state.phase === 'idle') drawAll(0);
+    });
+  });
+
+  document.getElementById('trafficToggle').addEventListener('change', (e) => {
+    state.trafficEnabled = e.target.checked;
+    drawAll(0);
+  });
+  document.querySelectorAll('.dist-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.dist;
+      if (mode === 'off') {
+        state.distractModes.clear();
+        clearTimeout(state.distractTimer);
+        state.activeDistraction = null;
+        hideDualTask();
+      } else {
+        if (state.distractModes.has(mode)) state.distractModes.delete(mode);
+        else state.distractModes.add(mode);
+      }
+      const isOff = state.distractModes.size === 0;
+      document.querySelectorAll('.dist-btn').forEach((b) => {
+        const m = b.dataset.dist;
+        const on = m === 'off' ? isOff : state.distractModes.has(m);
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
   });
 
   gapSlider.addEventListener('input', (e) => {
@@ -1401,7 +1533,6 @@
   window.addEventListener('resize', () => {
     resizeCanvases();
     drawAll(0);
-    drawCurveChart();
   });
 
   resizeCanvases();
