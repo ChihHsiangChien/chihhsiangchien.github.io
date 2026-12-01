@@ -961,7 +961,8 @@ class DigestGame {
     this.floatingTexts = [];
     this.spawnTimer = 0;
     this.sprayWaveCounter = 0;
-    this.targetNutrientType = 'random'; // 'random', 'starch', 'protein', 'lipid', 'cellulose'
+    this.targetNutrientType = 'starch'; // 'random', 'starch', 'protein', 'lipid', 'cellulose'
+    this.includeCelluloseInRandom = false;
     this.speedMultiplier = 2.0;         // Global movement speed multiplier (0.5x ~ 2.0x)
     this.lastTime = performance.now();
 
@@ -1097,11 +1098,17 @@ class DigestGame {
     // Teaching Practice Focus Nutrient Selector
     const selectNutrient = document.getElementById('selectNutrient');
     if (selectNutrient) {
+      selectNutrient.value = this.targetNutrientType;
       selectNutrient.addEventListener('change', (e) => {
         this.sound.init();
         this.setTargetNutrient(e.target.value);
       });
     }
+
+    // Toggle whether cellulose appears in random mode
+    addFastAction('btnToggleCellulose', () => {
+      this.toggleCelluloseInRandom();
+    });
 
     // Movement Speed Control
     const selectSpeed = document.getElementById('selectSpeed');
@@ -1130,6 +1137,25 @@ class DigestGame {
     const centerX = this.width ? this.width * 0.45 : 300;
     const centerY = this.height ? this.height * 0.35 : 120;
     this.floatingTexts.push(new FloatingText(centerX, centerY, `⚡ 移動速度已設為：${desc}`, '#38bdf8'));
+    this.sound.playDigested();
+  }
+
+  toggleCelluloseInRandom() {
+    this.includeCelluloseInRandom = !this.includeCelluloseInRandom;
+    const btn = document.getElementById('btnToggleCellulose');
+    if (btn) {
+      btn.classList.toggle('active', this.includeCelluloseInRandom);
+      btn.setAttribute('aria-pressed', String(this.includeCelluloseInRandom));
+    }
+
+    const centerX = this.width ? this.width * 0.45 : 300;
+    const centerY = this.height ? this.height * 0.35 : 120;
+    const msg = this.includeCelluloseInRandom
+      ? '🌿 隨機出現：已包含【纖維素】'
+      : '🚫 隨機出現：已排除【纖維素】';
+    this.floatingTexts.push(
+      new FloatingText(centerX, centerY, msg, this.includeCelluloseInRandom ? '#4ade80' : '#94a3b8')
+    );
     this.sound.playDigested();
   }
 
@@ -1532,12 +1558,15 @@ class DigestGame {
   }
 
   spawnNutrient() {
-    const types = ['starch', 'protein', 'lipid', 'cellulose'];
+    const allTypes = ['starch', 'protein', 'lipid', 'cellulose'];
+    const randomTypes = this.includeCelluloseInRandom
+      ? allTypes
+      : ['starch', 'protein', 'lipid'];
     let chosenType;
-    if (this.targetNutrientType && this.targetNutrientType !== 'random' && types.includes(this.targetNutrientType)) {
+    if (this.targetNutrientType && this.targetNutrientType !== 'random' && allTypes.includes(this.targetNutrientType)) {
       chosenType = this.targetNutrientType;
     } else {
-      chosenType = types[Math.floor(Math.random() * types.length)];
+      chosenType = randomTypes[Math.floor(Math.random() * randomTypes.length)];
     }
     const speed = this.mode === 'beginner' ? 1.05 : this.mode === 'auto' ? 1.20 : 1.45;
     const profile = getTractProfile(0, this.height);
