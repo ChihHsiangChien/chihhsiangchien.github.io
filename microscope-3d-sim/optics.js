@@ -359,9 +359,6 @@ export class OpticsView {
       };
     };
 
-    const startDrag = (ev) => {
-      if (!this._lastState) return;
-      ev.preventDefault();
     let dragPointerId = null;
     const startDrag = (ev) => {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
