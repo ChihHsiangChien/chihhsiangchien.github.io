@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>星座立體結構與視覺投影模擬器｜Constellation Scope 3D</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Three.js 與 OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- Google Fonts 繁體中文思源黑體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+    }
+
+    /* 毛玻璃面板質感 */
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .glass-pill {
+      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .glass-pill:hover {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: rgba(56, 189, 248, 0.5);
+    }
+    .glass-pill.active {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(59, 130, 246, 0.35));
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+    }
+
+    /* 自訂捲軸隱藏（橫向按鈕列在手機可滑動） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* 3D 浮動標籤層 */
+    #labels-3d-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .star-3d-tag {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      line-height: 1.3;
+      white-space: nowrap;
+      background: rgba(11, 15, 25, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      color: #e2e8f0;
+      transition: transform 0.12s ease, border-color 0.2s ease, background 0.2s ease;
+      pointer-events: none;
+    }
+    .star-3d-tag.highlighted {
+      background: rgba(14, 165, 233, 0.92);
+      border-color: #ffffff;
+      color: #ffffff;
+      font-weight: 700;
+      z-index: 20;
+      transform: translate(-50%, -115%) scale(1.08);
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.7);
+    }
+
+    /* 呼吸發光動畫 */
+    @keyframes pulseRing {
+      0%, 100% { opacity: 0.75; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+    .pulse-accent {
+      animation: pulseRing 2.5s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden bg-[#0b0f19]">
+
+  <!-- 頂部控制列 -->
+  <header class="z-30 glass-panel border-b border-slate-700/60 px-3 py-2 sm:px-5 sm:py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 shrink-0">
+    <!-- 標題與科學館副標 -->
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-wide text-white flex items-center gap-2">
+            星座立體結構與視覺投影模擬器
+            <span class="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">Constellation Scope</span>
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">探索數十至數千光年恆星如何沿視線投影為地球夜空的平面星座</p>
+        </div>
+      </div>
+
+      <!-- 手機版原理說明按鈕 -->
+      <button id="btn-toggle-info-mobile" class="lg:hidden px-2.5 py-1.5 rounded-lg glass-pill text-xs text-sky-300 flex items-center gap-1">
+        <span>原理說明</span>
+      </button>
+    </div>
+
+    <!-- 星座切換選單 -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5" id="constellation-tabs">
+      <button data-id="big_dipper" class="constellation-btn glass-pill active px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer">
+        北斗七星 <span class="text-[11px] opacity-75">(80~123光年)</span>
+      </button>
+      <button data-id="cassiopeia" class="constellation-btn glass-pill px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer">
+        仙后座 <span class="text-[11px] opacity-75">(55~550光年)</span>
+      </button>
+      <button data-id="summer_triangle" class="constellation-btn glass-pill px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer">
+        夏季大三角 <span class="text-[11px] opacity-75">(17~1424光年)</span>
+      </button>
+      <button data-id="orion" class="constellation-btn glass-pill px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer">
+        獵戶座 <span class="text-[11px] opacity-75">(252~1977光年)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 主雙視窗區域：桌面左右並排，手機上下堆疊 -->
+  <main class="flex-1 flex flex-col lg:flex-row relative overflow-hidden min-h-0">
+
+    <!-- 左/上視窗：3D 立體空間視角 (Three.js) -->
+    <section id="view-3d-wrapper" class="relative w-full h-[54%] lg:h-full lg:w-[58%] border-b lg:border-b-0 lg:border-r border-slate-700/70 overflow-hidden bg-[#070b14]">
+      <canvas id="canvas-3d" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+      <!-- 3D 浮動標籤層 -->
+      <div id="labels-3d-layer"></div>
+
+      <!-- 3D 視窗標題徽章 -->
+      <div class="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-1.5">
+        <div class="glass-panel px-3 py-1.5 rounded-xl flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+          <span class="text-xs sm:text-sm font-bold text-sky-300">3D 宇宙空間立體視角</span>
+        </div>
+        <span class="text-[11px] text-slate-400 bg-slate-900/70 px-2.5 py-0.5 rounded-lg border border-slate-800/80 w-fit">
+          拖曳旋轉・滾輪/雙指縮放・點擊恆星檢視
+        </span>
+      </div>
+
+      <!-- 3D 視角預設按鈕（右上角） -->
+      <div class="absolute top-3 right-3 z-10 flex flex-col sm:flex-row gap-1.5">
+        <button id="cam-side" class="cam-btn glass-pill active px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 cursor-pointer" title="從側面觀察前後距離差">
+          側視立體縱深
+        </button>
+        <button id="cam-earth" class="cam-btn glass-pill px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 cursor-pointer" title="從地球望遠鏡後方往前看">
+          地球觀測者視角
+        </button>
+        <button id="cam-top" class="cam-btn glass-pill px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 cursor-pointer" title="從宇宙正上方俯瞰距離分佈">
+          俯視距離分佈
+        </button>
+        <button id="cam-orbit" class="cam-btn glass-pill px-2.5 py-1.5 rounded-xl text-xs font-medium text-emerald-300 border-emerald-500/40 cursor-pointer" title="模擬離開太陽系後星座形狀如何變形">
+          外星視角巡航
+        </button>
+      </div>
+
+      <!-- 3D 底部控制工具列：尺度切換、動畫與圖層開關 -->
+      <div class="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- 左側：尺度與動畫 -->
+        <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          <button id="btn-scale-mode" class="glass-pill px-3 py-1.5 rounded-xl text-xs font-medium text-amber-300 border-amber-500/40 flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+            <span id="scale-mode-text">尺度：教學視覺比例</span>
+          </button>
+
+          <button id="btn-flatten-anim" class="glass-pill px-3 py-1.5 rounded-xl text-xs font-bold text-rose-300 border-rose-500/40 hover:border-rose-400 flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span id="flatten-anim-text">演示：壓平至天球平面</span>
+          </button>
+        </div>
+
+        <!-- 右側：圖層開關與光暈滑桿 -->
+        <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          <div class="glass-pill px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-xs text-slate-200">
+            <span class="text-[11px] text-amber-300 whitespace-nowrap">光暈</span>
+            <input id="glow-intensity-slider" type="range" min="0" max="100" value="25" class="w-14 sm:w-16 accent-sky-400 cursor-pointer" />
+            <span id="glow-intensity-val" class="text-[10px] font-mono text-slate-400 w-7 text-right">25%</span>
+          </div>
+          <button id="toggle-sightlines" class="glass-pill active px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer">
+            視線光束
+          </button>
+          <button id="toggle-labels" class="glass-pill active px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer">
+            光年標籤
+          </button>
+          <button id="toggle-3dlines" class="glass-pill px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer">
+            3D空間連線
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右/下視窗：地球觀測平面視角 (Canvas 2D) -->
+    <section id="view-2d-wrapper" class="relative w-full h-[46%] lg:h-full lg:w-[42%] overflow-hidden bg-[#070a12]">
+      <canvas id="canvas-2d" class="w-full h-full block"></canvas>
+
+      <!-- 2D 視窗標題徽章 -->
+      <div class="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-1">
+        <div class="glass-panel px-3 py-1.5 rounded-xl flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+          <span class="text-xs sm:text-sm font-bold text-rose-300">地球觀測平面視角</span>
+        </div>
+        <span class="text-[11px] text-slate-400 bg-slate-900/70 px-2.5 py-0.5 rounded-lg border border-slate-800/80 w-fit">
+          望遠鏡天球投影・點擊星點同步定位
+        </span>
+      </div>
+
+      <!-- 選中恆星即時天文資訊卡（右上角） -->
+      <div class="glass-panel absolute top-3 right-3 z-20 w-44 sm:w-52 rounded-2xl p-2.5 sm:p-3 border-slate-700/80">
+        <div class="text-[10px] text-sky-400 font-bold tracking-wider truncate" id="info-constellation-name">北斗七星（大熊座）</div>
+        <div class="flex items-center gap-2 mt-1">
+          <span id="info-star-dot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#ffd2a1;"></span>
+          <span id="info-star-name" class="text-xs sm:text-sm font-bold text-white truncate">天樞 (Dubhe)</span>
+        </div>
+        <div class="mt-2 pt-1.5 border-t border-slate-700/70 flex flex-col gap-1 text-[11px]">
+          <div class="flex justify-between">
+            <span class="text-slate-400">距離地球</span>
+            <span id="info-star-dist" class="font-mono font-bold text-amber-300">123 光年</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">視星等/光譜</span>
+            <span id="info-star-mag" class="text-slate-200 truncate max-w-[115px]">1.79 等 (橙黃巨星)</span>
+          </div>
+        </div>
+        <p id="info-star-desc" class="mt-1.5 text-[10px] sm:text-[11px] text-slate-300 leading-snug line-clamp-3">
+          勺口上方外側星，距離 123 光年，是北斗七星中最遠的一顆。
+        </p>
+      </div>
+
+      <!-- 光年縱深對比長條圖（點擊長條可同步選星） -->
+      <div id="depth-chart-panel" class="glass-panel absolute bottom-[118px] sm:bottom-[124px] left-3 right-3 z-20 rounded-2xl p-2.5 border-slate-700/80 transition-all duration-300">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+            距離地球縱深對比（點擊星條同步定位）
+          </span>
+          <span class="text-[10px] text-slate-400" id="depth-range-label">80 ~ 123 光年</span>
+        </div>
+        <div id="depth-bars-container" class="flex flex-col gap-1 max-h-24 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- 底部科學原理小提示（可收合） -->
+      <div id="science-tip-box" class="glass-panel absolute bottom-3 left-3 right-3 z-20 rounded-2xl p-2.5 sm:p-3 border-slate-700/80 transition-all duration-300">
+        <div class="flex items-center justify-between cursor-pointer" id="science-tip-header">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-indigo-500/25 text-indigo-300 border border-indigo-400/30 text-[11px] font-bold">科學館原理小提示</span>
+            <span class="text-xs font-medium text-slate-200 truncate" id="science-tip-title">為什麼不同距離的星星會連成平面圖案？</span>
+          </div>
+          <button class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800/80" id="science-tip-toggle-btn">
+            收合
+          </button>
+        </div>
+        <p id="science-tip-content" class="mt-1.5 text-xs text-slate-300 leading-relaxed">
+          構成星座的恆星距離地球遠近懸殊（從十幾光年到數千光年不等）。因為人類肉眼無法直接分辨宇宙深度的立體距離，這些星光沿著視線方向投射在想像的「天球」圓盤上，才形成了我們熟悉的平面星座連線；若飛往宇宙其他角落觀察，星座形狀將完全改變！
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. 天文資料定義（對齊日本科學館「星座スコープ」圖解與真實天文數據）
+    // =========================================================================
+    const CONSTELLATIONS = {
+      big_dipper: {
+        id: 'big_dipper',
+        name: '北斗七星（大熊座）',
+        shortName: '北斗七星',
+        summary: '北斗七星看似一個平面勺子，其實兩端的「天樞 (123光年)」與「搖光 (104光年)」較遠，中間五顆星距離約 80~83 光年，在三維空間中呈現兩端向後延伸的立體折線。',
+        stars: [
+          { id: 'dubhe', name: '天樞', en: 'Dubhe', dist: 123, mag: 1.79, color: '#ffd2a1', spec: '橙黃巨星', x: -0.58, y: 0.34, desc: '勺口上方外側星，距離 123 光年，是北斗七星中最遠的一顆。' },
+          { id: 'merak', name: '天璇', en: 'Merak', dist: 80, mag: 2.37, color: '#e0f2fe', spec: '藍白主序星', x: -0.62, y: -0.04, desc: '勺口下方星，距離僅 80 光年，與天樞連線指向北極星。' },
+          { id: 'phecda', name: '天璣', en: 'Phecda', dist: 83, mag: 2.44, color: '#e0f2fe', spec: '藍白主序星', x: -0.22, y: -0.10, desc: '勺底內側星，距離約 83 光年。' },
+          { id: 'megrez', name: '天權', en: 'Megrez', dist: 81, mag: 3.31, color: '#f0f9ff', spec: '白色主序星', x: -0.16, y: 0.22, desc: '勺柄與勺身交界處，距離 81 光年，是七星中視星等最暗的一顆。' },
+          { id: 'alioth', name: '玉衡', en: 'Alioth', dist: 83, mag: 1.77, color: '#f8fafc', spec: '白色星', x: 0.14, y: 0.16, desc: '勺柄第一顆星，距離 83 光年，是北斗七星中最亮的一顆。' },
+          { id: 'mizar', name: '開陽', en: 'Mizar', dist: 83, mag: 2.04, color: '#f0f9ff', spec: '白色雙星', x: 0.42, y: 0.08, desc: '勺柄第二顆星，距離 83 光年，著名的目視雙星。' },
+          { id: 'alkaid', name: '搖光', en: 'Alkaid', dist: 104, mag: 1.86, color: '#bae6fd', spec: '藍白主序星', x: 0.68, y: -0.16, desc: '勺柄末端星，距離 104 光年，與天樞一樣位於較遠的深處。' }
+        ],
+        lines: [
+          ['dubhe', 'merak'],
+          ['merak', 'phecda'],
+          ['phecda', 'megrez'],
+          ['megrez', 'dubhe'],
+          ['megrez', 'alioth'],
+          ['alioth', 'mizar'],
+          ['mizar', 'alkaid']
+        ]
+      },
+      cassiopeia: {
+        id: 'cassiopeia',
+        name: '仙后座（W 型星群）',
+        shortName: '仙后座',
+        summary: '秋季夜空經典的「W」字型，其實五顆星前後落差極大！右端的「王良一」距離僅 55 光年，而中間的「策」高達 550 光年，相差整整十倍。',
+        stars: [
+          { id: 'segin', name: '閣道二', en: 'Segin', dist: 442, mag: 3.37, color: '#bae6fd', spec: '藍白巨星', x: -0.58, y: 0.25, desc: 'W 字型左端星，距離地球約 442 光年。' },
+          { id: 'ruchbah', name: '閣道三', en: 'Ruchbah', dist: 99, mag: 2.68, color: '#f0f9ff', spec: '白色主序星', x: -0.26, y: -0.14, desc: '距離地球僅 99 光年，比兩側的星近了數百光年。' },
+          { id: 'gamma_cas', name: '策', en: 'Gamma Cas', dist: 550, mag: 2.47, color: '#93c5fd', spec: '藍色變星', x: 0.02, y: 0.14, desc: 'W 字型中央尖端，距離高達 550 光年，本身是極明亮的藍巨星。' },
+          { id: 'schedar', name: '王良四', en: 'Schedar', dist: 228, mag: 2.23, color: '#fdba74', spec: '橙色巨星', x: 0.28, y: -0.22, desc: '仙后座最亮星，呈現溫暖橙色，距離 228 光年。' },
+          { id: 'caph', name: '王良一', en: 'Caph', dist: 55, mag: 2.27, color: '#fef08a', spec: '黃白巨星', x: 0.56, y: 0.18, desc: 'W 字型右端星，距離地球僅 55 光年，是五顆星中最近的鄰居。' }
+        ],
+        lines: [
+          ['segin', 'ruchbah'],
+          ['ruchbah', 'gamma_cas'],
+          ['gamma_cas', 'schedar'],
+          ['schedar', 'caph']
+        ]
+      },
+      summer_triangle: {
+        id: 'summer_triangle',
+        name: '夏季大三角',
+        shortName: '夏季大三角',
+        summary: '夏夜最耀眼的直角三角形：「牛郎星 (17光年)」與「織女星 (25光年)」就住在太陽系附近，但「天津四 (1424光年)」卻遠在 1400 多光年之外，因光度極強才看起來一樣亮！',
+        stars: [
+          { id: 'vega', name: '織女星', en: 'Vega', dist: 25, mag: 0.03, color: '#e0f2fe', spec: '藍白主序星', x: -0.12, y: 0.48, desc: '天琴座主星，距離地球僅 25 光年，是北天最明亮的恆星之一。' },
+          { id: 'altair', name: '牛郎星', en: 'Altair', dist: 17, mag: 0.77, color: '#fef9c3', spec: '白色主序星', x: 0.36, y: -0.45, desc: '天鷹座主星，距離僅 17 光年，是肉眼可見最近的恆星之一。' },
+          { id: 'deneb', name: '天津四', en: 'Deneb', dist: 1424, mag: 1.25, color: '#bae6fd', spec: '藍白超巨星', x: -0.46, y: -0.12, desc: '天鵝座主星，距離高達 1424 光年！其真實亮度約為太陽的 20 萬倍。' },
+          { id: 'sadr', name: '天津一 (天鵝座中心)', en: 'Sadr', dist: 1800, mag: 2.20, color: '#fef08a', spec: '黃白超巨星', x: -0.25, y: 0.04, desc: '天鵝座十字中心星，距離約 1800 光年。' },
+          { id: 'albireo', name: '輦道增七 (天鵝座嘴)', en: 'Albireo', dist: 430, mag: 3.08, color: '#fdba74', spec: '金藍雙星', x: 0.04, y: 0.22, desc: '天鵝座頭部，距離約 430 光年。' }
+        ],
+        lines: [
+          ['vega', 'altair'],
+          ['altair', 'deneb'],
+          ['deneb', 'vega'],
+          ['deneb', 'sadr'],
+          ['sadr', 'albireo']
+        ]
+      },
+      orion: {
+        id: 'orion',
+        name: '獵戶座',
+        shortName: '獵戶座',
+        summary: '冬季星空之王獵戶座：右肩橘紅色的「參宿四 (497光年)」與左腳藍白色的「參宿七 (863光年)」色澤鮮明；而看似整齊排成一排的「腰帶三星」，其實縱深跨越了 700 多光年！',
+        stars: [
+          { id: 'betelgeuse', name: '參宿四', en: 'Betelgeuse', dist: 497, mag: 0.42, color: '#fb923c', spec: '紅超巨星', x: -0.26, y: 0.46, desc: '獵戶座右肩，明顯呈現橘紅色的紅超巨星，距離約 497 光年。' },
+          { id: 'bellatrix', name: '參宿五', en: 'Bellatrix', dist: 252, mag: 1.64, color: '#bae6fd', spec: '藍巨星', x: 0.24, y: 0.38, desc: '獵戶座左肩，距離約 252 光年，是主要亮星中離地球最近的。' },
+          { id: 'alnitak', name: '參宿一 (腰帶左)', en: 'Alnitak', dist: 1260, mag: 1.77, color: '#93c5fd', spec: '藍超巨星', x: -0.11, y: -0.02, desc: '獵戶座腰帶最左側星，距離地球約 1260 光年。' },
+          { id: 'alnilam', name: '參宿二 (腰帶中)', en: 'Alnilam', dist: 1977, mag: 1.69, color: '#93c5fd', spec: '藍超巨星', x: 0.01, y: 0.03, desc: '獵戶座腰帶正中央星，距離高達 1977 光年，比兩側遠了 700 多光年！' },
+          { id: 'mintaka', name: '參宿三 (腰帶右)', en: 'Mintaka', dist: 1200, mag: 2.23, color: '#bae6fd', spec: '藍巨星', x: 0.13, y: 0.07, desc: '獵戶座腰帶最右側星，幾乎位於天球赤道上，距離約 1200 光年。' },
+          { id: 'saiph', name: '參宿六', en: 'Saiph', dist: 650, mag: 2.09, color: '#bae6fd', spec: '藍超巨星', x: -0.22, y: -0.44, desc: '獵戶座右腳，距離地球約 650 光年。' },
+          { id: 'rigel', name: '參宿七', en: 'Rigel', dist: 863, mag: 0.13, color: '#7dd3fc', spec: '藍白超巨星', x: 0.26, y: -0.48, desc: '獵戶座左腳，耀眼的藍白色超巨星，距離約 863 光年。' }
+        ],
+        lines: [
+          ['betelgeuse', 'bellatrix'],
+          ['betelgeuse', 'alnitak'],
+          ['bellatrix', 'mintaka'],
+          ['alnitak', 'alnilam'],
+          ['alnilam', 'mintaka'],
+          ['alnitak', 'saiph'],
+          ['mintaka', 'rigel'],
+          ['saiph', 'rigel']
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 2. 全域狀態管理
+    // =========================================================================
+    const state = {
+      constellationId: 'big_dipper',
+      selectedStarId: 'dubhe',
+      hoveredStarId: null,
+      scaleMode: 'visual', // 'visual' (教學視覺比例) | 'real' (真實光年比例)
+      showSightlines: true,
+      showLabels: true,
+      show3DLines: false,
+      glowIntensity: 0.25, // 預設 25% 低光暈，保持星點清晰銳利
+      flattenProgress: 0, // 0 = 真實3D距離, 1 = 壓平貼合天球投影圓盤
+      targetFlatten: 0,
+      isAnimatingFlatten: false,
+      isAutoOrbiting: false
+    };
+
+    // =========================================================================
+    // 3. Three.js 3D 場景初始化
+    // =========================================================================
+    const canvas3d = document.getElementById('canvas-3d');
+    const wrapper3d = document.getElementById('view-3d-wrapper');
+    const labelsLayer = document.getElementById('labels-3d-layer');
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x070b14, 0.0045);
+
+    const camera = new THREE.PerspectiveCamera(44, wrapper3d.clientWidth / wrapper3d.clientHeight, 0.1, 1000);
+    camera.position.set(22, 9, 18);
+
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, alpha: false });
+    renderer.setSize(wrapper3d.clientWidth, wrapper3d.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x070b14, 1);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 4;
+    controls.maxDistance = 95;
+    controls.target.set(0, 2.2, -13);
+
+    // 宇宙背景微星點
+    (function createBackgroundStars() {
+      const bgGeo = new THREE.BufferGeometry();
+      const count = 900;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const r = 65 + Math.random() * 140;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = r * Math.cos(phi);
+        positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta) - 15;
+      }
+      bgGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const bgMat = new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.35, transparent: true, opacity: 0.45 });
+      scene.add(new THREE.Points(bgGeo, bgMat));
+    })();
+
+    // 靜態場景結構群組（地球觀測站、望遠鏡、天球投影圓盤、空間參考格線）
+    const staticGroup = new THREE.Group();
+    scene.add(staticGroup);
+
+    const EYE_POS = new THREE.Vector3(0, 1.35, 11);
+    const SCREEN_Z = -34;
+    const SCREEN_CENTER = new THREE.Vector3(0, 3.2, SCREEN_Z);
+    const SCREEN_RADIUS = 7.4;
+
+    // 空間參考距離標尺線（地面基準線）
+    (function createGroundAndObserver() {
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.65 });
+      const groundPts = [new THREE.Vector3(0, -1.8, 14), new THREE.Vector3(0, -1.8, SCREEN_Z - 2)];
+      staticGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(groundPts), lineMat));
+
+      const gridHelper = new THREE.GridHelper(60, 24, 0x1e293b, 0x131c31);
+      gridHelper.position.set(0, -1.82, -11);
+      staticGroup.add(gridHelper);
+
+      // 觀測站基座與三角形標記
+      const baseGeo = new THREE.CylinderGeometry(0.55, 0.7, 2.7, 20);
+      const baseMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+      const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+      baseMesh.position.set(0, -0.45, 11);
+      staticGroup.add(baseMesh);
+
+      // 望遠鏡鏡筒（對準天球投影中心）
+      const scopeGroup = new THREE.Group();
+      scopeGroup.position.copy(EYE_POS);
+      scopeGroup.lookAt(SCREEN_CENTER);
+      const tubeGeo = new THREE.CylinderGeometry(0.14, 0.22, 1.3, 16);
+      tubeGeo.rotateX(Math.PI / 2);
+      const tubeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+      tubeMesh.position.z = 0.45;
+      scopeGroup.add(tubeMesh);
+      staticGroup.add(scopeGroup);
+
+      // 觀測者剪影
+      const bodyGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.85, 14);
+      const personMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+      const bodyMesh = new THREE.Mesh(bodyGeo, personMat);
+      bodyMesh.position.set(0.65, -0.85, 11.45);
+      staticGroup.add(bodyMesh);
+
+      const headGeo = new THREE.SphereGeometry(0.26, 16, 16);
+      const headMesh = new THREE.Mesh(headGeo, personMat);
+      headMesh.position.set(0.65, 0.35, 11.45);
+      staticGroup.add(headMesh);
+
+      // 天球投影圓盤（遠端半透明深灰圓盤，還原日本科學館圖解）
+      const screenGeo = new THREE.CircleGeometry(SCREEN_RADIUS, 64);
+      const screenMat = new THREE.MeshBasicMaterial({
+        color: 0x1e293b,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide
+      });
+      const screenMesh = new THREE.Mesh(screenGeo, screenMat);
+      screenMesh.position.copy(SCREEN_CENTER);
+      staticGroup.add(screenMesh);
+
+      // 天球投影圓盤外框環
+      const ringGeo = new THREE.RingGeometry(SCREEN_RADIUS - 0.06, SCREEN_RADIUS + 0.04, 64);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x64748b,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.position.copy(SCREEN_CENTER);
+      ringMesh.position.z += 0.02;
+      staticGroup.add(ringMesh);
+    })();
+
+    // 生成緊湊銳利的發光星體貼圖 (Canvas Texture，迅速指數衰減避免大片暈開)
+    function createStarGlowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      grad.addColorStop(0.16, 'rgba(255, 255, 255, 0.55)');
+      grad.addColorStop(0.36, 'rgba(255, 255, 255, 0.14)');
+      grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.02)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      return tex;
+    }
+    const glowTexture = createStarGlowTexture();
+
+    // 動態星座元素群組
+    const dynamicStarsGroup = new THREE.Group();
+    scene.add(dynamicStarsGroup);
+
+    // 空間同心距離標尺弧線群組
+    const distanceArcsGroup = new THREE.Group();
+    scene.add(distanceArcsGroup);
+
+    let currentStarNodes = [];
+    let current3DLines = [];
+
+    // 繪製地面同心距離標尺弧線（幫助判斷星體前後深淺）
+    function buildDistanceArcs(minDist, maxDist) {
+      while (distanceArcsGroup.children.length > 0) {
+        distanceArcsGroup.remove(distanceArcsGroup.children[0]);
+      }
+      const steps = 4;
+      for (let i = 1; i <= steps; i++) {
+        const ratio = i / (steps + 0.4);
+        const zPos = THREE.MathUtils.lerp(EYE_POS.z, SCREEN_CENTER.z, ratio);
+        const radius = Math.abs(EYE_POS.z - zPos);
+        const curve = new THREE.EllipseCurve(
+          EYE_POS.x, EYE_POS.z,
+          radius, radius,
+          Math.PI * 1.28, Math.PI * 1.72,
+          false, 0
+        );
+        const pts2d = curve.getPoints(48);
+        const pts3d = pts2d.map(p => new THREE.Vector3(p.x, -1.78, p.y));
+        const arcGeo = new THREE.BufferGeometry().setFromPoints(pts3d);
+        const arcMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.22
+        });
+        distanceArcsGroup.add(new THREE.Line(arcGeo, arcMat));
+      }
+    }
+
+    // 計算距離比例尺映射 (0.14 ~ 0.94 之間，保留地球與天球圓盤緩衝距離)
+    function getDepthRatio(dist, minDist, maxDist) {
+      if (state.scaleMode === 'real') {
+        const maxRef = Math.max(maxDist, 100);
+        return 0.12 + (dist / maxRef) * 0.82;
+      } else {
+        if (maxDist === minDist) return 0.55;
+        const norm = (dist - minDist) / (maxDist - minDist);
+        return 0.22 + norm * 0.68;
+      }
+    }
+
+    // 重建目前選中星座的 3D 物件與標籤
+    function buildConstellation3D() {
+      while (dynamicStarsGroup.children.length > 0) {
+        dynamicStarsGroup.remove(dynamicStarsGroup.children[0]);
+      }
+      labelsLayer.innerHTML = '';
+      currentStarNodes = [];
+      current3DLines = [];
+
+      const constellation = CONSTELLATIONS[state.constellationId];
+      const dists = constellation.stars.map(s => s.dist);
+      const minDist = Math.min(...dists);
+      const maxDist = Math.max(...dists);
+      buildDistanceArcs(minDist, maxDist);
+
+      const nodeMap = {};
+
+      // 先計算每顆星在天球圓盤上的投影座標，以及 3D 真實射線位置
+      const computed = constellation.stars.map(star => {
+        const screenPos3D = new THREE.Vector3(
+          SCREEN_CENTER.x + star.x * (SCREEN_RADIUS * 0.82),
+          SCREEN_CENTER.y + star.y * (SCREEN_RADIUS * 0.82),
+          SCREEN_CENTER.z
+        );
+        const t = getDepthRatio(star.dist, minDist, maxDist);
+        const realPos3D = new THREE.Vector3().lerpVectors(EYE_POS, screenPos3D, t);
+        return { star, screenPos3D, realPos3D };
+      });
+
+      computed.forEach(({ star, screenPos3D, realPos3D }) => {
+        // 計算當前插值位置（受壓平動畫影響）
+        const curPos = new THREE.Vector3().lerpVectors(realPos3D, screenPos3D, state.flattenProgress);
+
+        // 1. 恆星核心球體（提高半徑與飽和度，讓星體本身清晰銳利不糊成一團）
+        const radius = Math.max(0.24, 0.44 - star.mag * 0.042);
+        const starGeo = new THREE.SphereGeometry(radius, 24, 24);
+        const starMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(star.color) });
+        const starMesh = new THREE.Mesh(starGeo, starMat);
+        starMesh.position.copy(curPos);
+        starMesh.userData = { starId: star.id };
+        dynamicStarsGroup.add(starMesh);
+
+        // 1b. 緊貼星體核心的細緻外框環，增強相近星體重疊時的邊界辨識度
+        const coreRimGeo = new THREE.RingGeometry(radius * 1.05, radius * 1.24, 24);
+        const coreRimMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.45
+        });
+        const coreRimMesh = new THREE.Mesh(coreRimGeo, coreRimMat);
+        starMesh.add(coreRimMesh);
+
+        // 2. 緊湊收斂的恆星微光暈 Sprite（大幅縮小倍率與透明度，並受光暈強度滑桿控制）
+        const spriteMat = new THREE.SpriteMaterial({
+          map: glowTexture,
+          color: new THREE.Color(star.color),
+          transparent: true,
+          opacity: 0.25 + state.glowIntensity * 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const glowSprite = new THREE.Sprite(spriteMat);
+        const baseGlowScale = radius * 2.6;
+        const currentGlowScale = baseGlowScale * (0.65 + state.glowIntensity * 1.4);
+        glowSprite.scale.set(currentGlowScale, currentGlowScale, 1);
+        glowSprite.position.copy(curPos);
+        dynamicStarsGroup.add(glowSprite);
+
+        // 3. 天球投影圓盤上的清晰銳利投影小圓點（高對比白心 + 細深色描邊）
+        const projDotGroup = new THREE.Group();
+        projDotGroup.position.copy(screenPos3D);
+        projDotGroup.position.z += 0.05;
+
+        const projOutlineGeo = new THREE.CircleGeometry(0.16, 20);
+        const projOutlineMat = new THREE.MeshBasicMaterial({ color: 0x090d16, side: THREE.DoubleSide });
+        const projOutline = new THREE.Mesh(projOutlineGeo, projOutlineMat);
+        projDotGroup.add(projOutline);
+
+        const projDotGeo = new THREE.CircleGeometry(0.115, 20);
+        const projDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        const projDot = new THREE.Mesh(projDotGeo, projDotMat);
+        projDot.position.z = 0.01;
+        projDotGroup.add(projDot);
+
+        dynamicStarsGroup.add(projDotGroup);
+
+        // 4. 從地球觀測者延伸至天球圓盤的視線光束
+        const sightGeo = new THREE.BufferGeometry().setFromPoints([EYE_POS, screenPos3D]);
+        const sightMat = new THREE.LineBasicMaterial({
+          color: 0x94a3b8,
+          transparent: true,
+          opacity: 0.34
+        });
+        const sightline = new THREE.Line(sightGeo, sightMat);
+        sightline.visible = state.showSightlines;
+        dynamicStarsGroup.add(sightline);
+
+        // 5. DOM 浮動光年標籤
+        const tagEl = document.createElement('div');
+        tagEl.className = 'star-3d-tag';
+        tagEl.innerHTML = `<span class="font-bold">${star.name}</span> <span class="text-amber-300">${star.dist}光年</span>`;
+        labelsLayer.appendChild(tagEl);
+
+        const node = {
+          starData: star,
+          starMesh,
+          coreRimMesh,
+          glowSprite,
+          baseGlowScale,
+          projDot: projDotGroup,
+          projCoreMat: projDotMat,
+          sightline,
+          tagEl,
+          realPos3D,
+          screenPos3D
+        };
+        currentStarNodes.push(node);
+        nodeMap[star.id] = node;
+      });
+
+      // 6. 天球投影圓盤上的紅色經典星座連線
+      const projLineMat = new THREE.LineBasicMaterial({ color: 0xef4444, linewidth: 2 });
+      constellation.lines.forEach(([idA, idB]) => {
+        const a = nodeMap[idA];
+        const b = nodeMap[idB];
+        if (!a || !b) return;
+        const pA = a.screenPos3D.clone().add(new THREE.Vector3(0, 0, 0.06));
+        const pB = b.screenPos3D.clone().add(new THREE.Vector3(0, 0, 0.06));
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([pA, pB]);
+        dynamicStarsGroup.add(new THREE.Line(lineGeo, projLineMat));
+
+        // 7. 3D 空間中恆星之間的立體連線（預設隱藏，可開啟觀察真實扭曲度）
+        const line3DGeo = new THREE.BufferGeometry().setFromPoints([a.starMesh.position.clone(), b.starMesh.position.clone()]);
+        const line3DMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.72
+        });
+        const line3DMesh = new THREE.Line(line3DGeo, line3DMat);
+        line3DMesh.visible = state.show3DLines;
+        dynamicStarsGroup.add(line3DMesh);
+        current3DLines.push({ mesh: line3DMesh, nodeA: a, nodeB: b });
+      });
+
+      // 地球觀測站與天球投影平面固定說明標籤
+      const obsTag = document.createElement('div');
+      obsTag.className = 'star-3d-tag';
+      obsTag.style.borderColor = 'rgba(56, 189, 248, 0.5)';
+      obsTag.innerHTML = '<span class="text-sky-300 font-bold">地球觀測者（0 光年）</span>';
+      obsTag.dataset.fixedType = 'observer';
+      labelsLayer.appendChild(obsTag);
+
+      const screenTag = document.createElement('div');
+      screenTag.className = 'star-3d-tag';
+      screenTag.style.borderColor = 'rgba(244, 63, 94, 0.5)';
+      screenTag.innerHTML = '<span class="text-rose-300 font-bold">天球投影平面（視覺所見星座）</span>';
+      screenTag.dataset.fixedType = 'screen';
+      labelsLayer.appendChild(screenTag);
+
+      renderDepthChart();
+      updateHighlightVisuals();
+    }
+
+    // 繪製光年距離縱深對比長條圖
+    function renderDepthChart() {
+      const constellation = CONSTELLATIONS[state.constellationId];
+      const container = document.getElementById('depth-bars-container');
+      const rangeLabel = document.getElementById('depth-range-label');
+      if (!container || !rangeLabel) return;
+
+      const sorted = [...constellation.stars].sort((a, b) => a.dist - b.dist);
+      const minD = sorted[0].dist;
+      const maxD = sorted[sorted.length - 1].dist;
+      rangeLabel.textContent = `${minD.toLocaleString()} ~ ${maxD.toLocaleString()} 光年`;
+
+      container.innerHTML = '';
+      const activeId = state.hoveredStarId || state.selectedStarId;
+
+      sorted.forEach(star => {
+        const pct = Math.max(8, Math.round((star.dist / maxD) * 100));
+        const isSelected = star.id === activeId;
+        const row = document.createElement('div');
+        row.className = `flex items-center gap-2 text-[11px] px-1.5 py-0.5 rounded-lg cursor-pointer transition-colors ${
+          isSelected ? 'bg-sky-500/25 border border-sky-400/50' : 'hover:bg-slate-800/70'
+        }`;
+        row.dataset.starId = star.id;
+        row.innerHTML = `
+          <span class="w-16 truncate font-medium ${isSelected ? 'text-sky-300 font-bold' : 'text-slate-300'}">${star.name}</span>
+          <div class="flex-1 h-2 bg-slate-800/90 rounded-full overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${star.color};"></div>
+          </div>
+          <span class="w-16 text-right font-mono text-[10px] ${isSelected ? 'text-amber-300 font-bold' : 'text-slate-400'}">${star.dist.toLocaleString()}光年</span>
+        `;
+        row.addEventListener('click', () => {
+          state.selectedStarId = star.id;
+          updateHighlightVisuals();
+          renderDepthChart();
+        });
+        row.addEventListener('pointerenter', () => {
+          state.hoveredStarId = star.id;
+          updateHighlightVisuals();
+        });
+        row.addEventListener('pointerleave', () => {
+          state.hoveredStarId = null;
+          updateHighlightVisuals();
+        });
+        container.appendChild(row);
+      });
+    }
+
+    // 更新 3D 浮動 HTML 標籤螢幕座標
+    function update3DLabels() {
+      const width = wrapper3d.clientWidth;
+      const height = wrapper3d.clientHeight;
+      const activeId = state.hoveredStarId || state.selectedStarId;
+
+      currentStarNodes.forEach(node => {
+        if (!state.showLabels) {
+          node.tagEl.style.display = 'none';
+          return;
+        }
+        const pos = node.starMesh.position.clone();
+        pos.y += 0.55;
+        pos.project(camera);
+
+        if (pos.z > 1) {
+          node.tagEl.style.display = 'none';
+          return;
+        }
+        const x = (pos.x * 0.5 + 0.5) * width;
+        const y = (-pos.y * 0.5 + 0.5) * height;
+        node.tagEl.style.display = 'block';
+        node.tagEl.style.left = `${x}px`;
+        node.tagEl.style.top = `${y}px`;
+        node.tagEl.classList.toggle('highlighted', node.starData.id === activeId);
+      });
+
+      // 更新固定標籤位置
+      const fixedTags = labelsLayer.querySelectorAll('[data-fixed-type]');
+      fixedTags.forEach(el => {
+        const type = el.dataset.fixedType;
+        const worldPos = type === 'observer'
+          ? new THREE.Vector3(0, -2.3, 11)
+          : new THREE.Vector3(SCREEN_CENTER.x, SCREEN_CENTER.y + SCREEN_RADIUS + 0.85, SCREEN_CENTER.z);
+        worldPos.project(camera);
+        if (worldPos.z > 1) {
+          el.style.display = 'none';
+        } else {
+          el.style.display = 'block';
+          el.style.left = `${(worldPos.x * 0.5 + 0.5) * width}px`;
+          el.style.top = `${(-worldPos.y * 0.5 + 0.5) * height}px`;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. 2D 地球平面觀測視角繪製 (Canvas 2D)
+    // =========================================================================
+    const canvas2d = document.getElementById('canvas-2d');
+    const wrapper2d = document.getElementById('view-2d-wrapper');
+    const ctx2d = canvas2d.getContext('2d');
+    let starScreenCoords2D = [];
+
+    function resizeCanvas2D() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = wrapper2d.clientWidth;
+      const h = wrapper2d.clientHeight;
+      canvas2d.width = w * dpr;
+      canvas2d.height = h * dpr;
+      ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function draw2DView() {
+      const w = wrapper2d.clientWidth;
+      const h = wrapper2d.clientHeight;
+      ctx2d.clearRect(0, 0, w, h);
+
+      // 背景深邃夜空漸層
+      const bgGrad = ctx2d.createRadialGradient(w * 0.5, h * 0.52, 10, w * 0.5, h * 0.52, Math.max(w, h) * 0.75);
+      bgGrad.addColorStop(0, '#11192c');
+      bgGrad.addColorStop(1, '#070a12');
+      ctx2d.fillStyle = bgGrad;
+      ctx2d.fillRect(0, 0, w, h);
+
+      // 望遠鏡圓形視野範圍計算
+      const isMobile = window.innerWidth < 1024;
+      const centerX = w * 0.5;
+      const centerY = isMobile ? h * 0.52 : h * 0.53;
+      const scopeRadius = Math.min(w * 0.42, h * (isMobile ? 0.36 : 0.37));
+
+      // 天球投影圓盤背景
+      ctx2d.save();
+      ctx2d.beginPath();
+      ctx2d.arc(centerX, centerY, scopeRadius, 0, Math.PI * 2);
+      ctx2d.fillStyle = 'rgba(30, 41, 59, 0.36)';
+      ctx2d.fill();
+      ctx2d.lineWidth = 1.5;
+      ctx2d.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+      ctx2d.stroke();
+
+      // 望遠鏡十字準星與同心刻度環
+      ctx2d.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx2d.lineWidth = 1;
+      [0.35, 0.7].forEach(ratio => {
+        ctx2d.beginPath();
+        ctx2d.arc(centerX, centerY, scopeRadius * ratio, 0, Math.PI * 2);
+        ctx2d.stroke();
+      });
+      ctx2d.beginPath();
+      ctx2d.moveTo(centerX - scopeRadius, centerY);
+      ctx2d.lineTo(centerX + scopeRadius, centerY);
+      ctx2d.moveTo(centerX, centerY - scopeRadius);
+      ctx2d.lineTo(centerX, centerY + scopeRadius);
+      ctx2d.stroke();
+
+      const constellation = CONSTELLATIONS[state.constellationId];
+      const activeId = state.hoveredStarId || state.selectedStarId;
+      starScreenCoords2D = [];
+
+      // 計算每顆星在 2D 視野圓盤的像素座標（注意 3D Y 軸向上，Canvas 2D Y 軸向下）
+      const coordMap = {};
+      constellation.stars.forEach(star => {
+        const sx = centerX + star.x * (scopeRadius * 0.82);
+        const sy = centerY - star.y * (scopeRadius * 0.82);
+        const entry = { id: star.id, x: sx, y: sy, star };
+        starScreenCoords2D.push(entry);
+        coordMap[star.id] = entry;
+      });
+
+      // 繪製紅色經典星座連線
+      ctx2d.strokeStyle = '#ef4444';
+      ctx2d.lineWidth = 2.4;
+      ctx2d.lineCap = 'round';
+      ctx2d.lineJoin = 'round';
+      constellation.lines.forEach(([idA, idB]) => {
+        const a = coordMap[idA];
+        const b = coordMap[idB];
+        if (!a || !b) return;
+        ctx2d.beginPath();
+        ctx2d.moveTo(a.x, a.y);
+        ctx2d.lineTo(b.x, b.y);
+        ctx2d.stroke();
+      });
+
+      // 繪製恆星光點與名稱
+      starScreenCoords2D.forEach(({ id, x, y, star }) => {
+        const isSelected = id === activeId;
+        const baseRadius = Math.max(3.6, 6.8 - star.mag * 0.95);
+
+        // 若被選中或懸停，繪製清晰銳利的瞄準雙環
+        if (isSelected) {
+          ctx2d.beginPath();
+          ctx2d.arc(x, y, baseRadius + 7, 0, Math.PI * 2);
+          ctx2d.strokeStyle = '#38bdf8';
+          ctx2d.lineWidth = 2;
+          ctx2d.stroke();
+
+          ctx2d.beginPath();
+          ctx2d.arc(x, y, baseRadius + 11.5, 0, Math.PI * 2);
+          ctx2d.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+          ctx2d.lineWidth = 1.2;
+          ctx2d.stroke();
+        }
+
+        // 收斂後的緊湊徑向光暈（僅比核心大 1.5~2.3 倍，隨光暈滑桿微調，外緣迅速淡出）
+        const glowFactor = 1.35 + state.glowIntensity * 1.65;
+        const glowR = baseRadius * glowFactor * (isSelected ? 1.22 : 1.0);
+        if (state.glowIntensity > 0.01) {
+          const glow = ctx2d.createRadialGradient(x, y, baseRadius * 0.5, x, y, glowR);
+          glow.addColorStop(0, star.color);
+          glow.addColorStop(0.45, hexToRgba(star.color, 0.28 + state.glowIntensity * 0.35));
+          glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx2d.fillStyle = glow;
+          ctx2d.beginPath();
+          ctx2d.arc(x, y, glowR, 0, Math.PI * 2);
+          ctx2d.fill();
+        }
+
+        // 細緻深色間隔圈（確保鄰近星點如腰帶三星緊靠時邊界依然清晰分明）
+        ctx2d.fillStyle = 'rgba(7, 11, 20, 0.85)';
+        ctx2d.beginPath();
+        ctx2d.arc(x, y, baseRadius * 0.98, 0, Math.PI * 2);
+        ctx2d.fill();
+
+        // 光譜色外環
+        ctx2d.fillStyle = star.color;
+        ctx2d.beginPath();
+        ctx2d.arc(x, y, baseRadius * 0.84, 0, Math.PI * 2);
+        ctx2d.fill();
+
+        // 高對比純白銳利星點核心
+        ctx2d.fillStyle = '#ffffff';
+        ctx2d.beginPath();
+        ctx2d.arc(x, y, baseRadius * 0.52, 0, Math.PI * 2);
+        ctx2d.fill();
+
+        // 星名與光年小標籤
+        ctx2d.font = isSelected ? 'bold 13px "Noto Sans TC", sans-serif' : '500 12px "Noto Sans TC", sans-serif';
+        ctx2d.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
+        ctx2d.textAlign = 'left';
+        ctx2d.textBaseline = 'middle';
+        const labelOffsetX = baseRadius + 9;
+        ctx2d.fillText(star.name, x + labelOffsetX, y - 6);
+
+        ctx2d.font = '11px "Noto Sans TC", sans-serif';
+        ctx2d.fillStyle = isSelected ? '#fcd34d' : '#94a3b8';
+        ctx2d.fillText(`${star.dist}光年`, x + labelOffsetX, y + 8);
+      });
+
+      ctx2d.restore();
+    }
+
+    // 輔助函式：將 Hex 色碼轉為指定透明度的 RGBA 字串
+    function hexToRgba(hex, alpha) {
+      const clean = hex.replace('#', '');
+      const num = parseInt(clean, 16);
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    // =========================================================================
+    // 5. 雙視窗同步高亮與資訊卡更新
+    // =========================================================================
+    function updateHighlightVisuals() {
+      const activeId = state.hoveredStarId || state.selectedStarId;
+      const constellation = CONSTELLATIONS[state.constellationId];
+      const activeStar = constellation.stars.find(s => s.id === activeId) || constellation.stars[0];
+
+      // 依據使用者設定的「光暈強度」計算收斂後的光暈縮放與透明度
+      const mult = 0.65 + state.glowIntensity * 1.4;
+      const baseAlpha = 0.22 + state.glowIntensity * 0.65;
+
+      // 更新 3D 視線光束與光暈高亮
+      currentStarNodes.forEach(node => {
+        const isHit = node.starData.id === activeStar.id;
+        // 讓星體細環始終面向相機
+        if (node.coreRimMesh) {
+          node.coreRimMesh.lookAt(camera.position);
+          node.coreRimMesh.material.color.setHex(isHit ? 0x38bdf8 : 0xffffff);
+          node.coreRimMesh.material.opacity = isHit ? 0.95 : 0.4;
+        }
+
+        if (isHit) {
+          node.sightline.material.color.setHex(0x38bdf8);
+          node.sightline.material.opacity = 0.95;
+          const hitScale = node.baseGlowScale * mult * 1.25;
+          node.glowSprite.scale.set(hitScale, hitScale, 1);
+          node.glowSprite.material.opacity = Math.min(1, baseAlpha + 0.25);
+          node.projCoreMat.color.setHex(0x38bdf8);
+          node.projDot.scale.set(1.35, 1.35, 1.35);
+        } else {
+          node.sightline.material.color.setHex(0x94a3b8);
+          node.sightline.material.opacity = 0.34;
+          const normalScale = node.baseGlowScale * mult;
+          node.glowSprite.scale.set(normalScale, normalScale, 1);
+          node.glowSprite.material.opacity = baseAlpha;
+          node.projCoreMat.color.setHex(0xffffff);
+          node.projDot.scale.set(1, 1, 1);
+        }
+      });
+
+      // 更新右上角資訊卡片
+      document.getElementById('info-constellation-name').textContent = constellation.name;
+      document.getElementById('info-star-name').textContent = `${activeStar.name} (${activeStar.en})`;
+      document.getElementById('info-star-dist').textContent = `${activeStar.dist.toLocaleString()} 光年`;
+      document.getElementById('info-star-mag').textContent = `${activeStar.mag.toFixed(2)} 等 (${activeStar.spec})`;
+      document.getElementById('info-star-desc').textContent = activeStar.desc;
+
+      const dotEl = document.getElementById('info-star-dot');
+      dotEl.style.background = activeStar.color;
+      dotEl.style.boxShadow = `0 0 8px ${activeStar.color}`;
+
+      // 同步長條圖選中狀態
+      const rows = document.querySelectorAll('#depth-bars-container > div');
+      rows.forEach(r => {
+        const match = r.dataset.starId === activeStar.id;
+        r.className = `flex items-center gap-2 text-[11px] px-1.5 py-0.5 rounded-lg cursor-pointer transition-colors ${
+          match ? 'bg-sky-500/25 border border-sky-400/50' : 'hover:bg-slate-800/70'
+        }`;
+      });
+    }
+
+    // =========================================================================
+    // 6. 互動事件（3D Raycaster、2D 點擊/懸停、UI 按鈕控制）
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    function getHitStar3D(clientX, clientY) {
+      const rect = canvas3d.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const meshes = currentStarNodes.map(n => n.starMesh);
+      const hits = raycaster.intersectObjects(meshes, false);
+      return hits.length > 0 ? hits[0].object.userData.starId : null;
+    }
+
+    canvas3d.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    canvas3d.addEventListener('pointermove', (e) => {
+      const hitId = getHitStar3D(e.clientX, e.clientY);
+      if (hitId !== state.hoveredStarId) {
+        state.hoveredStarId = hitId;
+        canvas3d.style.cursor = hitId ? 'pointer' : 'grab';
+        updateHighlightVisuals();
+      }
+    });
+
+    canvas3d.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist < 6) {
+        const hitId = getHitStar3D(e.clientX, e.clientY);
+        if (hitId) {
+          state.selectedStarId = hitId;
+          updateHighlightVisuals();
+        }
+      }
+    });
+
+    // 2D 畫布滑鼠與觸控互動
+    function getHitStar2D(clientX, clientY) {
+      const rect = canvas2d.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      let closestId = null;
+      let minDist = 26;
+      starScreenCoords2D.forEach(item => {
+        const d = Math.hypot(px - item.x, py - item.y);
+        if (d < minDist) {
+          minDist = d;
+          closestId = item.id;
+        }
+      });
+      return closestId;
+    }
+
+    canvas2d.addEventListener('pointermove', (e) => {
+      const hitId = getHitStar2D(e.clientX, e.clientY);
+      if (hitId !== state.hoveredStarId) {
+        state.hoveredStarId = hitId;
+        canvas2d.style.cursor = hitId ? 'pointer' : 'default';
+        updateHighlightVisuals();
+      }
+    });
+
+    canvas2d.addEventListener('pointerleave', () => {
+      state.hoveredStarId = null;
+      updateHighlightVisuals();
+    });
+
+    canvas2d.addEventListener('click', (e) => {
+      const hitId = getHitStar2D(e.clientX, e.clientY);
+      if (hitId) {
+        state.selectedStarId = hitId;
+        updateHighlightVisuals();
+      }
+    });
+
+    // 切換星座按鈕
+    document.querySelectorAll('.constellation-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.constellation-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.constellationId = btn.dataset.id;
+        const cData = CONSTELLATIONS[state.constellationId];
+        state.selectedStarId = cData.stars[0].id;
+        state.hoveredStarId = null;
+        document.getElementById('science-tip-title').textContent = `${cData.shortName}的立體空間奧秘`;
+        document.getElementById('science-tip-content').textContent = cData.summary;
+        buildConstellation3D();
+      });
+    });
+
+    // 3D 預設視角平滑飛行
+    let cameraTween = null;
+    function flyCameraTo(posVec, targetVec) {
+      cameraTween = {
+        startPos: camera.position.clone(),
+        endPos: posVec,
+        startTarget: controls.target.clone(),
+        endTarget: targetVec,
+        progress: 0
+      };
+    }
+
+    document.querySelectorAll('.cam-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.id === 'cam-orbit') {
+          state.isAutoOrbiting = !state.isAutoOrbiting;
+          btn.classList.toggle('active', state.isAutoOrbiting);
+          if (state.isAutoOrbiting) {
+            state.show3DLines = true;
+            document.getElementById('toggle-3dlines').classList.add('active');
+            current3DLines.forEach(l => l.mesh.visible = true);
+          }
+          return;
+        }
+        state.isAutoOrbiting = false;
+        document.getElementById('cam-orbit').classList.remove('active');
+        document.querySelectorAll('.cam-btn').forEach(b => {
+          if (b.id !== 'cam-orbit') b.classList.remove('active');
+        });
+        btn.classList.add('active');
+        if (btn.id === 'cam-side') {
+          flyCameraTo(new THREE.Vector3(22, 9, 18), new THREE.Vector3(0, 2.2, -13));
+        } else if (btn.id === 'cam-earth') {
+          flyCameraTo(new THREE.Vector3(0, 1.45, 13.8), SCREEN_CENTER.clone());
+        } else if (btn.id === 'cam-top') {
+          flyCameraTo(new THREE.Vector3(0, 44, -11), new THREE.Vector3(0, 0, -11.5));
+        }
+      });
+    });
+
+    // 若使用者手動拖曳 3D 畫布，自動停止巡航模式以免搶控制權
+    controls.addEventListener('start', () => {
+      if (state.isAutoOrbiting) {
+        state.isAutoOrbiting = false;
+        document.getElementById('cam-orbit').classList.remove('active');
+      }
+    });
+
+    // 比例尺度切換（教學視覺比例 vs 真實光年比例）
+    document.getElementById('btn-scale-mode').addEventListener('click', () => {
+      state.scaleMode = state.scaleMode === 'visual' ? 'real' : 'visual';
+      document.getElementById('scale-mode-text').textContent =
+        state.scaleMode === 'visual' ? '尺度：教學視覺比例' : '尺度：真實光年比例';
+      buildConstellation3D();
+    });
+
+    // 壓平至天球平面動畫演示
+    document.getElementById('btn-flatten-anim').addEventListener('click', () => {
+      state.targetFlatten = state.targetFlatten === 0 ? 1 : 0;
+      state.isAnimatingFlatten = true;
+      document.getElementById('flatten-anim-text').textContent =
+        state.targetFlatten === 1 ? '演示：展開至 3D 真實深度' : '演示：壓平至天球平面';
+    });
+
+    // 圖層開關與光暈強度滑桿事件
+    const glowSlider = document.getElementById('glow-intensity-slider');
+    const glowValText = document.getElementById('glow-intensity-val');
+    glowSlider.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      state.glowIntensity = val / 100;
+      glowValText.textContent = `${val}%`;
+      updateHighlightVisuals();
+      draw2DView();
+    });
+
+    document.getElementById('toggle-sightlines').addEventListener('click', (e) => {
+      state.showSightlines = !state.showSightlines;
+      e.currentTarget.classList.toggle('active', state.showSightlines);
+      currentStarNodes.forEach(n => n.sightline.visible = state.showSightlines);
+    });
+
+    document.getElementById('toggle-labels').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels;
+      e.currentTarget.classList.toggle('active', state.showLabels);
+    });
+
+    document.getElementById('toggle-3dlines').addEventListener('click', (e) => {
+      state.show3DLines = !state.show3DLines;
+      e.currentTarget.classList.toggle('active', state.show3DLines);
+      current3DLines.forEach(l => l.mesh.visible = state.show3DLines);
+    });
+
+    // 科學原理小提示收合開關
+    const tipContent = document.getElementById('science-tip-content');
+    const tipToggleBtn = document.getElementById('science-tip-toggle-btn');
+    const depthChartPanel = document.getElementById('depth-chart-panel');
+    let tipExpanded = true;
+    function toggleTipBox() {
+      tipExpanded = !tipExpanded;
+      tipContent.style.display = tipExpanded ? 'block' : 'none';
+      tipToggleBtn.textContent = tipExpanded ? '收合' : '展開';
+      if (depthChartPanel) {
+        depthChartPanel.style.bottom = tipExpanded ? '124px' : '54px';
+      }
+    }
+    document.getElementById('science-tip-header').addEventListener('click', toggleTipBox);
+    document.getElementById('btn-toggle-info-mobile').addEventListener('click', toggleTipBox);
+
+    // =========================================================================
+    // 7. 視窗自適應與主渲染迴圈
+    // =========================================================================
+    function handleResize() {
+      const w3 = wrapper3d.clientWidth;
+      const h3 = wrapper3d.clientHeight;
+      camera.aspect = w3 / h3;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w3, h3);
+      resizeCanvas2D();
+    }
+    window.addEventListener('resize', handleResize);
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // 相機視角平滑飛行過渡
+      if (cameraTween) {
+        cameraTween.progress += 0.045;
+        const t = Math.min(1, cameraTween.progress);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
+        controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
+        if (t >= 1) cameraTween = null;
+      } else if (state.isAutoOrbiting) {
+        // 外星視角巡航：繞行星座中心，體驗立體星座如何隨視角變形
+        const angle = performance.now() * 0.00045;
+        const center = new THREE.Vector3(0, 2.2, -13);
+        const radius = 29;
+        camera.position.x = center.x + Math.sin(angle) * radius;
+        camera.position.z = center.z + Math.cos(angle) * radius;
+        camera.position.y = 7.5 + Math.sin(angle * 2) * 3.5;
+        controls.target.copy(center);
+      }
+
+      // 恆星壓平／展開平滑動畫
+      if (state.isAnimatingFlatten) {
+        const diff = state.targetFlatten - state.flattenProgress;
+        if (Math.abs(diff) < 0.004) {
+          state.flattenProgress = state.targetFlatten;
+          state.isAnimatingFlatten = false;
+        } else {
+          state.flattenProgress += diff * 0.08;
+        }
+
+        currentStarNodes.forEach(node => {
+          const pos = new THREE.Vector3().lerpVectors(node.realPos3D, node.screenPos3D, state.flattenProgress);
+          node.starMesh.position.copy(pos);
+          node.glowSprite.position.copy(pos);
+        });
+
+        current3DLines.forEach(({ mesh, nodeA, nodeB }) => {
+          mesh.geometry.setFromPoints([nodeA.starMesh.position.clone(), nodeB.starMesh.position.clone()]);
+        });
+      }
+
+      controls.update();
+      // 讓星體細環維持面向相機的清晰邊界
+      currentStarNodes.forEach(n => {
+        if (n.coreRimMesh) n.coreRimMesh.lookAt(camera.position);
+      });
+      renderer.render(scene, camera);
+      update3DLabels();
+      draw2DView();
+    }
+
+    window.onload = function () {
+      resizeCanvas2D();
+      buildConstellation3D();
+      animate();
+    };
+  </script>
+</body>
+</html>

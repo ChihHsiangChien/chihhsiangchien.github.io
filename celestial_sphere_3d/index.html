@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>地心說與天球概念 3D 雙視窗互動模擬（含黃道十二宮）</title>
+  <style>
+    :root {
+      --bg-dark: #0b101b;
+      --panel-bg: rgba(16, 24, 40, 0.9);
+      --border-color: rgba(148, 163, 184, 0.25);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-sun: #fbbf24;
+      --accent-equator: #f87171;
+      --accent-earth: #38bdf8;
+      --accent-ra: #34d399;
+      --accent-zodiac: #c084fc;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      height: 54px;
+      background: var(--panel-bg);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .title-group h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(192, 132, 252, 0.18);
+      color: #e9d5ff;
+      border: 1px solid rgba(192, 132, 252, 0.45);
+    }
+
+    .view-modes {
+      display: flex;
+      gap: 6px;
+    }
+
+    button {
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      font-family: inherit;
+    }
+
+    button:hover {
+      background: rgba(51, 65, 85, 0.95);
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    button.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    #viewport-container {
+      flex: 1;
+      display: flex;
+      position: relative;
+      width: 100%;
+      height: calc(100vh - 54px - 148px);
+      overflow: hidden;
+    }
+
+    .pane {
+      position: relative;
+      height: 100%;
+      flex: 1;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #pane-real {
+      border-right: 1px solid var(--border-color);
+    }
+
+    .pane.hidden {
+      display: none;
+    }
+
+    .pane-header {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.84);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 8px 12px;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      max-width: 325px;
+    }
+
+    .pane-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .dot-real {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent-earth);
+    }
+
+    .dot-celestial {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent-sun);
+    }
+
+    .pane-desc {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .quick-cam {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .quick-cam button {
+      font-size: 0.74rem;
+      padding: 4px 9px;
+      background: rgba(15, 23, 42, 0.82);
+    }
+
+    .label-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 5;
+    }
+
+    .tag-3d {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      white-space: nowrap;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f8fafc;
+      text-shadow: 0 1px 2px #000;
+      transition: opacity 0.12s, transform 0.12s;
+    }
+
+    .tag-sun { border-color: #fbbf24; color: #fde68a; z-index: 8; }
+    .tag-eq { border-color: #f87171; color: #fecaca; }
+    .tag-pole { border-color: #38bdf8; color: #bae6fd; }
+    .tag-ra { border-color: #34d399; color: #a7f3d0; }
+    .tag-zodiac {
+      background: rgba(30, 27, 75, 0.75);
+      border-color: rgba(192, 132, 252, 0.4);
+      color: #e9d5ff;
+      font-size: 0.68rem;
+      padding: 1px 5px;
+    }
+    .tag-zodiac.active-zodiac {
+      background: rgba(126, 34, 206, 0.92);
+      border-color: #fbbf24;
+      color: #fef08a;
+      font-size: 0.76rem;
+      font-weight: 700;
+      z-index: 7;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
+    }
+
+    footer {
+      height: 148px;
+      background: var(--panel-bg);
+      border-top: 1px solid var(--border-color);
+      padding: 10px 16px;
+      display: grid;
+      grid-template-columns: 1.35fr 1.25fr 1fr;
+      gap: 12px;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+    }
+
+    .ctrl-box {
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .ctrl-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 3px;
+    }
+
+    .season-btns {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+
+    .season-btns button {
+      padding: 4px 4px;
+      font-size: 0.76rem;
+      text-align: center;
+    }
+
+    .season-btns button.active-season {
+      background: #d97706;
+      border-color: #fbbf24;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.76rem;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+
+    .zodiac-status {
+      background: rgba(88, 28, 135, 0.25);
+      border: 1px solid rgba(192, 132, 252, 0.35);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.74rem;
+      display: flex;
+      justify-content: space-between;
+      color: #f3e8ff;
+    }
+
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 6px;
+    }
+
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.74rem;
+      cursor: pointer;
+      color: #e2e8f0;
+    }
+
+    .toggle-item input {
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+
+    .legend-bar {
+      display: flex;
+      gap: 8px;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    @media (max-width: 960px) {
+      footer {
+        height: auto;
+        grid-template-columns: 1fr;
+        gap: 8px;
+        padding: 8px 12px;
+      }
+      #viewport-container {
+        height: calc(100vh - 54px - 290px);
+        flex-direction: column;
+      }
+      #pane-real {
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+      }
+      .pane-desc {
+        display: none;
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <header>
+    <div class="title-group">
+      <h1>地心說與天球概念 3D 互動模擬</h1>
+      <span class="badge">含黃道十二宮雙視窗對照</span>
+    </div>
+    <div class="view-modes">
+      <button id="btn-dual" class="active">雙視窗對照</button>
+      <button id="btn-only-real">僅實際視角</button>
+      <button id="btn-only-celestial">僅天球模型</button>
+    </div>
+  </header>
+
+  <div id="viewport-container">
+    <!-- 左視窗：實際宇宙視角（日心說） -->
+    <div id="pane-real" class="pane">
+      <div class="pane-header">
+        <div class="pane-title"><span class="dot-real"></span>實際上（日心視角）</div>
+        <div class="pane-desc">地球逆時針自轉與繞日公轉；從地球越過太陽往遠方延伸的視線，決定太陽背景位於哪一宮。</div>
+      </div>
+      <div class="quick-cam">
+        <button id="cam-real-3d">立體斜視角</button>
+        <button id="cam-real-top">黃道北極俯視</button>
+      </div>
+      <div id="labels-real" class="label-layer"></div>
+    </div>
+
+    <!-- 右視窗：天球模型視角（地心參考系） -->
+    <div id="pane-celestial" class="pane">
+      <div class="pane-header">
+        <div class="pane-title"><span class="dot-celestial"></span>天球模型（地心參考系）</div>
+        <div class="pane-desc">天球順時針周日旋轉，太陽沿傾斜 23.5° 的<b>黃道</b>周年依序穿過<b>黃道十二宮</b>。</div>
+      </div>
+      <div class="quick-cam">
+        <button id="cam-cel-3d">立體斜視角</button>
+        <button id="cam-cel-np">天北極俯視</button>
+      </div>
+      <div id="labels-celestial" class="label-layer"></div>
+    </div>
+  </div>
+
+  <footer>
+    <!-- 區塊 1：二分二至點與公轉位置 -->
+    <div class="ctrl-box">
+      <div class="ctrl-label">
+        <span>1. 周年公轉與二分二至點定位</span>
+        <span id="season-readout" style="color:#fbbf24;">春分點 (3/21, 赤經 0h)</span>
+      </div>
+      <div class="season-btns">
+        <button data-deg="0" class="active-season">春分點</button>
+        <button data-deg="90">夏至點</button>
+        <button data-deg="180">秋分點</button>
+        <button data-deg="270">冬至點</button>
+      </div>
+      <div class="slider-row">
+        <span>黃經</span>
+        <input type="range" id="orbit-slider" min="0" max="360" step="0.5" value="0" />
+        <span id="deg-val" style="width:38px; text-align:right;">0°</span>
+      </div>
+    </div>
+
+    <!-- 區塊 2：黃道十二宮即時對應與動態控制 -->
+    <div class="ctrl-box">
+      <div class="ctrl-label">
+        <span>2. 自轉（周日）與黃道十二宮對應</span>
+        <button id="btn-play" style="padding:2px 10px; font-size:0.74rem;">▶ 播放動態</button>
+      </div>
+      <div class="zodiac-status">
+        <span>☀ 太陽所在（白天同升）：<strong id="sun-zodiac-txt" style="color:#fde047;">♈ 白羊宮 (0°~30°)</strong></span>
+        <span>🌙 午夜天頂可見：<strong id="night-zodiac-txt" style="color:#7dd3fc;">♎ 天秤宮</strong></span>
+      </div>
+      <div class="slider-row">
+        <span>地球自轉</span>
+        <input type="range" id="spin-slider" min="0" max="360" step="1" value="0" />
+        <button id="btn-align-0h" style="padding:2px 7px; font-size:0.72rem;" title="將本初經線 0° 對齊 0h 赤經線">對齊 0°/0h</button>
+      </div>
+    </div>
+
+    <!-- 區塊 3：圖層顯示切換 -->
+    <div class="ctrl-box">
+      <div class="ctrl-label">
+        <span>3. 教學重點圖層顯示</span>
+      </div>
+      <div class="toggle-grid">
+        <label class="toggle-item"><input type="checkbox" id="chk-zodiac" checked /> 黃道十二宮 (12區)</label>
+        <label class="toggle-item"><input type="checkbox" id="chk-ecliptic" checked /> 黃道與 23.5° 夾角</label>
+        <label class="toggle-item"><input type="checkbox" id="chk-poles" checked /> 天北極 / 天南極</label>
+        <label class="toggle-item"><input type="checkbox" id="chk-meridian" checked /> 0° 經線與 0h 赤經</label>
+      </div>
+      <div class="legend-bar">
+        <span class="legend-item"><span class="swatch" style="background:#f87171;"></span>天球赤道</span>
+        <span class="legend-item"><span class="swatch" style="background:#fbbf24;"></span>黃道</span>
+        <span class="legend-item"><span class="swatch" style="background:#c084fc;"></span>十二宮界線</span>
+        <span class="legend-item"><span class="swatch" style="background:#34d399;"></span>0°/0h</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const TILT_RAD = THREE.MathUtils.degToRad(23.5);
+
+    // 黃道十二宮資料（自春分點黃經 0° 起算，每宮 30°）
+    const ZODIAC_SIGNS = [
+      { name: '白羊宮', symbol: '♈', start: 0 },
+      { name: '金牛宮', symbol: '♉', start: 30 },
+      { name: '雙子宮', symbol: '♊', start: 60 },
+      { name: '巨蟹宮', symbol: '♋', start: 90 },
+      { name: '獅子宮', symbol: '♌', start: 120 },
+      { name: '處女宮', symbol: '♍', start: 150 },
+      { name: '天秤宮', symbol: '♎', start: 180 },
+      { name: '天蠍宮', symbol: '♏', start: 210 },
+      { name: '射手宮', symbol: '♐', start: 240 },
+      { name: '摩羯宮', symbol: '♑', start: 270 },
+      { name: '水瓶宮', symbol: '♒', start: 300 },
+      { name: '雙魚宮', symbol: '♓', start: 330 }
+    ];
+
+    const state = {
+      orbitDeg: 0,
+      spinDeg: 0,
+      playing: false,
+      showZodiac: true,
+      showPoles: true,
+      showEcliptic: true,
+      showMeridian: true
+    };
+
+    // 繪製地球貼圖
+    function createEarthTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#1d6fa5';
+      ctx.fillRect(0, 0, 512, 256);
+
+      ctx.fillStyle = '#5bb462';
+      const continents = [
+        [270, 55, 85, 45], [260, 105, 42, 65], [320, 145, 35, 28],
+        [110, 55, 55, 45], [140, 115, 35, 65], [205, 28, 28, 22]
+      ];
+      continents.forEach(([x, y, w, h]) => {
+        ctx.beginPath();
+        ctx.ellipse(x, y, w * 0.5, h * 0.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 0, 512, 18);
+      ctx.fillRect(0, 238, 512, 18);
+
+      // 赤道線
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 128);
+      ctx.lineTo(512, 128);
+      ctx.stroke();
+
+      // 本初經線 0°
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(256, 0);
+      ctx.lineTo(256, 256);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const earthTexture = createEarthTexture();
+
+    function createCircleLine(radius, color, dashed = false, segments = 128) {
+      const pts = [];
+      for (let i = 0; i <= segments; i++) {
+        const theta = (i / segments) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 0.25, gapSize: 0.18 })
+        : new THREE.LineBasicMaterial({ color });
+      const line = new THREE.Line(geo, mat);
+      if (dashed) line.computeLineDistances();
+      return line;
+    }
+
+    function createMeridianArc(radius, color) {
+      const pts = [];
+      const segs = 64;
+      for (let i = 0; i <= segs; i++) {
+        const lat = THREE.MathUtils.lerp(-Math.PI / 2, Math.PI / 2, i / segs);
+        pts.push(new THREE.Vector3(0, Math.sin(lat) * radius, Math.cos(lat) * radius));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
+    }
+
+    function createRotationRingArrow(radius, color, counterClockwise = true) {
+      const group = new THREE.Group();
+      const startAngle = 0.2;
+      const endAngle = Math.PI * 1.65;
+      const pts = [];
+      const segs = 48;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const a = counterClockwise
+          ? THREE.MathUtils.lerp(startAngle, endAngle, t)
+          : THREE.MathUtils.lerp(-startAngle, -endAngle, t);
+        pts.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tubeGeo = new THREE.TubeGeometry(curve, 40, 0.045, 8, false);
+      const mat = new THREE.MeshBasicMaterial({ color });
+      group.add(new THREE.Mesh(tubeGeo, mat));
+
+      const tipPos = pts[pts.length - 1];
+      const prevPos = pts[pts.length - 2];
+      const dir = new THREE.Vector3().subVectors(tipPos, prevPos).normalize();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.32, 12), mat);
+      cone.position.copy(tipPos);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      group.add(cone);
+
+      return group;
+    }
+
+    function createStarfield(radius, count = 650) {
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const u = Math.random();
+        const v = Math.random();
+        const theta = u * 2.0 * Math.PI;
+        const phi = Math.acos(2.0 * v - 1.0);
+        const r = radius * (0.96 + Math.random() * 0.04);
+        positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = r * Math.cos(phi);
+        positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.14, transparent: true, opacity: 0.8 });
+      return new THREE.Points(geo, mat);
+    }
+
+    // 建立黃道十二宮區隔刻度線與定位錨點（XZ 平面，0° 在 +Z，90° 在 +X）
+    function buildZodiacRing(innerR, outerR, labelR) {
+      const group = new THREE.Group();
+      const divPts = [];
+      const markers = [];
+
+      for (let i = 0; i < 12; i++) {
+        const startRad = THREE.MathUtils.degToRad(i * 30);
+        divPts.push(
+          new THREE.Vector3(Math.sin(startRad) * innerR, 0, Math.cos(startRad) * innerR),
+          new THREE.Vector3(Math.sin(startRad) * outerR, 0, Math.cos(startRad) * outerR)
+        );
+
+        // 每宮中央（+15°）放置標籤追蹤錨點
+        const midRad = THREE.MathUtils.degToRad(i * 30 + 15);
+        const anchor = new THREE.Object3D();
+        anchor.position.set(Math.sin(midRad) * labelR, 0, Math.cos(midRad) * labelR);
+        group.add(anchor);
+        markers.push(anchor);
+      }
+
+      const divGeo = new THREE.BufferGeometry().setFromPoints(divPts);
+      const divLines = new THREE.LineSegments(
+        divGeo,
+        new THREE.LineBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.65 })
+      );
+      group.add(divLines);
+
+      // 外環細圈
+      group.add(createCircleLine(outerR, 0x9333ea, false, 128));
+
+      return { group, markers };
+    }
+
+    // =========================================================
+    // 視窗 1：實際宇宙視角（日心說）
+    // =========================================================
+    const paneReal = document.getElementById('pane-real');
+    const sceneReal = new THREE.Scene();
+    sceneReal.background = new THREE.Color(0x070b14);
+
+    const cameraReal = new THREE.PerspectiveCamera(44, 1, 0.1, 250);
+    cameraReal.position.set(0, 14, 18);
+
+    const rendererReal = new THREE.WebGLRenderer({ antialias: true });
+    rendererReal.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    paneReal.appendChild(rendererReal.domElement);
+
+    const controlsReal = new OrbitControls(cameraReal, rendererReal.domElement);
+    controlsReal.enableDamping = true;
+    controlsReal.minDistance = 5;
+    controlsReal.maxDistance = 42;
+
+    sceneReal.add(new THREE.AmbientLight(0x334155, 1.15));
+    const sunLightReal = new THREE.PointLight(0xfffbeb, 3.2, 60, 0.2);
+    sceneReal.add(sunLightReal);
+
+    const sunMeshReal = new THREE.Mesh(
+      new THREE.SphereGeometry(1.1, 32, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    sceneReal.add(sunMeshReal);
+
+    sceneReal.add(createStarfield(45, 600));
+
+    // 地球公轉軌道
+    const ORBIT_R = 5.2;
+    sceneReal.add(createCircleLine(ORBIT_R, 0xfbbf24, true));
+
+    // 實際視角外側的黃道十二宮背景參考圈（半徑 9.5 ~ 10.6）
+    const ZODIAC_OUTER_R = 10.2;
+    const realZodiac = buildZodiacRing(9.2, ZODIAC_OUTER_R, 10.7);
+    sceneReal.add(realZodiac.group);
+
+    // 地球公轉與地軸傾斜結構
+    const earthOrbitHolder = new THREE.Group();
+    sceneReal.add(earthOrbitHolder);
+
+    const earthTiltGroup = new THREE.Group();
+    earthTiltGroup.rotation.set(0, 0, -TILT_RAD);
+    earthOrbitHolder.add(earthTiltGroup);
+
+    const earthMeshReal = new THREE.Mesh(
+      new THREE.SphereGeometry(0.92, 32, 32),
+      new THREE.MeshStandardMaterial({ map: earthTexture, roughness: 0.7 })
+    );
+    earthTiltGroup.add(earthMeshReal);
+
+    const earthAxisLineReal = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -1.8, 0), new THREE.Vector3(0, 1.8, 0)]),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+    );
+    earthTiltGroup.add(earthAxisLineReal);
+
+    const northPoleDotReal = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    northPoleDotReal.position.set(0, 0.95, 0);
+    earthTiltGroup.add(northPoleDotReal);
+
+    const earthSpinArrowReal = createRotationRingArrow(1.25, 0xfbbf24, false);
+    earthSpinArrowReal.position.y = 1.2;
+    earthTiltGroup.add(earthSpinArrowReal);
+
+    // 視線投影虛線：從地球穿過太陽一路延伸至遠方黃道十二宮
+    const sightLineReal = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineDashedMaterial({ color: 0xfde047, dashSize: 0.3, gapSize: 0.18 })
+    );
+    sceneReal.add(sightLineReal);
+
+    // 太陽在十二宮外環的投影點
+    const zodiacProjDotReal = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    sceneReal.add(zodiacProjDotReal);
+
+    const markerRealSun = new THREE.Object3D();
+    sceneReal.add(markerRealSun);
+    const markerRealNP = new THREE.Object3D();
+    markerRealNP.position.set(0, 1.9, 0);
+    earthTiltGroup.add(markerRealNP);
+
+    // =========================================================
+    // 視窗 2：天球模型視角（地心參考系，天軸垂直）
+    // =========================================================
+    const paneCel = document.getElementById('pane-celestial');
+    const sceneCel = new THREE.Scene();
+    sceneCel.background = new THREE.Color(0x090d1a);
+
+    const cameraCel = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+    cameraCel.position.set(0, 6.8, 17);
+
+    const rendererCel = new THREE.WebGLRenderer({ antialias: true });
+    rendererCel.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    paneCel.appendChild(rendererCel.domElement);
+
+    const controlsCel = new OrbitControls(cameraCel, rendererCel.domElement);
+    controlsCel.enableDamping = true;
+    controlsCel.minDistance = 6;
+    controlsCel.maxDistance = 36;
+
+    sceneCel.add(new THREE.AmbientLight(0xffffff, 1.6));
+
+    const earthMeshCel = new THREE.Mesh(
+      new THREE.SphereGeometry(1.05, 32, 32),
+      new THREE.MeshStandardMaterial({ map: earthTexture, roughness: 0.65 })
+    );
+    sceneCel.add(earthMeshCel);
+
+    const CEL_R = 5.6;
+
+    const celSphereMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(CEL_R, 40, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.05,
+        depthWrite: false
+      })
+    );
+    sceneCel.add(celSphereMesh);
+
+    const celWireframe = new THREE.Mesh(
+      new THREE.SphereGeometry(CEL_R, 24, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0x64748b,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.12
+      })
+    );
+    sceneCel.add(celWireframe);
+
+    const celAxisLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, -CEL_R * 1.22, 0),
+        new THREE.Vector3(0, CEL_R * 1.22, 0)
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+    );
+    sceneCel.add(celAxisLine);
+
+    const cnpDot = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    cnpDot.position.set(0, CEL_R, 0);
+    sceneCel.add(cnpDot);
+
+    const cspDot = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    cspDot.position.set(0, -CEL_R, 0);
+    sceneCel.add(cspDot);
+
+    const celEquatorLine = createCircleLine(CEL_R, 0xf87171, false);
+    sceneCel.add(celEquatorLine);
+
+    // 隨星空周日旋轉的群組
+    const diurnalSkyGroup = new THREE.Group();
+    sceneCel.add(diurnalSkyGroup);
+
+    diurnalSkyGroup.add(createStarfield(CEL_R * 1.03, 750));
+
+    const celSpinArrow = createRotationRingArrow(2.3, 0xfbbf24, true);
+    celSpinArrow.position.y = CEL_R * 0.92;
+    diurnalSkyGroup.add(celSpinArrow);
+
+    // 黃道群組（傾斜 23.5°）
+    const eclipticGroup = new THREE.Group();
+    eclipticGroup.rotation.z = TILT_RAD;
+    diurnalSkyGroup.add(eclipticGroup);
+
+    const eclipticLine = createCircleLine(CEL_R, 0xfbbf24, false);
+    eclipticGroup.add(eclipticLine);
+
+    // 天球黃道帶上的十二宮刻度與錨點（緊貼黃道圈外側）
+    const celZodiac = buildZodiacRing(CEL_R * 0.96, CEL_R * 1.04, CEL_R * 1.09);
+    eclipticGroup.add(celZodiac.group);
+
+    // 23.5° 夾角扇形
+    const angleArcPts = [new THREE.Vector3(0, 0, 0)];
+    for (let i = 0; i <= 20; i++) {
+      const a = (i / 20) * TILT_RAD;
+      angleArcPts.push(new THREE.Vector3(Math.cos(a) * CEL_R * 0.85, Math.sin(a) * CEL_R * 0.85, 0));
+    }
+    angleArcPts.push(new THREE.Vector3(0, 0, 0));
+    const angleSector = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(angleArcPts),
+      new THREE.LineBasicMaterial({ color: 0xfde047 })
+    );
+    diurnalSkyGroup.add(angleSector);
+
+    // 0h 赤經線
+    const ra0hLine = createMeridianArc(CEL_R * 1.005, 0x34d399);
+    diurnalSkyGroup.add(ra0hLine);
+
+    // 四分至點節點球
+    const equinoxNodes = [
+      { name: '春分點', deg: 0, color: 0x34d399 },
+      { name: '夏至點', deg: 90, color: 0xfbbf24 },
+      { name: '秋分點', deg: 180, color: 0x38bdf8 },
+      { name: '冬至點', deg: 270, color: 0xf87171 }
+    ];
+
+    const nodeMarkersCel = {};
+    equinoxNodes.forEach(item => {
+      const rad = THREE.MathUtils.degToRad(item.deg);
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.17, 16, 16),
+        new THREE.MeshBasicMaterial({ color: item.color })
+      );
+      mesh.position.set(Math.sin(rad) * CEL_R, 0, Math.cos(rad) * CEL_R);
+      eclipticGroup.add(mesh);
+      nodeMarkersCel[item.name] = mesh;
+    });
+
+    // 天球上的太陽
+    const sunMeshCel = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 24, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    eclipticGroup.add(sunMeshCel);
+
+    const earthSunLineCel = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, CEL_R)]),
+      new THREE.LineBasicMaterial({ color: 0xfbbf24 })
+    );
+    eclipticGroup.add(earthSunLineCel);
+
+    const markerCelNP = new THREE.Object3D();
+    markerCelNP.position.set(0, CEL_R * 1.15, 0);
+    sceneCel.add(markerCelNP);
+
+    const markerCelSP = new THREE.Object3D();
+    markerCelSP.position.set(0, -CEL_R * 1.15, 0);
+    sceneCel.add(markerCelSP);
+
+    const markerCelEq = new THREE.Object3D();
+    markerCelEq.position.set(-CEL_R, 0, 0);
+    sceneCel.add(markerCelEq);
+
+    const markerCelRA0 = new THREE.Object3D();
+    markerCelRA0.position.set(0, CEL_R * 0.55, CEL_R * 0.85);
+    diurnalSkyGroup.add(markerCelRA0);
+
+    // =========================================================
+    // 3D 座標投影至 2D HTML 標籤系統
+    // =========================================================
+    const labelsRealLayer = document.getElementById('labels-real');
+    const labelsCelLayer = document.getElementById('labels-celestial');
+
+    function createTag(container, text, cls = '') {
+      const el = document.createElement('div');
+      el.className = `tag-3d ${cls}`;
+      el.textContent = text;
+      container.appendChild(el);
+      return el;
+    }
+
+    const tagsReal = [
+      { obj: markerRealSun, el: createTag(labelsRealLayer, '太陽', 'tag-sun') },
+      { obj: markerRealNP, el: createTag(labelsRealLayer, '北極點', 'tag-pole') }
+    ];
+
+    const zodiacTagsReal = ZODIAC_SIGNS.map((z, i) => ({
+      obj: realZodiac.markers[i],
+      el: createTag(labelsRealLayer, `${z.symbol}${z.name}`, 'tag-zodiac'),
+      isZodiac: true,
+      index: i
+    }));
+    tagsReal.push(...zodiacTagsReal);
+
+    const tagsCel = [
+      { obj: markerCelNP, el: createTag(labelsCelLayer, '天北極', 'tag-pole') },
+      { obj: markerCelSP, el: createTag(labelsCelLayer, '天南極', 'tag-pole') },
+      { obj: markerCelEq, el: createTag(labelsCelLayer, '天球赤道', 'tag-eq') },
+      { obj: markerCelRA0, el: createTag(labelsCelLayer, '0h 赤經線', 'tag-ra') },
+      { obj: sunMeshCel, el: createTag(labelsCelLayer, '太陽', 'tag-sun') },
+      { obj: nodeMarkersCel['春分點'], el: createTag(labelsCelLayer, '春分點') },
+      { obj: nodeMarkersCel['夏至點'], el: createTag(labelsCelLayer, '夏至點') },
+      { obj: nodeMarkersCel['秋分點'], el: createTag(labelsCelLayer, '秋分點') },
+      { obj: nodeMarkersCel['冬至點'], el: createTag(labelsCelLayer, '冬至點') }
+    ];
+
+    const zodiacTagsCel = ZODIAC_SIGNS.map((z, i) => ({
+      obj: celZodiac.markers[i],
+      el: createTag(labelsCelLayer, `${z.symbol}${z.name}`, 'tag-zodiac'),
+      isZodiac: true,
+      index: i
+    }));
+    tagsCel.push(...zodiacTagsCel);
+
+    function updateLabels(tagList, camera, container, activeZodiacIdx) {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w === 0 || h === 0) return;
+
+      const tempV = new THREE.Vector3();
+      tagList.forEach(({ obj, el, isZodiac, index }) => {
+        // 檢查父層級是否可見
+        let visible = true;
+        let curr = obj;
+        while (curr) {
+          if (!curr.visible) {
+            visible = false;
+            break;
+          }
+          curr = curr.parent;
+        }
+        if (!visible) {
+          el.style.display = 'none';
+          return;
+        }
+
+        if (isZodiac) {
+          el.classList.toggle('active-zodiac', index === activeZodiacIdx);
+        }
+
+        obj.getWorldPosition(tempV);
+        tempV.project(camera);
+        if (tempV.z > 1) {
+          el.style.display = 'none';
+        } else {
+          el.style.display = 'block';
+          const x = (tempV.x * 0.5 + 0.5) * w;
+          const y = (-tempV.y * 0.5 + 0.5) * h;
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+        }
+      });
+    }
+
+    // =========================================================
+    // 狀態同步與物理幾何更新
+    // =========================================================
+    function getSeasonName(deg) {
+      const d = ((deg % 360) + 360) % 360;
+      if (d < 10 || d > 350) return '春分點 (3/21, 赤經 0h)';
+      if (d >= 80 && d <= 100) return '夏至點 (6/21, 赤經 6h, +23.5°)';
+      if (d >= 170 && d <= 190) return '秋分點 (9/23, 赤經 12h)';
+      if (d >= 260 && d <= 280) return '冬至點 (12/22, 赤經 18h, -23.5°)';
+      if (d < 90) return '春季（太陽北移中）';
+      if (d < 180) return '夏季（太陽位於北天球）';
+      if (d < 270) return '秋季（太陽南移中）';
+      return '冬季（太陽位於南天球）';
+    }
+
+    let currentActiveZodiacIdx = 0;
+
+    function syncSimulation() {
+      const normDeg = ((state.orbitDeg % 360) + 360) % 360;
+      const lonRad = THREE.MathUtils.degToRad(normDeg);
+      const spinRad = THREE.MathUtils.degToRad(state.spinDeg);
+
+      // 計算目前太陽所在黃道宮位索引 (0~11) 與午夜對面宮位
+      currentActiveZodiacIdx = Math.floor(normDeg / 30) % 12;
+      const nightZodiacIdx = (currentActiveZodiacIdx + 6) % 12;
+      const sunSign = ZODIAC_SIGNS[currentActiveZodiacIdx];
+      const nightSign = ZODIAC_SIGNS[nightZodiacIdx];
+
+      // 1. 實際日心視角更新
+      const ex = -Math.sin(lonRad) * ORBIT_R;
+      const ez = -Math.cos(lonRad) * ORBIT_R;
+      earthOrbitHolder.position.set(ex, 0, ez);
+
+      // 從地球穿過太陽延伸至外圍十二宮環的投影點
+      const px = Math.sin(lonRad) * ZODIAC_OUTER_R;
+      const pz = Math.cos(lonRad) * ZODIAC_OUTER_R;
+      zodiacProjDotReal.position.set(px, 0, pz);
+
+      const sightPos = sightLineReal.geometry.attributes.position;
+      sightPos.setXYZ(0, ex, 0, ez);
+      sightPos.setXYZ(1, px, 0, pz);
+      sightPos.needsUpdate = true;
+      sightLineReal.computeLineDistances();
+
+      earthMeshReal.rotation.y = spinRad;
+
+      // 2. 天球模型視角更新
+      const sx = Math.sin(lonRad) * CEL_R;
+      const sz = Math.cos(lonRad) * CEL_R;
+      sunMeshCel.position.set(sx, 0, sz);
+
+      const rayPos = earthSunLineCel.geometry.attributes.position;
+      rayPos.setXYZ(0, 0, 0, 0);
+      rayPos.setXYZ(1, sx, 0, sz);
+      rayPos.needsUpdate = true;
+
+      earthMeshCel.rotation.y = 0;
+      diurnalSkyGroup.rotation.y = -spinRad;
+
+      // 3. 圖層可見度控制
+      realZodiac.group.visible = state.showZodiac;
+      celZodiac.group.visible = state.showZodiac;
+      zodiacProjDotReal.visible = state.showZodiac;
+
+      celAxisLine.visible = state.showPoles;
+      cnpDot.visible = state.showPoles;
+      cspDot.visible = state.showPoles;
+      markerCelNP.visible = state.showPoles;
+      markerCelSP.visible = state.showPoles;
+
+      eclipticLine.visible = state.showEcliptic;
+      angleSector.visible = state.showEcliptic;
+
+      ra0hLine.visible = state.showMeridian;
+      markerCelRA0.visible = state.showMeridian;
+
+      // 4. UI 讀數更新
+      document.getElementById('orbit-slider').value = normDeg;
+      document.getElementById('deg-val').textContent = `${Math.round(normDeg)}°`;
+      document.getElementById('spin-slider').value = state.spinDeg;
+      document.getElementById('season-readout').textContent = getSeasonName(normDeg);
+      document.getElementById('sun-zodiac-txt').textContent = `${sunSign.symbol} ${sunSign.name} (${sunSign.start}°~${sunSign.start + 30}°)`;
+      document.getElementById('night-zodiac-txt').textContent = `${nightSign.symbol} ${nightSign.name}`;
+
+      document.querySelectorAll('.season-btns button').forEach(btn => {
+        const target = Number(btn.dataset.deg);
+        const diff = Math.abs(((normDeg - target + 540) % 360) - 180);
+        btn.classList.toggle('active-season', diff < 5);
+      });
+    }
+
+    // =========================================================
+    // UI 事件綁定
+    // =========================================================
+    document.getElementById('orbit-slider').addEventListener('input', (e) => {
+      state.orbitDeg = parseFloat(e.target.value);
+      syncSimulation();
+    });
+
+    document.getElementById('spin-slider').addEventListener('input', (e) => {
+      state.spinDeg = parseFloat(e.target.value);
+      syncSimulation();
+    });
+
+    document.querySelectorAll('.season-btns button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.orbitDeg = Number(btn.dataset.deg);
+        syncSimulation();
+      });
+    });
+
+    document.getElementById('btn-align-0h').addEventListener('click', () => {
+      state.spinDeg = 0;
+      syncSimulation();
+    });
+
+    const btnPlay = document.getElementById('btn-play');
+    btnPlay.addEventListener('click', () => {
+      state.playing = !state.playing;
+      btnPlay.textContent = state.playing ? '⏸ 暫停動態' : '▶ 播放動態';
+      btnPlay.classList.toggle('active', state.playing);
+    });
+
+    document.getElementById('chk-zodiac').addEventListener('change', e => { state.showZodiac = e.target.checked; syncSimulation(); });
+    document.getElementById('chk-poles').addEventListener('change', e => { state.showPoles = e.target.checked; syncSimulation(); });
+    document.getElementById('chk-ecliptic').addEventListener('change', e => { state.showEcliptic = e.target.checked; syncSimulation(); });
+    document.getElementById('chk-meridian').addEventListener('change', e => { state.showMeridian = e.target.checked; syncSimulation(); });
+
+    const viewBtns = [document.getElementById('btn-dual'), document.getElementById('btn-only-real'), document.getElementById('btn-only-celestial')];
+    function setViewMode(mode) {
+      viewBtns.forEach(b => b.classList.remove('active'));
+      if (mode === 'dual') {
+        document.getElementById('btn-dual').classList.add('active');
+        paneReal.classList.remove('hidden');
+        paneCel.classList.remove('hidden');
+      } else if (mode === 'real') {
+        document.getElementById('btn-only-real').classList.add('active');
+        paneReal.classList.remove('hidden');
+        paneCel.classList.add('hidden');
+      } else {
+        document.getElementById('btn-only-celestial').classList.add('active');
+        paneReal.classList.add('hidden');
+        paneCel.classList.remove('hidden');
+      }
+      onResize();
+    }
+
+    document.getElementById('btn-dual').addEventListener('click', () => setViewMode('dual'));
+    document.getElementById('btn-only-real').addEventListener('click', () => setViewMode('real'));
+    document.getElementById('btn-only-celestial').addEventListener('click', () => setViewMode('celestial'));
+
+    document.getElementById('cam-real-3d').addEventListener('click', () => {
+      cameraReal.position.set(0, 14, 18);
+      controlsReal.target.set(0, 0, 0);
+    });
+    document.getElementById('cam-real-top').addEventListener('click', () => {
+      cameraReal.position.set(0, 26, 0.01);
+      controlsReal.target.set(0, 0, 0);
+    });
+    document.getElementById('cam-cel-3d').addEventListener('click', () => {
+      cameraCel.position.set(0, 6.8, 17);
+      controlsCel.target.set(0, 0, 0);
+    });
+    document.getElementById('cam-cel-np').addEventListener('click', () => {
+      cameraCel.position.set(0, 17, 0.01);
+      controlsCel.target.set(0, 0, 0);
+    });
+
+    function onResize() {
+      if (!paneReal.classList.contains('hidden')) {
+        const w = paneReal.clientWidth;
+        const h = paneReal.clientHeight;
+        cameraReal.aspect = w / h;
+        cameraReal.updateProjectionMatrix();
+        rendererReal.setSize(w, h);
+      }
+      if (!paneCel.classList.contains('hidden')) {
+        const w = paneCel.clientWidth;
+        const h = paneCel.clientHeight;
+        cameraCel.aspect = w / h;
+        cameraCel.updateProjectionMatrix();
+        rendererCel.setSize(w, h);
+      }
+    }
+    window.addEventListener('resize', onResize);
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      if (state.playing) {
+        state.spinDeg = (state.spinDeg + dt * 50) % 360;
+        state.orbitDeg = (state.orbitDeg + dt * 10) % 360;
+        syncSimulation();
+      }
+
+      if (!paneReal.classList.contains('hidden')) {
+        controlsReal.update();
+        rendererReal.render(sceneReal, cameraReal);
+        updateLabels(tagsReal, cameraReal, paneReal, currentActiveZodiacIdx);
+      }
+
+      if (!paneCel.classList.contains('hidden')) {
+        controlsCel.update();
+        rendererCel.render(sceneCel, cameraCel);
+        updateLabels(tagsCel, cameraCel, paneCel, currentActiveZodiacIdx);
+      }
+    }
+
+    onResize();
+    syncSimulation();
+    animate(performance.now());
+  </script>
+</body>
+</html>
