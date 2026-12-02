@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Stellarium Web - 互動式全天星圖與天文模擬</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Inter 與 JetBrains Mono (等寬天文數據字體) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #02040a;
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      color: #e2e8f0;
+    }
+    .font-mono-astro {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* 毛玻璃面板樣式 */
+    .stellarium-glass {
+      background: rgba(10, 16, 28, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(100, 160, 220, 0.22);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+    }
+    .stellarium-btn {
+      transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+    }
+    .stellarium-btn:hover {
+      background: rgba(56, 139, 253, 0.22);
+      border-color: rgba(125, 211, 252, 0.55);
+      transform: translateY(-1px);
+    }
+    .stellarium-btn.active {
+      background: rgba(14, 165, 233, 0.32);
+      border-color: rgba(56, 189, 248, 0.85);
+      color: #7dd3fc;
+      box-shadow: 0 0 12px rgba(14, 165, 233, 0.35);
+    }
+    /* 夜視紅光模式濾鏡 (天文觀測專用) */
+    body.night-mode {
+      filter: sepia(100%) hue-rotate(-50deg) saturate(550%) brightness(0.75) contrast(1.15);
+    }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 3px;
+    }
+    /* 準星動畫 */
+    @keyframes pulseReticle {
+      0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.9; }
+      50% { transform: scale(1.08) rotate(45deg); opacity: 1; }
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- 主天球畫布 -->
+  <canvas id="skyCanvas" class="block w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+
+  <!-- 左上角：Stellarium 經典天體資訊檢視面板 (預設隱藏，點擊天體時顯示) -->
+  <div id="infoPanel" class="hidden fixed top-3 left-3 z-20 max-w-[330px] sm:max-w-[380px] p-3.5 rounded-xl stellarium-glass pointer-events-auto transition-opacity duration-200">
+    <div class="flex items-start justify-between gap-2 border-b border-cyan-500/25 pb-2 mb-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="infoBadge" class="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono-astro">恆星</span>
+          <h2 id="infoTitle" class="text-base sm:text-lg font-bold tracking-wide text-emerald-300 drop-shadow">天狼星 Sirius</h2>
+        </div>
+        <p id="infoSubtitle" class="text-xs text-cyan-200/80 mt-0.5">大犬座 α (Alpha Canis Majoris)</p>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="btnCenterTarget" title="置中並追蹤目標 (Space)" class="p-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/30 text-xs flex items-center gap-1">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
+          <span class="hidden sm:inline">追蹤</span>
+        </button>
+        <button id="btnCloseInfo" title="取消選取 (Esc)" class="p-1.5 rounded-lg hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 text-xs">
+          ✕
+        </button>
+      </div>
+    </div>
+    <!-- 經典天文綠/青色等寬數據欄位 -->
+    <div id="infoDetails" class="font-mono-astro text-[11px] sm:text-xs leading-relaxed space-y-1 text-emerald-200/95">
+      <!-- 動態填入 -->
+    </div>
+  </div>
+
+  <!-- 右上角：快速搜尋與觀測地點按鈕列 -->
+  <div class="fixed top-3 right-3 z-20 flex flex-col items-end gap-2">
+    <div class="flex items-center gap-2">
+      <!-- 搜尋按鈕 -->
+      <button id="btnToggleSearch" class="stellarium-glass stellarium-btn px-3 py-2 rounded-xl flex items-center gap-2 text-xs sm:text-sm text-slate-100">
+        <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <span class="hidden sm:inline">搜尋天體</span>
+        <kbd class="hidden md:inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-600/50">Ctrl+F</kbd>
+      </button>
+
+      <!-- 地點設定按鈕 -->
+      <button id="btnToggleLocation" class="stellarium-glass stellarium-btn px-3 py-2 rounded-xl flex items-center gap-2 text-xs sm:text-sm text-slate-100">
+        <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>
+        </svg>
+        <span id="topLocationLabel">台灣新竹</span>
+      </button>
+    </div>
+
+    <!-- 搜尋浮動視窗 -->
+    <div id="searchModal" class="hidden w-72 sm:w-80 rounded-xl stellarium-glass p-3 shadow-2xl">
+      <div class="relative">
+        <input id="searchInput" type="text" placeholder="輸入星名、行星、梅西耶天體或星座..." class="w-full bg-slate-950/80 border border-cyan-500/40 rounded-lg px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400" />
+        <button id="btnCloseSearch" class="absolute right-2.5 top-2 text-slate-400 hover:text-white text-xs">✕</button>
+      </div>
+      <div id="searchResults" class="mt-2 max-h-56 overflow-y-auto divide-y divide-slate-700/40 text-xs">
+        <!-- 動態搜尋結果 -->
+      </div>
+    </div>
+
+    <!-- 地點設定浮動視窗 -->
+    <div id="locationModal" class="hidden w-72 sm:w-80 rounded-xl stellarium-glass p-3.5 shadow-2xl text-xs">
+      <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700/60">
+        <span class="font-semibold text-amber-300 flex items-center gap-1.5">
+          <span>🌍</span> 觀測地點與座標設定
+        </span>
+        <button id="btnCloseLocation" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 mb-3" id="cityPresets">
+        <!-- 預設城市按鈕 -->
+      </div>
+      <div class="space-y-2 border-t border-slate-700/60 pt-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-0.5">緯度 Lat (°N/+)</label>
+            <input id="inputLat" type="number" step="0.01" min="-90" max="90" class="w-full bg-slate-950/80 border border-slate-600/60 rounded px-2 py-1 font-mono-astro text-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-0.5">經度 Lon (°E/+)</label>
+            <input id="inputLon" type="number" step="0.01" min="-180" max="180" class="w-full bg-slate-950/80 border border-slate-600/60 rounded px-2 py-1 font-mono-astro text-white" />
+          </div>
+        </div>
+        <button id="btnApplyCoords" class="w-full py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 font-medium transition">
+          套用自訂經緯度
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 左下角：Stellarium 經典狀態列 (地點、經緯度、FOV 視場角、FPS) -->
+  <div id="statusBar" class="fixed bottom-16 sm:bottom-3 left-3 z-10 pointer-events-none font-mono-astro text-[10px] sm:text-xs text-slate-300/85 bg-slate-950/45 px-2.5 py-1 rounded-lg border border-slate-700/30 backdrop-blur-sm">
+    <span id="statusLocation">台灣新竹 (24.80°N, 120.97°E)</span>
+    <span class="mx-1.5 text-slate-500">|</span>
+    <span id="statusFov">FOV 65.0°</span>
+    <span class="mx-1.5 text-slate-500">|</span>
+    <span id="statusFps">60 FPS</span>
+  </div>
+
+  <!-- 右下角：Stellarium 經典時間與日期控制面板 -->
+  <div id="timeBar" class="fixed bottom-16 sm:bottom-3 right-3 z-20 stellarium-glass rounded-xl px-2.5 py-1.5 flex flex-col items-end gap-1">
+    <div class="flex items-center gap-1.5 font-mono-astro text-xs sm:text-sm text-cyan-200">
+      <span id="simDateStr">2026-12-02</span>
+      <span id="simTimeStr" class="font-semibold text-white">21:00:00</span>
+      <span id="simSpeedBadge" class="text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">1x</span>
+    </div>
+    <!-- 時間控制按鈕列 -->
+    <div class="flex items-center gap-1 text-xs">
+      <button id="btnTimeRev" title="時間倒轉加速" class="stellarium-btn px-1.5 py-1 rounded-md border border-slate-600/40 text-slate-200">⏪</button>
+      <button id="btnTimePlayPause" title="暫停 / 播放 (K)" class="stellarium-btn px-2 py-1 rounded-md border border-slate-600/40 text-cyan-300 font-bold">⏸</button>
+      <button id="btnTimeNow" title="回到現在真實時間" class="stellarium-btn px-2 py-1 rounded-md border border-slate-600/40 text-emerald-300 text-[11px]">現在</button>
+      <button id="btnTimeFwd" title="時間快轉加速 (L)" class="stellarium-btn px-1.5 py-1 rounded-md border border-slate-600/40 text-slate-200">⏩</button>
+      <div class="h-3.5 w-[1px] bg-slate-600/50 mx-0.5"></div>
+      <button id="btnJumpSunset" title="跳轉至今日日落" class="stellarium-btn px-1.5 py-1 rounded-md border border-slate-600/40 text-amber-300 text-[10px]">日落</button>
+      <button id="btnJumpMidnight" title="跳轉至子夜星空" class="stellarium-btn px-1.5 py-1 rounded-md border border-slate-600/40 text-indigo-300 text-[10px]">午夜</button>
+      <button id="btnJumpSunrise" title="跳轉至明日日出" class="stellarium-btn px-1.5 py-1 rounded-md border border-slate-600/40 text-orange-300 text-[10px]">日出</button>
+    </div>
+  </div>
+
+  <!-- 底部中央：Stellarium 經典視覺圖層懸浮工具列 -->
+  <div id="bottomToolbar" class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 stellarium-glass rounded-2xl px-2 py-1.5 flex items-center gap-1 sm:gap-1.5 max-w-[96vw] overflow-x-auto">
+    <!-- 星座連線 -->
+    <button id="toggleConstLines" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="星座連線 (C)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="5" cy="6" r="1.5" fill="currentColor"/><circle cx="12" cy="4" r="1.5" fill="currentColor"/>
+        <circle cx="19" cy="9" r="1.5" fill="currentColor"/><circle cx="15" cy="18" r="1.5" fill="currentColor"/>
+        <circle cx="6" cy="16" r="1.5" fill="currentColor"/>
+        <path d="M5 6L12 4L19 9L15 18L6 16Z"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">星座連線</span>
+    </button>
+
+    <!-- 星座名稱 -->
+    <button id="toggleConstLabels" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="星座名稱 (V)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M4 7V4h16v3M9 20h6M12 4v16"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">星座名稱</span>
+    </button>
+
+    <!-- 星座繪圖 / 藝術線稿 -->
+    <button id="toggleConstArt" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="星座藝術圖騰 (R)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M12 2l2.4 7.4h7.6l-6.2 4.5 2.4 7.4-6.2-4.5-6.2 4.5 2.4-7.4-6.2-4.5h7.6z"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">星座繪圖</span>
+    </button>
+
+    <div class="h-6 w-[1px] bg-slate-600/40 mx-0.5"></div>
+
+    <!-- 赤道座標網格 -->
+    <button id="toggleEqGrid" class="stellarium-btn flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="赤道座標網格 (E)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(-23.5 12 12)"/>
+        <path d="M12 3v18"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">赤道網格</span>
+    </button>
+
+    <!-- 地平座標網格 -->
+    <button id="toggleAzGrid" class="stellarium-btn flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="地平座標網格 (Z)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><ellipse cx="12" cy="12" rx="3.5" ry="9"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">地平網格</span>
+    </button>
+
+    <div class="h-6 w-[1px] bg-slate-600/40 mx-0.5"></div>
+
+    <!-- 地景地平線 -->
+    <button id="toggleLandscape" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="地景地平線 (G)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="m3 18 5-7 4 5 3-4 6 6H3z"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">地景地平</span>
+    </button>
+
+    <!-- 大氣層與日夜光影 -->
+    <button id="toggleAtmosphere" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="大氣層光影 (A)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">大氣層</span>
+    </button>
+
+    <!-- 深空天體與星雲 -->
+    <button id="toggleDso" class="stellarium-btn active flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="深空天體與星雲 (D)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-30 12 12)"/>
+        <circle cx="12" cy="12" r="2" fill="currentColor"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap">深空天體</span>
+    </button>
+
+    <div class="h-6 w-[1px] bg-slate-600/40 mx-0.5"></div>
+
+    <!-- 夜視紅光模式 -->
+    <button id="toggleNightMode" class="stellarium-btn flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border border-transparent min-w-[46px]" title="天文夜視紅光模式 (N)">
+      <svg class="w-4 h-4 sm:w-5 sm:h-5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+      </svg>
+      <span class="text-[10px] mt-0.5 whitespace-nowrap text-rose-300">夜視紅光</span>
+    </button>
+  </div>
+
+  <!-- 輕量提示吐司 (取代 alert) -->
+  <div id="toastMsg" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-30 opacity-0 transition-opacity duration-300 px-3.5 py-1.5 rounded-full stellarium-glass text-xs text-cyan-200">
+  </div>
+
+<script>
+/**
+ * ============================================================================
+ * Stellarium Web - 互動式全天星圖與天文模擬引擎
+ * 核心技術：
+ * 1. 天文座標轉換：J2000 赤經/赤緯 (RA/Dec) -> 地方恆星時 (LST) -> 時角 (HA) -> 地平座標 (Az/Alt)
+ * 2. 立體投影 (Stereographic Projection)：支援 360° 全天球無死角旋轉與無段 FOV 縮放
+ * 3. 太陽系即時曆法運算：低誤差開普勒軌道根數計算太陽、月球（含月相盈虧）、水金火木土五大行星
+ * 4. 75+ 顆一至三等真實亮星庫、15 組經典星座連線與神話幾何線稿、12 個梅西耶深空天體
+ * ============================================================================
+ */
+
+(function() {
+  'use strict';
+
+  // --- 1. 數學與天文常數工具 ---
+  const DEG2RAD = Math.PI / 180;
+  const RAD2DEG = 180 / Math.PI;
+  const TWO_PI = Math.PI * 2;
+
+  function normAngle360(deg) {
+    deg = deg % 360;
+    return deg < 0 ? deg + 360 : deg;
+  }
+
+  function normAngle180(deg) {
+    deg = normAngle360(deg);
+    return deg > 180 ? deg - 360 : deg;
+  }
+
+  // B-V 色指數轉換為真實恆星光譜 RGB 顏色
+  function bvToColor(bv) {
+    if (bv === undefined || bv === null) bv = 0.0;
+    bv = Math.max(-0.4, Math.min(2.0, bv));
+    let r, g, b;
+    if (bv < 0.0) {
+      const t = (bv + 0.4) / 0.4;
+      r = 155 + 45 * t;
+      g = 180 + 45 * t;
+      b = 255;
+    } else if (bv < 0.4) {
+      const t = bv / 0.4;
+      r = 200 + 55 * t;
+      g = 225 + 30 * t;
+      b = 255;
+    } else if (bv < 1.0) {
+      const t = (bv - 0.4) / 0.6;
+      r = 255;
+      g = 255 - 45 * t;
+      b = 255 - 115 * t;
+    } else {
+      const t = (bv - 1.0) / 1.0;
+      r = 255;
+      g = 210 - 95 * t;
+      b = 140 - 95 * t;
+    }
+    return { r: Math.round(r), g: Math.round(g), b: Math.round(b) };
+  }
+
+  // 格式化赤經 (小時 -> 00h 00m 00s)
+  function formatRA(raHours) {
+    let h = Math.floor(raHours);
+    let mFloat = (raHours - h) * 60;
+    let m = Math.floor(mFloat);
+    let s = ((mFloat - m) * 60).toFixed(1);
+    return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(4, '0')}s`;
+  }
+
+  // 格式化角度 (度 -> +00° 00' 00")
+  function formatDMS(deg, showSign = true) {
+    const sign = deg < 0 ? '-' : (showSign ? '+' : '');
+    const abs = Math.abs(deg);
+    const d = Math.floor(abs);
+    const mFloat = (abs - d) * 60;
+    const m = Math.floor(mFloat);
+    const s = Math.round((mFloat - m) * 60);
+    return `${sign}${String(d).padStart(2, '0')}° ${String(m).padStart(2, '0')}' ${String(s).padStart(2, '0')}"`;
+  }
+
+  // --- 2. 預設城市資料庫 ---
+  const CITIES = [
+    { name: '台灣新竹', lat: 24.80, lon: 120.97 },
+    { name: '台灣台北', lat: 25.03, lon: 121.56 },
+    { name: '台灣台中', lat: 24.15, lon: 120.67 },
+    { name: '台灣高雄', lat: 22.62, lon: 120.30 },
+    { name: '台灣玉山', lat: 23.47, lon: 120.95 },
+    { name: '日本東京', lat: 35.68, lon: 139.76 },
+    { name: '英國格林威治', lat: 51.48, lon: 0.00 },
+    { name: '美國紐約', lat: 40.71, lon: -74.01 }
+  ];
+
+  // --- 3. 75+ 顆真實一至三等亮星資料庫 (RA: 小時, Dec: 度, mag: 視星等, bv: 色指數, dist: 光年) ---
+  const BRIGHT_STARS = [
+    { id: 'SIR', name: '天狼星', en: 'Sirius', bayer: '大犬座 α', ra: 6.7525, dec: -16.7161, mag: -1.46, bv: 0.00, dist: '8.6 光年', spec: 'A1V' },
+    { id: 'CAN', name: '老人星', en: 'Canopus', bayer: '船底座 α', ra: 6.3992, dec: -52.6957, mag: -0.74, bv: 0.15, dist: '310 光年', spec: 'A9II' },
+    { id: 'ARC', name: '大角星', en: 'Arcturus', bayer: '牧夫座 α', ra: 14.2610, dec: 19.1825, mag: -0.05, bv: 1.23, dist: '37 光年', spec: 'K1.5III' },
+    { id: 'RIGK', name: '南門二', en: 'Rigil Kentaurus', bayer: '半人馬座 α', ra: 14.6601, dec: -60.8356, mag: -0.01, bv: 0.71, dist: '4.37 光年', spec: 'G2V' },
+    { id: 'VEG', name: '織女星', en: 'Vega', bayer: '天琴座 α', ra: 18.6156, dec: 38.7837, mag: 0.03, bv: 0.00, dist: '25 光年', spec: 'A0V' },
+    { id: 'CAP', name: '五車二', en: 'Capella', bayer: '御夫座 α', ra: 5.2782, dec: 45.9980, mag: 0.08, bv: 0.80, dist: '43 光年', spec: 'G5III' },
+    { id: 'RIG', name: '參宿七', en: 'Rigel', bayer: '獵戶座 β', ra: 5.2423, dec: -8.2016, mag: 0.13, bv: -0.03, dist: '860 光年', spec: 'B8Ia' },
+    { id: 'PRO', name: '南河三', en: 'Procyon', bayer: '小犬座 α', ra: 7.6550, dec: 5.2250, mag: 0.34, bv: 0.42, dist: '11.5 光年', spec: 'F5IV' },
+    { id: 'ACH', name: '水委一', en: 'Achernar', bayer: '波江座 α', ra: 1.6286, dec: -57.2367, mag: 0.46, bv: -0.16, dist: '139 光年', spec: 'B6Vep' },
+    { id: 'BET', name: '參宿四', en: 'Betelgeuse', bayer: '獵戶座 α', ra: 5.9195, dec: 7.4071, mag: 0.50, bv: 1.85, dist: '548 光年', spec: 'M1Ia' },
+    { id: 'HAD', name: '馬腹一', en: 'Hadar', bayer: '半人馬座 β', ra: 14.0637, dec: -60.3730, mag: 0.61, bv: -0.23, dist: '390 光年', spec: 'B1III' },
+    { id: 'ALT', name: '牛郎星', en: 'Altair', bayer: '天鷹座 α', ra: 19.8464, dec: 8.8683, mag: 0.76, bv: 0.22, dist: '16.7 光年', spec: 'A7V' },
+    { id: 'ACR', name: '十字架二', en: 'Acrux', bayer: '南十字座 α', ra: 12.4433, dec: -63.0991, mag: 0.76, bv: -0.24, dist: '320 光年', spec: 'B0.5IV' },
+    { id: 'ALD', name: '畢宿五', en: 'Aldebaran', bayer: '金牛座 α', ra: 4.5987, dec: 16.5093, mag: 0.86, bv: 1.54, dist: '65 光年', spec: 'K5III' },
+    { id: 'ANT', name: '心宿二', en: 'Antares', bayer: '天蠍座 α', ra: 16.4901, dec: -26.4320, mag: 0.96, bv: 1.83, dist: '550 光年', spec: 'M1.5Iab' },
+    { id: 'SPI', name: '角宿一', en: 'Spica', bayer: '室女座 α', ra: 13.4199, dec: -11.1613, mag: 0.97, bv: -0.23, dist: '250 光年', spec: 'B1III' },
+    { id: 'POLX', name: '北河三', en: 'Pollux', bayer: '雙子座 β', ra: 7.7553, dec: 28.0262, mag: 1.14, bv: 1.00, dist: '34 光年', spec: 'K0III' },
+    { id: 'FOM', name: '北落師門', en: 'Fomalhaut', bayer: '南魚座 α', ra: 22.9608, dec: -29.6222, mag: 1.16, bv: 0.09, dist: '25 光年', spec: 'A3V' },
+    { id: 'DEN', name: '天津四', en: 'Deneb', bayer: '天鵝座 α', ra: 20.6905, dec: 45.2803, mag: 1.25, bv: 0.09, dist: '2615 光年', spec: 'A2Ia' },
+    { id: 'MIM', name: '十字架三', en: 'Mimosa', bayer: '南十字座 β', ra: 12.7953, dec: -59.6888, mag: 1.25, bv: -0.23, dist: '280 光年', spec: 'B0.5III' },
+    { id: 'REG', name: '軒轅十四', en: 'Regulus', bayer: '獅子座 α', ra: 10.1395, dec: 11.9672, mag: 1.35, bv: -0.11, dist: '79 光年', spec: 'B8IVn' },
+    { id: 'ADH', name: '弧矢七', en: 'Adhara', bayer: '大犬座 ε', ra: 6.9771, dec: -28.9721, mag: 1.50, bv: -0.21, dist: '430 光年', spec: 'B2II' },
+    { id: 'CAS', name: '北河二', en: 'Castor', bayer: '雙子座 α', ra: 7.5767, dec: 31.8883, mag: 1.58, bv: 0.03, dist: '51 光年', spec: 'A1V' },
+    { id: 'GAC', name: '十字架一', en: 'Gacrux', bayer: '南十字座 γ', ra: 12.5194, dec: -57.1132, mag: 1.63, bv: 1.59, dist: '88 光年', spec: 'M3.5III' },
+    { id: 'SHA', name: '尾宿八', en: 'Shaula', bayer: '天蠍座 λ', ra: 17.5601, dec: -37.1038, mag: 1.62, bv: -0.22, dist: '570 光年', spec: 'B2IV' },
+    { id: 'BEL', name: '參宿五', en: 'Bellatrix', bayer: '獵戶座 γ', ra: 5.4189, dec: 6.3497, mag: 1.64, bv: -0.22, dist: '250 光年', spec: 'B2III' },
+    { id: 'ELN', name: '五車五', en: 'Elnath', bayer: '金牛座 β', ra: 5.4382, dec: 28.6075, mag: 1.65, bv: -0.13, dist: '134 光年', spec: 'B7III' },
+    { id: 'ALN', name: '參宿二', en: 'Alnilam', bayer: '獵戶座 ε', ra: 5.6036, dec: -1.2019, mag: 1.69, bv: -0.18, dist: '2000 光年', spec: 'B0Ia' },
+    { id: 'ALNI', name: '參宿一', en: 'Alnitak', bayer: '獵戶座 ζ', ra: 5.6793, dec: -1.9426, mag: 1.77, bv: -0.21, dist: '1260 光年', spec: 'O9.7Ib' },
+    { id: 'ALI', name: '玉衡', en: 'Alioth', bayer: '大熊座 ε', ra: 12.9005, dec: 55.9598, mag: 1.77, bv: -0.02, dist: '83 光年', spec: 'A1III' },
+    { id: 'DUB', name: '天樞', en: 'Dubhe', bayer: '大熊座 α', ra: 11.0621, dec: 61.7510, mag: 1.79, bv: 1.07, dist: '123 光年', spec: 'K0III' },
+    { id: 'MIR', name: '天船三', en: 'Mirfak', bayer: '英仙座 α', ra: 3.4054, dec: 49.8612, mag: 1.80, bv: 0.48, dist: '510 光年', spec: 'F5Ib' },
+    { id: 'WEZ', name: '弧矢一', en: 'Wezen', bayer: '大犬座 δ', ra: 7.1398, dec: -26.3932, mag: 1.83, bv: 0.68, dist: '1600 光年', spec: 'F8Ia' },
+    { id: 'SAR', name: '尾宿五', en: 'Sargas', bayer: '天蠍座 θ', ra: 17.6219, dec: -42.9978, mag: 1.86, bv: 0.40, dist: '300 光年', spec: 'F1II' },
+    { id: 'KAU', name: '箕宿三', en: 'Kaus Australis', bayer: '人馬座 ε', ra: 18.4029, dec: -34.3846, mag: 1.85, bv: -0.03, dist: '143 光年', spec: 'B9.5III' },
+    { id: 'ALC', name: '搖光', en: 'Alkaid', bayer: '大熊座 η', ra: 13.7923, dec: 49.3133, mag: 1.86, bv: -0.19, dist: '104 光年', spec: 'B3V' },
+    { id: 'MENK', name: '五車三', en: 'Menkalinan', bayer: '御夫座 β', ra: 5.9921, dec: 44.9474, mag: 1.90, bv: 0.03, dist: '81 光年', spec: 'A1mIV' },
+    { id: 'ALH', name: '井宿三', en: 'Alhena', bayer: '雙子座 γ', ra: 6.6285, dec: 16.3993, mag: 1.93, bv: 0.00, dist: '109 光年', spec: 'A1.5IV' },
+    { id: 'POL', name: '北極星 (勾陳一)', en: 'Polaris', bayer: '小熊座 α', ra: 2.5303, dec: 89.2641, mag: 1.98, bv: 0.60, dist: '433 光年', spec: 'F7Ib' },
+    { id: 'MUR', name: '軍市一', en: 'Mirzam', bayer: '大犬座 β', ra: 6.3783, dec: -17.9559, mag: 1.98, bv: -0.23, dist: '500 光年', spec: 'B1II' },
+    { id: 'ALP', name: '星宿一', en: 'Alphard', bayer: '長蛇座 α', ra: 9.4598, dec: -8.6586, mag: 1.99, bv: 1.44, dist: '177 光年', spec: 'K3II' },
+    { id: 'HAM', name: '婁宿三', en: 'Hamal', bayer: '白羊座 α', ra: 2.1195, dec: 23.4624, mag: 2.00, bv: 1.15, dist: '66 光年', spec: 'K2III' },
+    { id: 'ALG', name: '大陵五', en: 'Algol', bayer: '英仙座 β', ra: 3.1361, dec: 40.9556, mag: 2.12, bv: -0.05, dist: '90 光年', spec: 'B8V' },
+    { id: 'DENB', name: '五帝座一', en: 'Denebola', bayer: '獅子座 β', ra: 11.8177, dec: 14.5721, mag: 2.14, bv: 0.09, dist: '36 光年', spec: 'A3V' },
+    { id: 'ALPHER', name: '壁宿二', en: 'Alpheratz', bayer: '仙女座 α', ra: 0.1398, dec: 29.0904, mag: 2.06, bv: -0.11, dist: '97 光年', spec: 'B8IV' },
+    { id: 'MIRACH', name: '奎宿九', en: 'Mirach', bayer: '仙女座 β', ra: 1.1622, dec: 35.6206, mag: 2.05, bv: 1.58, dist: '197 光年', spec: 'M0III' },
+    { id: 'ALMACH', name: '天大將軍一', en: 'Almach', bayer: '仙女座 γ', ra: 2.0650, dec: 42.3297, mag: 2.10, bv: 1.37, dist: '350 光年', spec: 'K3IIb' },
+    { id: 'SAIPH', name: '參宿六', en: 'Saiph', bayer: '獵戶座 κ', ra: 5.7959, dec: -9.6696, mag: 2.09, bv: -0.17, dist: '650 光年', spec: 'B0.5Ia' },
+    { id: 'MINT', name: '參宿三', en: 'Mintaka', bayer: '獵戶座 δ', ra: 5.5334, dec: -0.2991, mag: 2.23, bv: -0.22, dist: '1200 光年', spec: 'O9.5II' },
+    { id: 'KOCH', name: '帝星 (北極二)', en: 'Kochab', bayer: '小熊座 β', ra: 14.8451, dec: 74.1555, mag: 2.08, bv: 1.47, dist: '131 光年', spec: 'K4III' },
+    { id: 'MIZ', name: '開陽', en: 'Mizar', bayer: '大熊座 ζ', ra: 13.3987, dec: 54.9254, mag: 2.23, bv: 0.02, dist: '83 光年', spec: 'A2Vp' },
+    { id: 'MER', name: '天璇', en: 'Merak', bayer: '大熊座 β', ra: 11.0307, dec: 56.3824, mag: 2.37, bv: -0.02, dist: '80 光年', spec: 'A1IV' },
+    { id: 'PHE', name: '天璣', en: 'Phecda', bayer: '大熊座 γ', ra: 11.8972, dec: 53.6948, mag: 2.44, bv: 0.00, dist: '83 光年', spec: 'A0Ve' },
+    { id: 'MEG', name: '天權', en: 'Megrez', bayer: '大熊座 δ', ra: 12.2570, dec: 57.0326, mag: 3.31, bv: 0.08, dist: '81 光年', spec: 'A3V' },
+    { id: 'SCHED', name: '王良四', en: 'Schedar', bayer: '仙后座 α', ra: 0.6751, dec: 56.5373, mag: 2.23, bv: 1.17, dist: '228 光年', spec: 'K0IIIa' },
+    { id: 'CAPH', name: '王良一', en: 'Caph', bayer: '仙后座 β', ra: 0.1529, dec: 59.1498, mag: 2.27, bv: 0.34, dist: '55 光年', spec: 'F2III' },
+    { id: 'NAVI', name: '策', en: 'Navi', bayer: '仙后座 γ', ra: 0.9451, dec: 60.7167, mag: 2.47, bv: -0.15, dist: '550 光年', spec: 'B0.5IVe' },
+    { id: 'RUCH', name: '閣道三', en: 'Ruchbah', bayer: '仙后座 δ', ra: 1.4303, dec: 60.2353, mag: 2.68, bv: 0.13, dist: '99 光年', spec: 'A5Vv' },
+    { id: 'SEGIN', name: '閣道二', en: 'Segin', bayer: '仙后座 ε', ra: 1.9066, dec: 63.6701, mag: 3.37, bv: -0.15, dist: '440 光年', spec: 'B3Vp' },
+    { id: 'SADR', name: '天津一', en: 'Sadr', bayer: '天鵝座 γ', ra: 20.3705, dec: 40.2567, mag: 2.20, bv: 0.68, dist: '1800 光年', spec: 'F8Ib' },
+    { id: 'GIEN', name: '天津九', en: 'Gienah', bayer: '天鵝座 ε', ra: 20.7702, dec: 33.9703, mag: 2.46, bv: 1.03, dist: '73 光年', spec: 'K0III' },
+    { id: 'FAW', name: '天津二', en: 'Fawaris', bayer: '天鵝座 δ', ra: 19.7496, dec: 45.1308, mag: 2.87, bv: -0.03, dist: '165 光年', spec: 'B9.5IV' },
+    { id: 'ALBI', name: '輦道增七', en: 'Albireo', bayer: '天鵝座 β', ra: 19.5120, dec: 27.9597, mag: 3.08, bv: 1.13, dist: '430 光年', spec: 'K3II' },
+    { id: 'ALGIE', name: '軒轅十二', en: 'Algieba', bayer: '獅子座 γ', ra: 10.3329, dec: 19.8415, mag: 2.28, bv: 1.15, dist: '130 光年', spec: 'K1III' },
+    { id: 'ZOS', name: '太微右垣五', en: 'Zosma', bayer: '獅子座 δ', ra: 11.2351, dec: 20.5237, mag: 2.56, bv: 0.12, dist: '58 光年', spec: 'A4V' },
+    { id: 'CHER', name: '太微右垣四', en: 'Chertan', bayer: '獅子座 θ', ra: 11.2373, dec: 15.4296, mag: 3.34, bv: -0.01, dist: '165 光年', spec: 'A2V' },
+    { id: 'RASAL', name: '候', en: 'Rasalhague', bayer: '蛇夫座 α', ra: 17.5822, dec: 12.5600, mag: 2.07, bv: 0.15, dist: '49 光年', spec: 'A5III' },
+    { id: 'MARK', name: '室宿一', en: 'Markab', bayer: '飛馬座 α', ra: 23.0793, dec: 15.2053, mag: 2.49, bv: -0.04, dist: '133 光年', spec: 'B9III' },
+    { id: 'SCHEA', name: '室宿二', en: 'Scheat', bayer: '飛馬座 β', ra: 23.0629, dec: 28.0828, mag: 2.42, bv: 1.67, dist: '196 光年', spec: 'M2.5II' },
+    { id: 'ALGEN', name: '壁宿一', en: 'Algenib', bayer: '飛馬座 γ', ra: 0.2206, dec: 15.1836, mag: 2.83, bv: -0.23, dist: '390 光年', spec: 'B2IV' },
+    { id: 'ENIF', name: '危宿三', en: 'Enif', bayer: '飛馬座 ε', ra: 21.7364, dec: 9.8750, mag: 2.39, bv: 1.52, dist: '690 光年', spec: 'K2Ib' },
+    { id: 'ALPHC', name: '貫索四', en: 'Alphecca', bayer: '北冕座 α', ra: 15.5781, dec: 26.7147, mag: 2.23, bv: -0.02, dist: '75 光年', spec: 'A0V' },
+    { id: 'DSCH', name: '房宿三', en: 'Dschubba', bayer: '天蠍座 δ', ra: 16.0056, dec: -22.6217, mag: 2.32, bv: -0.12, dist: '440 光年', spec: 'B0.3IV' },
+    { id: 'ACRAB', name: '房宿四', en: 'Acrab', bayer: '天蠍座 β', ra: 16.0906, dec: -19.8055, mag: 2.62, bv: -0.07, dist: '400 光年', spec: 'B1V' },
+    { id: 'PHER', name: '太子', en: 'Pherkad', bayer: '小熊座 γ', ra: 15.3455, dec: 71.8340, mag: 3.05, bv: 0.05, dist: '487 光年', spec: 'A3Iab' },
+    { id: 'SUL', name: '漸台二', en: 'Sulafat', bayer: '天琴座 γ', ra: 18.9824, dec: 32.6896, mag: 3.24, bv: -0.05, dist: '620 光年', spec: 'B9III' },
+    { id: 'SHEL', name: '漸台三', en: 'Sheliak', bayer: '天琴座 β', ra: 18.8347, dec: 33.3627, mag: 3.45, bv: 0.00, dist: '960 光年', spec: 'B7Ve' },
+    { id: 'TAR', name: '河鼓三', en: 'Tarazed', bayer: '天鷹座 γ', ra: 19.7710, dec: 10.6133, mag: 2.72, bv: 1.52, dist: '395 光年', spec: 'K3II' },
+    { id: 'ALSH', name: '河鼓一', en: 'Alshain', bayer: '天鷹座 β', ra: 19.9219, dec: 6.4068, mag: 3.71, bv: 0.86, dist: '45 光年', spec: 'G8IV' },
+    { id: 'ALUD', name: '弧矢二', en: 'Aludra', bayer: '大犬座 η', ra: 7.4016, dec: -29.3031, mag: 2.45, bv: -0.08, dist: '2000 光年', spec: 'B5Ia' },
+    { id: 'NUN', name: '斗宿四', en: 'Nunki', bayer: '人馬座 σ', ra: 18.9211, dec: -26.2967, mag: 2.02, bv: -0.22, dist: '228 光年', spec: 'B2.5V' },
+    { id: 'SADB', name: '虛宿一', en: 'Sadalsuud', bayer: '寶瓶座 β', ra: 21.5260, dec: -5.5712, mag: 2.91, bv: 0.83, dist: '540 光年', spec: 'G0Ib' }
+  ];
+
+  // 建立快速星表索引
+  const STAR_MAP = {};
+  BRIGHT_STARS.forEach(s => STAR_MAP[s.id] = s);
+
+  // --- 4. 星座連線與神話藝術輪廓資料庫 ---
+  const CONSTELLATIONS = [
+    {
+      abbr: 'UMa', name: '大熊座', en: 'Ursa Major',
+      lines: [['DUB','MER'],['MER','PHE'],['PHE','MEG'],['MEG','DUB'],['MEG','ALI'],['ALI','MIZ'],['MIZ','ALC']],
+      art: [[11.06,61.75],[11.03,56.38],[11.89,53.69],[12.25,57.03],[12.90,55.96],[13.39,54.92],[13.79,49.31],[12.8,51.0],[11.5,48.0],[10.2,52.0],[9.8,60.5],[11.06,61.75]]
+    },
+    {
+      abbr: 'UMi', name: '小熊座', en: 'Ursa Minor',
+      lines: [['POL','KOCH'],['KOCH','PHER'],['PHER','POL']],
+      art: [[2.53,89.26],[14.84,74.15],[15.34,71.83],[16.2,76.0],[15.5,82.0],[2.53,89.26]]
+    },
+    {
+      abbr: 'Ori', name: '獵戶座', en: 'Orion',
+      lines: [['BET','BEL'],['BEL','MINT'],['MINT','ALN'],['ALN','ALNI'],['ALNI','BET'],['MINT','RIG'],['ALNI','SAIPH'],['RIG','SAIPH']],
+      art: [[5.92,7.41],[5.42,6.35],[5.53,-0.30],[5.24,-8.20],[5.80,-9.67],[5.68,-1.94],[5.92,7.41],[5.65,10.5],[5.42,6.35]]
+    },
+    {
+      abbr: 'Cas', name: '仙后座', en: 'Cassiopeia',
+      lines: [['CAPH','SCHED'],['SCHED','NAVI'],['NAVI','RUCH'],['RUCH','SEGIN']],
+      art: [[0.15,59.15],[0.67,56.54],[0.94,60.72],[1.43,60.23],[1.90,63.67],[1.2,66.0],[0.3,64.0],[0.15,59.15]]
+    },
+    {
+      abbr: 'Cyg', name: '天鵝座', en: 'Cygnus',
+      lines: [['DEN','SADR'],['SADR','ALBI'],['FAW','SADR'],['SADR','GIEN']],
+      art: [[20.69,45.28],[20.37,40.26],[19.51,27.96],[20.37,40.26],[19.75,45.13],[19.1,49.0],[20.37,40.26],[20.77,33.97],[21.3,30.0]]
+    },
+    {
+      abbr: 'Lyr', name: '天琴座', en: 'Lyra',
+      lines: [['VEG','SHEL'],['VEG','SUL'],['SHEL','SUL']],
+      art: [[18.61,38.78],[18.83,33.36],[18.98,32.69],[18.61,38.78]]
+    },
+    {
+      abbr: 'Aql', name: '天鷹座', en: 'Aquila',
+      lines: [['TAR','ALT'],['ALT','ALSH']],
+      art: [[19.77,10.61],[19.85,8.87],[19.92,6.41],[19.3,3.0],[19.85,8.87],[20.3,13.0]]
+    },
+    {
+      abbr: 'Sco', name: '天蠍座', en: 'Scorpius',
+      lines: [['ACRAB','DSCH'],['DSCH','ANT'],['ANT','SAR'],['SAR','SHA']],
+      art: [[16.09,-19.81],[16.00,-22.62],[16.49,-26.43],[17.62,-43.00],[17.56,-37.10]]
+    },
+    {
+      abbr: 'Leo', name: '獅子座', en: 'Leo',
+      lines: [['REG','ALGIE'],['ALGIE','ZOS'],['ZOS','DENB'],['DENB','CHER'],['CHER','REG']],
+      art: [[10.14,11.97],[10.33,19.84],[10.1,24.0],[9.7,22.0],[10.33,19.84],[11.23,20.52],[11.82,14.57],[11.24,15.43],[10.14,11.97]]
+    },
+    {
+      abbr: 'Gem', name: '雙子座', en: 'Gemini',
+      lines: [['CAS','POLX'],['POLX','ALH']],
+      art: [[7.58,31.89],[7.75,28.03],[6.63,16.40],[6.3,22.0],[7.58,31.89]]
+    },
+    {
+      abbr: 'Tau', name: '金牛座', en: 'Taurus',
+      lines: [['ALD','ELN']],
+      art: [[4.60,16.51],[5.44,28.61],[4.9,22.0],[4.60,16.51]]
+    },
+    {
+      abbr: 'CMa', name: '大犬座', en: 'Canis Major',
+      lines: [['SIR','MUR'],['SIR','WEZ'],['WEZ','ADH'],['WEZ','ALUD']],
+      art: [[6.75,-16.72],[6.38,-17.96],[7.14,-26.39],[6.98,-28.97],[7.14,-26.39],[7.40,-29.30]]
+    },
+    {
+      abbr: 'Peg', name: '飛馬座', en: 'Pegasus',
+      lines: [['MARK','SCHEA'],['SCHEA','ALPHER'],['ALPHER','ALGEN'],['ALGEN','MARK'],['MARK','ENIF']],
+      art: [[23.08,15.21],[23.06,28.08],[0.14,29.09],[0.22,15.18],[23.08,15.21],[21.74,9.88]]
+    },
+    {
+      abbr: 'And', name: '仙女座', en: 'Andromeda',
+      lines: [['ALPHER','MIRACH'],['MIRACH','ALMACH']],
+      art: [[0.14,29.09],[1.16,35.62],[2.06,42.33]]
+    },
+    {
+      abbr: 'Aur', name: '御夫座', en: 'Auriga',
+      lines: [['CAP','MENK'],['MENK','ELN'],['ELN','CAP']],
+      art: [[5.28,46.00],[5.99,44.95],[5.44,28.61],[4.95,33.16],[5.28,46.00]]
+    },
+    {
+      abbr: 'Cru', name: '南十字座', en: 'Crux',
+      lines: [['GAC','ACR'],['MIM','ACR']],
+      art: [[12.52,-57.11],[12.44,-63.10],[12.79,-59.69],[12.25,-58.75]]
+    }
+  ];
+
+  // --- 5. 深空天體 (梅西耶星表 DSO) ---
+  const DEEP_SKY_OBJECTS = [
+    { id: 'M31', name: '仙女座星系', en: 'Andromeda Galaxy', type: '螺旋星系', ra: 0.7123, dec: 41.2689, mag: 3.44, dist: '254 萬光年', size: 178 },
+    { id: 'M42', name: '獵戶座大星雲', en: 'Orion Nebula', type: '發射星雲', ra: 5.5881, dec: -5.3911, mag: 4.00, dist: '1,344 光年', size: 65 },
+    { id: 'M45', name: '昴宿星團 (七姊妹)', en: 'Pleiades', type: '疏散星團', ra: 3.7833, dec: 24.1167, mag: 1.60, dist: '444 光年', size: 110 },
+    { id: 'M13', name: '武仙座球狀星團', en: 'Hercules Cluster', type: '球狀星團', ra: 16.6949, dec: 36.4613, mag: 5.80, dist: '22,200 光年', size: 20 },
+    { id: 'M44', name: '鬼宿星團 (蜂巢)', en: 'Beehive Cluster', type: '疏散星團', ra: 8.6733, dec: 19.6667, mag: 3.70, dist: '577 光年', size: 95 },
+    { id: 'M57', name: '環狀星雲', en: 'Ring Nebula', type: '行星狀星雲', ra: 18.8931, dec: 33.0291, mag: 8.80, dist: '2,300 光年', size: 1.4 },
+    { id: 'M8', name: '礁湖星雲', en: 'Lagoon Nebula', type: '發射星雲', ra: 18.0633, dec: -24.3867, mag: 6.00, dist: '4,100 光年', size: 90 },
+    { id: 'M20', name: '三裂星雲', en: 'Trifid Nebula', type: '發射/反射星雲', ra: 18.0433, dec: -23.0300, mag: 6.30, dist: '5,200 光年', size: 28 },
+    { id: 'M51', name: '渦狀星系', en: 'Whirlpool Galaxy', type: '螺旋星系', ra: 13.4978, dec: 47.1952, mag: 8.40, dist: '2,300 萬光年', size: 11 },
+    { id: 'M1', name: '蟹狀星雲', en: 'Crab Nebula', type: '超新星殘骸', ra: 5.5755, dec: 22.0145, mag: 8.40, dist: '6,500 光年', size: 6 },
+    { id: 'NGC5139', name: '半人馬座 ω 星團', en: 'Omega Centauri', type: '球狀星團', ra: 13.4464, dec: -47.4794, mag: 3.90, dist: '15,800 光年', size: 36 },
+    { id: 'LMC', name: '大麥哲倫星系', en: 'Large Magellanic Cloud', type: '不規則星系', ra: 5.3928, dec: -69.7561, mag: 0.90, dist: '163,000 光年', size: 650 }
+  ];
+
+  // --- 6. 產生擬真背景星海 (850 顆隨機暗星 + 銀河帶密集星群) ---
+  const BACKGROUND_STARS = [];
+  (function generateBackgroundStars() {
+    let seed = 4219;
+    function rand() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+    // 均勻分布暗星 (3.6 ~ 6.2 等)
+    for (let i = 0; i < 650; i++) {
+      const ra = rand() * 24;
+      const u = rand() * 2 - 1;
+      const dec = Math.asin(u) * RAD2DEG;
+      const mag = 3.6 + rand() * 2.5;
+      const bv = -0.1 + rand() * 1.4;
+      BACKGROUND_STARS.push({ ra, dec, mag, color: bvToColor(bv) });
+    }
+    // 沿銀道面模擬銀河微光星點
+    for (let i = 0; i < 380; i++) {
+      const l = rand() * 360 * DEG2RAD;
+      const b = ((rand() + rand() + rand()) / 3 - 0.5) * 26 * DEG2RAD;
+      // 銀道座標轉赤道座標 (北銀極 RA=192.85°, Dec=27.13°)
+      const raNGP = 192.8595 * DEG2RAD;
+      const decNGP = 27.1284 * DEG2RAD;
+      const l0 = 122.932 * DEG2RAD;
+      const sinDec = Math.sin(b) * Math.sin(decNGP) + Math.cos(b) * Math.cos(decNGP) * Math.cos(l0 - l);
+      const dec = Math.asin(Math.max(-1, Math.min(1, sinDec)));
+      const y = Math.cos(b) * Math.sin(l0 - l);
+      const x = Math.sin(b) * Math.cos(decNGP) - Math.cos(b) * Math.sin(decNGP) * Math.cos(l0 - l);
+      const ra = normAngle360((raNGP + Math.atan2(y, x)) * RAD2DEG) / 15;
+      const mag = 4.5 + rand() * 2.2;
+      BACKGROUND_STARS.push({ ra, dec: dec * RAD2DEG, mag, color: bvToColor(0.2 + rand() * 0.6), isMilkyWay: true });
+    }
+  })();
+
+  // --- 7. 天文曆法運算引擎 (儒略日、恆星時、太陽、月球、行星位置) ---
+  function getJulianDate(date) {
+    return (date.getTime() / 86400000) + 2440587.5;
+  }
+
+  // 計算地方平恆星時 (LST，單位：小時 0~24)
+  function getLocalSiderealTime(jd, lonDeg) {
+    const d = jd - 2451545.0;
+    const gmst = 18.697374558 + 24.06570982441908 * d;
+    const lst = (gmst + lonDeg / 15.0) % 24;
+    return lst < 0 ? lst + 24 : lst;
+  }
+
+  // 計算太陽天球座標 (RA 小時, Dec 度)
+  function getSunPosition(jd) {
+    const d = jd - 2451545.0;
+    const g = normAngle360(357.529 + 0.98560028 * d) * DEG2RAD;
+    const q = normAngle360(280.459 + 0.98564736 * d);
+    const L = normAngle360(q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG2RAD;
+    const e = (23.439 - 0.00000036 * d) * DEG2RAD;
+    const ra = normAngle360(Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) * RAD2DEG) / 15;
+    const dec = Math.asin(Math.sin(e) * Math.sin(L)) * RAD2DEG;
+    return {
+      id: 'SUN', name: '太陽', en: 'Sun', type: '恆星 (太陽系中心)',
+      ra, dec, mag: -26.74, dist: '1.00 AU (8.3 光分)', eclLon: L * RAD2DEG
+    };
+  }
+
+  // 計算月球天球座標與月相盈虧
+  function getMoonPosition(jd, sunEclLon) {
+    const d = jd - 2451545.0;
+    const L = normAngle360(218.316 + 13.176396 * d);
+    const M = normAngle360(134.963 + 13.064993 * d) * DEG2RAD;
+    const F = normAngle360(93.272 + 13.229350 * d) * DEG2RAD;
+
+    const lon = L + 6.289 * Math.sin(M);
+    const lat = 5.128 * Math.sin(F);
+    const distKm = 385001 - 20905 * Math.cos(M);
+
+    const lonRad = lon * DEG2RAD;
+    const latRad = lat * DEG2RAD;
+    const e = 23.439 * DEG2RAD;
+
+    const ra = normAngle360(Math.atan2(
+      Math.sin(lonRad) * Math.cos(e) - Math.tan(latRad) * Math.sin(e),
+      Math.cos(lonRad)
+    ) * RAD2DEG) / 15;
+    const dec = Math.asin(
+      Math.sin(latRad) * Math.cos(e) + Math.cos(latRad) * Math.sin(e) * Math.sin(lonRad)
+    ) * RAD2DEG;
+
+    // 計算月相角與照度百分比
+    const phaseAngle = normAngle360(lon - sunEclLon);
+    const illumination = (1 - Math.cos(phaseAngle * DEG2RAD)) / 2;
+    let phaseName = '滿月';
+    if (phaseAngle < 22.5 || phaseAngle >= 337.5) phaseName = '新月 (朔)';
+    else if (phaseAngle < 67.5) phaseName = '眉月 (娥眉月)';
+    else if (phaseAngle < 112.5) phaseName = '上弦月';
+    else if (phaseAngle < 157.5) phaseName = '盈凸月';
+    else if (phaseAngle < 202.5) phaseName = '滿月 (望)';
+    else if (phaseAngle < 247.5) phaseName = '虧凸月';
+    else if (phaseAngle < 292.5) phaseName = '下弦月';
+    else phaseName = '殘月';
+
+    return {
+      id: 'MOON', name: '月球', en: 'Moon', type: '衛星 (地球)',
+      ra, dec, mag: -12.7 * illumination - 2.5,
+      dist: `${Math.round(distKm).toLocaleString()} km`,
+      phaseAngle, illumination, phaseName
+    };
+  }
+
+  // 主要行星開普勒軌道根數 (J2000)
+  const PLANET_ELEMENTS = [
+    { id: 'MERCURY', name: '水星', en: 'Mercury', color: '#cbd5e1', baseMag: -0.4,
+      N0: 48.3313, Nd: 3.24587e-5, i0: 7.0047, idot: 5.00e-8, w0: 29.1241, wd: 1.01444e-5,
+      a: 0.387098, e0: 0.205635, ed: 5.59e-10, M0: 168.6562, Md: 4.0923344368 },
+    { id: 'VENUS', name: '金星', en: 'Venus', color: '#fef08a', baseMag: -4.1,
+      N0: 76.6799, Nd: 2.46590e-5, i0: 3.3946, idot: 2.75e-8, w0: 54.8910, wd: 1.38374e-5,
+      a: 0.723330, e0: 0.006773, ed: -1.302e-9, M0: 48.0052, Md: 1.6021302244 },
+    { id: 'MARS', name: '火星', en: 'Mars', color: '#fb923c', baseMag: -1.2,
+      N0: 49.5574, Nd: 2.11081e-5, i0: 1.8497, idot: -1.78e-8, w0: 286.5016, wd: 2.92961e-5,
+      a: 1.523688, e0: 0.093405, ed: 2.516e-9, M0: 18.6021, Md: 0.5240207766 },
+    { id: 'JUPITER', name: '木星', en: 'Jupiter', color: '#fde68a', baseMag: -2.2,
+      N0: 100.4542, Nd: 2.76854e-5, i0: 1.3030, idot: -1.557e-7, w0: 273.8777, wd: 1.64505e-5,
+      a: 5.20256, e0: 0.048498, ed: 4.469e-9, M0: 19.8950, Md: 0.0830853001 },
+    { id: 'SATURN', name: '土星', en: 'Saturn', color: '#fcd34d', baseMag: 0.5,
+      N0: 113.6634, Nd: 2.38980e-5, i0: 2.4886, idot: -1.081e-7, w0: 339.3939, wd: 2.97661e-5,
+      a: 9.55475, e0: 0.055546, ed: -9.499e-9, M0: 316.9670, Md: 0.0334442282 }
+  ];
+
+  // 計算太陽系五大行星地心赤道座標
+  function getPlanetsPositions(jd) {
+    const d = jd - 2451545.0;
+    // 先算地球日心座標
+    const Me = normAngle360(356.0470 + 0.9856002585 * d) * DEG2RAD;
+    const ee = 0.016709 - 1.151e-9 * d;
+    const we = (282.9404 + 4.70935e-5 * d) * DEG2RAD;
+    const Ee = Me + ee * Math.sin(Me) * (1 + ee * Math.cos(Me));
+    const xe0 = Math.cos(Ee) - ee;
+    const ye0 = Math.sqrt(1 - ee * ee) * Math.sin(Ee);
+    const ve = Math.atan2(ye0, xe0);
+    const re = Math.sqrt(xe0 * xe0 + ye0 * ye0);
+    const xe = re * Math.cos(ve + we);
+    const ye = re * Math.sin(ve + we);
+
+    const ecl = 23.4393 * DEG2RAD;
+
+    return PLANET_ELEMENTS.map(p => {
+      const N = (p.N0 + p.Nd * d) * DEG2RAD;
+      const i = (p.i0 + p.idot * d) * DEG2RAD;
+      const w = (p.w0 + p.wd * d) * DEG2RAD;
+      const e = p.e0 + p.ed * d;
+      const M = normAngle360(p.M0 + p.Md * d) * DEG2RAD;
+
+      // 解開普勒方程 E - e*sin(E) = M
+      let E = M + e * Math.sin(M) * (1 + e * Math.cos(M));
+      for (let iter = 0; iter < 4; iter++) {
+        E = E - (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+      }
+
+      const xv = p.a * (Math.cos(E) - e);
+      const yv = p.a * (Math.sqrt(1 - e * e) * Math.sin(E));
+      const v = Math.atan2(yv, xv);
+      const r = Math.sqrt(xv * xv + yv * yv);
+
+      // 日心黃道直角座標
+      const xh = r * (Math.cos(N) * Math.cos(v + w) - Math.sin(N) * Math.sin(v + w) * Math.cos(i));
+      const yh = r * (Math.sin(N) * Math.cos(v + w) + Math.cos(N) * Math.sin(v + w) * Math.cos(i));
+      const zh = r * (Math.sin(v + w) * Math.sin(i));
+
+      // 地心黃道直角座標
+      const xg = xh - xe;
+      const yg = yh - ye;
+      const zg = zh;
+
+      // 轉為地心赤道座標
+      const xeq = xg;
+      const yeq = yg * Math.cos(ecl) - zg * Math.sin(ecl);
+      const zeq = yg * Math.sin(ecl) + zg * Math.cos(ecl);
+
+      const distAU = Math.sqrt(xeq * xeq + yeq * yeq + zeq * zeq);
+      const ra = normAngle360(Math.atan2(yeq, xeq) * RAD2DEG) / 15;
+      const dec = Math.asin(zeq / distAU) * RAD2DEG;
+
+      return {
+        id: p.id, name: p.name, en: p.en, type: '行星 (太陽系)',
+        ra, dec, mag: p.baseMag, color: p.color,
+        dist: `${distAU.toFixed(2)} AU`
+      };
+    });
+  }
+
+  // --- 8. 球面座標轉換與立體投影 (Stereographic Projection) ---
+  // 赤道座標 (RA 小時, Dec 度) -> 地平座標 (Az 度: 北=0, 東=90, 南=180, 西=270; Alt 度: -90~+90)
+  function eqToHor(raHours, decDeg, lstHours, latDeg) {
+    const ha = (lstHours - raHours) * 15 * DEG2RAD;
+    const dec = decDeg * DEG2RAD;
+    const lat = latDeg * DEG2RAD;
+
+    const sinAlt = Math.sin(dec) * Math.sin(lat) + Math.cos(dec) * Math.cos(lat) * Math.cos(ha);
+    const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+
+    const cosAz = (Math.sin(dec) - Math.sin(alt) * Math.sin(lat)) / (Math.cos(alt) * Math.cos(lat) + 1e-12);
+    let az = Math.acos(Math.max(-1, Math.min(1, cosAz)));
+    if (Math.sin(ha) > 0) {
+      az = TWO_PI - az;
+    }
+    return { az: az * RAD2DEG, alt: alt * RAD2DEG };
+  }
+
+  // 地平座標 (Az, Alt) -> 螢幕 2D 座標 (立體投影 Stereographic Projection)
+  function projectHorToScreen(azDeg, altDeg, viewAzDeg, viewAltDeg, fovDeg, width, height) {
+    const az = azDeg * DEG2RAD;
+    const alt = altDeg * DEG2RAD;
+    const az0 = viewAzDeg * DEG2RAD;
+    const alt0 = viewAltDeg * DEG2RAD;
+
+    const dAz = az - az0;
+    const sinAlt = Math.sin(alt);
+    const cosAlt = Math.cos(alt);
+    const sinAlt0 = Math.sin(alt0);
+    const cosAlt0 = Math.cos(alt0);
+
+    // 計算投影中心夾角餘弦
+    const cosC = sinAlt0 * sinAlt + cosAlt0 * cosAlt * Math.cos(dAz);
+    // 排除投影背面奇異點 (背面 > 155 度不繪製避免反向拉伸)
+    if (cosC < -0.88) return null;
+
+    const k = 2 / (1 + cosC);
+    const xNorm = k * cosAlt * Math.sin(dAz);
+    const yNorm = k * (cosAlt0 * sinAlt - sinAlt0 * cosAlt * Math.cos(dAz));
+
+    // 依 FOV 計算像素比例尺
+    const halfFovRad = (fovDeg * 0.5) * DEG2RAD;
+    const scale = (Math.min(width, height) * 0.5) / (2 * Math.tan(halfFovRad * 0.5));
+
+    return {
+      x: width * 0.5 + xNorm * scale,
+      y: height * 0.5 - yNorm * scale,
+      scale
+    };
+  }
+
+  // --- 9. 應用程式全局狀態 ---
+  const state = {
+    // 預設地點：台灣新竹
+    location: { name: '台灣新竹', lat: 24.80, lon: 120.97 },
+    // 預設觀測時間：設定為當天晚上 21:00 以便一開啟就能看到璀璨夜空 (也可一鍵切換至「現在」)
+    simTime: (() => {
+      const now = new Date();
+      now.setHours(21, 0, 0, 0);
+      return now;
+    })(),
+    isPlaying: true,
+    timeSpeed: 1, // 時間流速倍率
+    // 視角狀態：預設朝向南方偏東 (Az 165°, Alt 32°)，正好迎向獵戶座/天狼星/夏季大三角等經典天區
+    viewAz: 165,
+    viewAlt: 32,
+    fov: 68,
+    // 平滑動畫目標視角
+    targetViewAz: null,
+    targetViewAlt: null,
+    targetFov: null,
+    // 圖層開關
+    layers: {
+      constLines: true,
+      constLabels: true,
+      constArt: true,
+      eqGrid: false,
+      azGrid: false,
+      landscape: true,
+      atmosphere: true,
+      dso: true,
+      nightMode: false
+    },
+    // 選取與追蹤天體
+    selectedObject: null,
+    trackingTarget: false,
+    // 螢幕上可點擊天體的快取列表
+    clickableObjects: []
+  };
+
+  // --- 10. DOM 元素參照 ---
+  const canvas = document.getElementById('skyCanvas');
+  const ctx = canvas.getContext('2d');
+  let cw = window.innerWidth;
+  let ch = window.innerHeight;
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    cw = window.innerWidth;
+    ch = window.innerHeight;
+    canvas.width = cw * dpr;
+    canvas.height = ch * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // Toast 訊息提示
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toastMsg');
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2000);
+  }
+
+  // --- 11. 繪圖渲染管線 ---
+  function renderSky(sunHor, atmosphereBrightness) {
+    // 基礎深空背景
+    ctx.fillStyle = '#03060f';
+    ctx.fillRect(0, 0, cw, ch);
+
+    // 若開啟大氣層，根據太陽仰角渲染日間藍天 / 黃昏暮光 / 深夜天頂漸層
+    if (state.layers.atmosphere && atmosphereBrightness > 0.01) {
+      const alt = sunHor.alt;
+      let zenithColor, horizonColor;
+      if (alt > 6) {
+        // 白天藍天
+        const dayFactor = Math.min(1, (alt - 6) / 25);
+        zenithColor = `rgba(${Math.round(18 + 20 * dayFactor)}, ${Math.round(65 + 75 * dayFactor)}, ${Math.round(145 + 90 * dayFactor)}, ${0.85 + 0.15 * dayFactor})`;
+        horizonColor = `rgba(${Math.round(110 + 70 * dayFactor)}, ${Math.round(170 + 55 * dayFactor)}, ${Math.round(235 + 20 * dayFactor)}, 0.95)`;
+      } else if (alt > -6) {
+        // 民用暮光 (夕陽金橙紫漸層)
+        const t = (alt + 6) / 12;
+        zenithColor = `rgba(${Math.round(12 + 25 * t)}, ${Math.round(24 + 55 * t)}, ${Math.round(58 + 95 * t)}, ${0.65 + 0.3 * t})`;
+        horizonColor = `rgba(${Math.round(160 + 85 * t)}, ${Math.round(75 + 65 * t)}, ${Math.round(45 + 35 * t)}, ${0.75 + 0.2 * t})`;
+      } else {
+        // 天文暮光 (-18° ~ -6°)
+        const t = Math.max(0, (alt + 18) / 12);
+        zenithColor = `rgba(6, 12, 28, ${0.4 * t})`;
+        horizonColor = `rgba(${Math.round(25 * t)}, ${Math.round(42 * t)}, ${Math.round(78 * t)}, ${0.55 * t})`;
+      }
+
+      const grad = ctx.createLinearGradient(0, 0, 0, ch);
+      grad.addColorStop(0, zenithColor);
+      grad.addColorStop(1, horizonColor);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // 深夜或關閉大氣層時繪製微弱銀河光暈帶
+    const starVisibility = state.layers.atmosphere ? Math.max(0, 1 - atmosphereBrightness * 1.15) : 1.0;
+    if (starVisibility > 0.15) {
+      drawMilkyWayGlow(starVisibility);
+    }
+    return starVisibility;
+  }
+
+  // 繪製銀河光暈帶 (沿天鵝座 -> 天鷹座 -> 人馬座 -> 獵戶座方向)
+  function drawMilkyWayGlow(alphaScale) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const mwCenters = [
+      { ra: 20.5, dec: 42 }, { ra: 19.5, dec: 15 }, { ra: 18.2, dec: -22 },
+      { ra: 16.5, dec: -45 }, { ra: 12.5, dec: -62 }, { ra: 8.0, dec: -35 },
+      { ra: 6.0, dec: 5 }, { ra: 3.5, dec: 48 }, { ra: 0.8, dec: 60 }
+    ];
+    const jd = getJulianDate(state.simTime);
+    const lst = getLocalSiderealTime(jd, state.location.lon);
+
+    mwCenters.forEach(pt => {
+      const hor = eqToHor(pt.ra, pt.dec, lst, state.location.lat);
+      const proj = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!proj) return;
+      const radius = proj.scale * 0.28;
+      if (proj.x < -radius || proj.x > cw + radius || proj.y < -radius || proj.y > ch + radius) return;
+
+      const grad = ctx.createRadialGradient(proj.x, proj.y, 0, proj.x, proj.y, radius);
+      grad.addColorStop(0, `rgba(130, 165, 225, ${0.065 * alphaScale})`);
+      grad.addColorStop(0.5, `rgba(95, 125, 185, ${0.03 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(proj.x, proj.y, radius, 0, TWO_PI);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  // 繪製地平座標網格 (Azimuthal Grid)
+  function drawAzimuthalGrid() {
+    if (!state.layers.azGrid) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px JetBrains Mono';
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.55)';
+
+    // 緯圈 (仰角 Altitude: -60° 到 +75°，每 15°)
+    for (let alt = -60; alt <= 75; alt += 15) {
+      ctx.beginPath();
+      let started = false;
+      for (let az = 0; az <= 360; az += 5) {
+        const p = projectHorToScreen(az, alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+        if (!p || p.x < -200 || p.x > cw + 200 || p.y < -200 || p.y > ch + 200) {
+          started = false;
+          continue;
+        }
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+
+    // 經線 (方位角 Azimuth: 0° 到 345°，每 15°)
+    for (let az = 0; az < 360; az += 15) {
+      ctx.beginPath();
+      let started = false;
+      for (let alt = -85; alt <= 85; alt += 5) {
+        const p = projectHorToScreen(az, alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+        if (!p || p.x < -200 || p.x > cw + 200 || p.y < -200 || p.y > ch + 200) {
+          started = false;
+          continue;
+        }
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+
+        if (alt === 15 && p.x > 10 && p.x < cw - 30 && p.y > 10 && p.y < ch - 20) {
+          ctx.fillText(`${az}°`, p.x + 3, p.y - 3);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 繪製赤道座標網格 (Equatorial Grid)
+  function drawEquatorialGrid(lst) {
+    if (!state.layers.eqGrid) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(96, 165, 250, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px JetBrains Mono';
+    ctx.fillStyle = 'rgba(96, 165, 250, 0.6)';
+
+    // 赤緯圈 (Dec: -75° 到 +75°，每 15°)
+    for (let dec = -75; dec <= 75; dec += 15) {
+      ctx.beginPath();
+      if (dec === 0) {
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.42)'; // 天球赤道以粉紫強調
+        ctx.lineWidth = 1.4;
+      } else {
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.22)';
+        ctx.lineWidth = 1;
+      }
+      let started = false;
+      for (let ra = 0; ra <= 24.2; ra += 0.4) {
+        const hor = eqToHor(ra, dec, lst, state.location.lat);
+        const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+        if (!p || p.x < -200 || p.x > cw + 200 || p.y < -200 || p.y > ch + 200) {
+          started = false;
+          continue;
+        }
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+
+    // 赤經線 (RA: 0h 到 23h，每 1h)
+    ctx.strokeStyle = 'rgba(96, 165, 250, 0.22)';
+    ctx.lineWidth = 1;
+    for (let ra = 0; ra < 24; ra += 1) {
+      ctx.beginPath();
+      let started = false;
+      for (let dec = -85; dec <= 85; dec += 5) {
+        const hor = eqToHor(ra, dec, lst, state.location.lat);
+        const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+        if (!p || p.x < -200 || p.x > cw + 200 || p.y < -200 || p.y > ch + 200) {
+          started = false;
+          continue;
+        }
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+
+        if (dec === 0 && p.x > 10 && p.x < cw - 30 && p.y > 10 && p.y < ch - 20) {
+          ctx.fillText(`${ra}h`, p.x + 3, p.y - 3);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 繪製星座連線、藝術輪廓與星座名稱
+  function drawConstellations(lst, starVisibility) {
+    if (starVisibility < 0.08) return;
+    ctx.save();
+
+    CONSTELLATIONS.forEach(c => {
+      // 1. 星座藝術線稿 (Constellation Art / Mythology)
+      if (state.layers.constArt && c.art) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${0.18 * starVisibility})`;
+        ctx.fillStyle = `rgba(14, 165, 233, ${0.045 * starVisibility})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        let validPts = 0;
+        c.art.forEach(([ra, dec], idx) => {
+          const hor = eqToHor(ra, dec, lst, state.location.lat);
+          const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+          if (p) {
+            if (validPts === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+            validPts++;
+          }
+        });
+        if (validPts > 2) {
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2. 星座連線 (Constellation Lines)
+      let sumX = 0, sumY = 0, count = 0;
+      if (state.layers.constLines) {
+        ctx.strokeStyle = `rgba(99, 179, 237, ${0.42 * starVisibility})`;
+        ctx.lineWidth = 1.25;
+        c.lines.forEach(([id1, id2]) => {
+          const s1 = STAR_MAP[id1];
+          const s2 = STAR_MAP[id2];
+          if (!s1 || !s2) return;
+          const h1 = eqToHor(s1.ra, s1.dec, lst, state.location.lat);
+          const h2 = eqToHor(s2.ra, s2.dec, lst, state.location.lat);
+          const p1 = projectHorToScreen(h1.az, h1.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+          const p2 = projectHorToScreen(h2.az, h2.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+          if (!p1 || !p2) return;
+          if ((p1.x < -150 && p2.x < -150) || (p1.x > cw + 150 && p2.x > cw + 150) ||
+              (p1.y < -150 && p2.y < -150) || (p1.y > ch + 150 && p2.y > ch + 150)) return;
+
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.stroke();
+
+          sumX += (p1.x + p2.x) * 0.5;
+          sumY += (p1.y + p2.y) * 0.5;
+          count++;
+        });
+      } else {
+        // 即使關閉連線，仍計算中心點供顯示星座名稱
+        c.lines.forEach(([id1]) => {
+          const s1 = STAR_MAP[id1];
+          if (!s1) return;
+          const h1 = eqToHor(s1.ra, s1.dec, lst, state.location.lat);
+          const p1 = projectHorToScreen(h1.az, h1.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+          if (p1) { sumX += p1.x; sumY += p1.y; count++; }
+        });
+      }
+
+      // 3. 星座名稱 (Constellation Labels)
+      if (state.layers.constLabels && count > 0) {
+        const cx = sumX / count;
+        const cy = sumY / count;
+        if (cx > 20 && cx < cw - 20 && cy > 20 && cy < ch - 20) {
+          ctx.font = '500 12px "Noto Sans TC", sans-serif';
+          ctx.fillStyle = `rgba(125, 211, 252, ${0.72 * starVisibility})`;
+          ctx.textAlign = 'center';
+          ctx.fillText(c.name, cx, cy);
+          if (state.fov < 55) {
+            ctx.font = '10px Inter, sans-serif';
+            ctx.fillStyle = `rgba(125, 211, 252, ${0.45 * starVisibility})`;
+            ctx.fillText(c.en, cx, cy + 13);
+          }
+        }
+      }
+    });
+    ctx.restore();
+  }
+
+  // 繪製深空天體 (梅西耶星雲/星團/星系)
+  function drawDeepSkyObjects(lst, starVisibility) {
+    if (!state.layers.dso || starVisibility < 0.15) return;
+    ctx.save();
+    DEEP_SKY_OBJECTS.forEach(dso => {
+      const hor = eqToHor(dso.ra, dso.dec, lst, state.location.lat);
+      const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!p || p.x < -30 || p.x > cw + 30 || p.y < -30 || p.y > ch + 30) return;
+
+      // 記錄可點擊目標
+      state.clickableObjects.push({
+        x: p.x, y: p.y, radius: 14,
+        data: { ...dso, az: hor.az, alt: hor.alt, category: '深空天體' }
+      });
+
+      const alpha = Math.min(1, starVisibility * (state.fov < 60 ? 0.95 : 0.65));
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.75 * alpha})`;
+      ctx.fillStyle = `rgba(251, 191, 36, ${0.15 * alpha})`;
+      ctx.lineWidth = 1.2;
+
+      if (dso.type.includes('星系')) {
+        // 橢圓星系符號
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-0.5);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 8, 4, 0, 0, TWO_PI);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (dso.type.includes('星雲')) {
+        // 虛線圓形星雲符號
+        ctx.save();
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, TWO_PI);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // 星團十字圓圈符號
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6, 0, TWO_PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(p.x - 8, p.y); ctx.lineTo(p.x + 8, p.y);
+        ctx.moveTo(p.x, p.y - 8); ctx.lineTo(p.x, p.y + 8);
+        ctx.stroke();
+      }
+
+      if (state.fov < 65 || dso.mag < 4.5) {
+        ctx.font = '10px "Noto Sans TC", sans-serif';
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.85 * alpha})`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`${dso.id} ${dso.name}`, p.x + 10, p.y + 3);
+      }
+    });
+    ctx.restore();
+  }
+
+  // 繪製背景暗星與真實亮星
+  function drawStars(lst, starVisibility) {
+    if (starVisibility < 0.05) return;
+    const zoomFactor = Math.max(0.7, Math.min(2.2, 65 / state.fov));
+
+    // 1. 背景隨機星海 (依視星等與縮放程度過濾顯示，模擬望遠鏡深空效果)
+    const magLimit = 4.6 + Math.max(0, (75 - state.fov) / 28);
+    BACKGROUND_STARS.forEach(s => {
+      if (s.mag > magLimit) return;
+      const hor = eqToHor(s.ra, s.dec, lst, state.location.lat);
+      if (state.layers.landscape && hor.alt < -2) return;
+      const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!p || p.x < 0 || p.x > cw || p.y < 0 || p.y > ch) return;
+
+      const brightness = Math.max(0.15, Math.min(0.9, (6.5 - s.mag) / 3.2)) * starVisibility;
+      const r = Math.max(0.6, (5.8 - s.mag) * 0.42 * Math.sqrt(zoomFactor));
+      ctx.fillStyle = `rgba(${s.color.r}, ${s.color.g}, ${s.color.b}, ${brightness})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, TWO_PI);
+      ctx.fill();
+    });
+
+    // 2. 75+ 顆一至三等真實亮星 (含星芒光暈與星名標示)
+    BRIGHT_STARS.forEach(star => {
+      const hor = eqToHor(star.ra, star.dec, lst, state.location.lat);
+      const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!p || p.x < -40 || p.x > cw + 40 || p.y < -40 || p.y > ch + 40) return;
+
+      // 註冊可點擊對象
+      state.clickableObjects.push({
+        x: p.x, y: p.y, radius: 14,
+        data: { ...star, az: hor.az, alt: hor.alt, category: '恆星' }
+      });
+
+      const rgb = bvToColor(star.bv);
+      // 視星等越小越亮，計算核心半徑與光暈半徑
+      const baseRadius = Math.max(1.6, (3.8 - star.mag) * 1.15) * Math.pow(zoomFactor, 0.35);
+      const haloRadius = baseRadius * 3.8;
+
+      // 外層光暈
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloRadius);
+      grad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${0.85 * starVisibility})`);
+      grad.addColorStop(0.35, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${0.28 * starVisibility})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, haloRadius, 0, TWO_PI);
+      ctx.fill();
+
+      // 核心亮點
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.95 * starVisibility})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, baseRadius * 0.65, 0, TWO_PI);
+      ctx.fill();
+
+      // 一等亮星繪製十字星芒
+      if (star.mag < 1.35 && starVisibility > 0.4) {
+        ctx.strokeStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${0.45 * starVisibility})`;
+        ctx.lineWidth = 1;
+        const spike = haloRadius * 1.35;
+        ctx.beginPath();
+        ctx.moveTo(p.x - spike, p.y); ctx.lineTo(p.x + spike, p.y);
+        ctx.moveTo(p.x, p.y - spike); ctx.lineTo(p.x, p.y + spike);
+        ctx.stroke();
+      }
+
+      // 依據視星等與 FOV 決定是否顯示亮星名稱
+      const showLabel = (star.mag < 1.45) || (star.mag < 2.3 && state.fov < 65) || (state.fov < 40);
+      if (showLabel && starVisibility > 0.35) {
+        ctx.font = star.mag < 1.0 ? '600 12px "Noto Sans TC", sans-serif' : '400 11px "Noto Sans TC", sans-serif';
+        ctx.fillStyle = `rgba(226, 232, 240, ${0.88 * starVisibility})`;
+        ctx.textAlign = 'left';
+        ctx.fillText(star.name, p.x + baseRadius + 5, p.y + 4);
+      }
+    });
+  }
+
+  // 繪製太陽、月球（含真實月相陰影）與五大行星
+  function drawSolarSystem(lst, sun, moon, planets, starVisibility) {
+    // 1. 繪製太陽
+    const sunHor = eqToHor(sun.ra, sun.dec, lst, state.location.lat);
+    const sunP = projectHorToScreen(sunHor.az, sunHor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+    if (sunP && sunP.x > -100 && sunP.x < cw + 100 && sunP.y > -100 && sunP.y < ch + 100) {
+      state.clickableObjects.push({
+        x: sunP.x, y: sunP.y, radius: 22,
+        data: { ...sun, az: sunHor.az, alt: sunHor.alt, category: '太陽' }
+      });
+      const r = 13;
+      const glow = ctx.createRadialGradient(sunP.x, sunP.y, r * 0.4, sunP.x, sunP.y, r * 5.5);
+      glow.addColorStop(0, 'rgba(255, 252, 220, 1)');
+      glow.addColorStop(0.25, 'rgba(253, 224, 71, 0.7)');
+      glow.addColorStop(0.6, 'rgba(251, 146, 60, 0.22)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sunP.x, sunP.y, r * 5.5, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(sunP.x, sunP.y, r, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.font = '600 12px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'left';
+      ctx.fillText('太陽', sunP.x + r + 6, sunP.y + 4);
+    }
+
+    // 2. 繪製月球與動態月相盈虧
+    const moonHor = eqToHor(moon.ra, moon.dec, lst, state.location.lat);
+    const moonP = projectHorToScreen(moonHor.az, moonHor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+    if (moonP && moonP.x > -80 && moonP.x < cw + 80 && moonP.y > -80 && moonP.y < ch + 80) {
+      state.clickableObjects.push({
+        x: moonP.x, y: moonP.y, radius: 18,
+        data: { ...moon, az: moonHor.az, alt: moonHor.alt, category: '月球' }
+      });
+      const mr = Math.max(9, Math.min(22, 11 * (65 / state.fov)));
+      // 月暈
+      const mGlow = ctx.createRadialGradient(moonP.x, moonP.y, mr * 0.8, moonP.x, moonP.y, mr * 3.2);
+      mGlow.addColorStop(0, `rgba(226, 232, 240, ${0.35 * moon.illumination})`);
+      mGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = mGlow;
+      ctx.beginPath();
+      ctx.arc(moonP.x, moonP.y, mr * 3.2, 0, TWO_PI);
+      ctx.fill();
+
+      // 繪製月盤暗面 (地球反照灰光)
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(moonP.x, moonP.y, mr, 0, TWO_PI);
+      ctx.fill();
+
+      // 繪製月盤亮面 (依 phaseAngle 計算晨昏線弧度)
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(moonP.x, moonP.y, mr, 0, TWO_PI);
+      ctx.clip();
+
+      ctx.fillStyle = '#f8fafc';
+      const pa = moon.phaseAngle * DEG2RAD;
+      const isWaxing = moon.phaseAngle <= 180;
+      ctx.beginPath();
+      if (isWaxing) {
+        // 右半邊亮
+        ctx.arc(moonP.x, moonP.y, mr, -Math.PI / 2, Math.PI / 2, false);
+        const rx = Math.abs(Math.cos(pa)) * mr;
+        ctx.ellipse(moonP.x, moonP.y, rx, mr, 0, Math.PI / 2, -Math.PI / 2, moon.phaseAngle < 90);
+      } else {
+        // 左半邊亮
+        ctx.arc(moonP.x, moonP.y, mr, Math.PI / 2, -Math.PI / 2, false);
+        const rx = Math.abs(Math.cos(pa)) * mr;
+        ctx.ellipse(moonP.x, moonP.y, rx, mr, 0, -Math.PI / 2, Math.PI / 2, moon.phaseAngle > 270);
+      }
+      ctx.fill();
+      ctx.restore();
+
+      ctx.font = '600 12px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#f1f5f9';
+      ctx.textAlign = 'left';
+      ctx.fillText(`月球 (${moon.phaseName})`, moonP.x + mr + 6, moonP.y + 4);
+    }
+
+    // 3. 繪製五大行星
+    planets.forEach(pl => {
+      const hor = eqToHor(pl.ra, pl.dec, lst, state.location.lat);
+      const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!p || p.x < -30 || p.x > cw + 30 || p.y < -30 || p.y < ch + 30 === false) return;
+
+      state.clickableObjects.push({
+        x: p.x, y: p.y, radius: 15,
+        data: { ...pl, az: hor.az, alt: hor.alt, category: '行星' }
+      });
+
+      const vis = Math.max(0.25, starVisibility);
+      const pr = 4.2;
+      const pGlow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, pr * 3.5);
+      pGlow.addColorStop(0, pl.color);
+      pGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = pGlow;
+      ctx.globalAlpha = vis;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr * 3.5, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr * 0.7, 0, TWO_PI);
+      ctx.fill();
+
+      // 土星環裝飾
+      if (pl.id === 'SATURN') {
+        ctx.strokeStyle = pl.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, pr * 2.3, pr * 0.8, -0.4, 0, TWO_PI);
+        ctx.stroke();
+      }
+
+      ctx.font = '600 12px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = pl.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(pl.name, p.x + 9, p.y + 4);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // 繪製地景山脈剪影與八方位標示 (N, NE, E, SE, S, SW, W, NW)
+  function drawLandscape(atmosphereBrightness) {
+    if (!state.layers.landscape) return;
+    ctx.save();
+
+    // 生成連續 360° 擬真山脈起伏高度 (仰角 0° ~ 4.2°)
+    ctx.beginPath();
+    let started = false;
+    const step = 2;
+    const screenPts = [];
+    for (let az = 0; az <= 360; az += step) {
+      const rad = az * DEG2RAD;
+      const mountainAlt = 0.8 + 1.4 * Math.abs(Math.sin(rad * 3 + 0.5)) +
+                          0.9 * Math.sin(rad * 7 + 1.2) +
+                          0.45 * Math.cos(rad * 15);
+      const p = projectHorToScreen(az, Math.max(0, mountainAlt), state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (p) screenPts.push({ az, x: p.x, y: p.y });
+    }
+
+    // 繪製地平線以下暗色遮罩與山脈剪影
+    // 採樣地平線 (Alt = 0°) 多邊形填充地面
+    const groundPoly = [];
+    for (let az = state.viewAz - 135; az <= state.viewAz + 135; az += 3) {
+      const rad = normAngle360(az) * DEG2RAD;
+      const mountainAlt = 0.6 + 1.35 * Math.abs(Math.sin(rad * 3 + 0.5)) +
+                          0.85 * Math.sin(rad * 7 + 1.2) +
+                          0.4 * Math.cos(rad * 15);
+      const p = projectHorToScreen(az, Math.max(0, mountainAlt), state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (p) groundPoly.push(p);
+    }
+
+    if (groundPoly.length > 2) {
+      ctx.beginPath();
+      ctx.moveTo(groundPoly[0].x, groundPoly[0].y);
+      for (let i = 1; i < groundPoly.length; i++) {
+        ctx.lineTo(groundPoly[i].x, groundPoly[i].y);
+      }
+      // 向下延伸閉合地面區域
+      const last = groundPoly[groundPoly.length - 1];
+      const first = groundPoly[0];
+      ctx.lineTo(last.x + 400, ch + 400);
+      ctx.lineTo(first.x - 400, ch + 400);
+      ctx.closePath();
+
+      const groundDarkness = state.layers.atmosphere ? Math.round(14 + 28 * atmosphereBrightness) : 12;
+      ctx.fillStyle = `rgba(${groundDarkness}, ${groundDarkness + 5}, ${groundDarkness + 12}, 0.94)`;
+      ctx.fill();
+
+      // 山脈稜線微光
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(groundPoly[0].x, groundPoly[0].y);
+      for (let i = 1; i < groundPoly.length; i++) {
+        ctx.lineTo(groundPoly[i].x, groundPoly[i].y);
+      }
+      ctx.stroke();
+    }
+
+    // 繪製八方位地平羅盤標記 (Stellarium 經典紅/橙色方位字標)
+    const cardinals = [
+      { az: 0, label: 'N 北', main: true },
+      { az: 45, label: 'NE 東北', main: false },
+      { az: 90, label: 'E 東', main: true },
+      { az: 135, label: 'SE 東南', main: false },
+      { az: 180, label: 'S 南', main: true },
+      { az: 225, label: 'SW 西南', main: false },
+      { az: 270, label: 'W 西', main: true },
+      { az: 315, label: 'NW 西北', main: false }
+    ];
+
+    cardinals.forEach(c => {
+      const p = projectHorToScreen(c.az, 0.5, state.viewAz, state.viewAlt, state.fov, cw, ch);
+      if (!p || p.x < 10 || p.x > cw - 10 || p.y < 10 || p.y > ch - 10) return;
+
+      ctx.font = c.main ? '700 14px "Noto Sans TC", sans-serif' : '500 11px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = c.main ? '#f87171' : 'rgba(248, 113, 113, 0.72)';
+      ctx.textAlign = 'center';
+      ctx.fillText(c.label, p.x, p.y + 16);
+
+      // 刻度小線
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 2);
+      ctx.lineTo(p.x, p.y + 4);
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  // 繪製 Stellarium 經典旋轉目標鎖定準星 (Target Reticle)
+  function drawSelectionReticle(lst, nowMs) {
+    if (!state.selectedObject) return;
+    const obj = state.selectedObject;
+    const hor = eqToHor(obj.ra, obj.dec, lst, state.location.lat);
+    obj.az = hor.az;
+    obj.alt = hor.alt;
+
+    // 若開啟追蹤模式，鎖定視角跟隨天體移動
+    if (state.trackingTarget) {
+      state.viewAz = hor.az;
+      state.viewAlt = hor.alt;
+    }
+
+    const p = projectHorToScreen(hor.az, hor.alt, state.viewAz, state.viewAlt, state.fov, cw, ch);
+    if (!p) return;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    const angle = (nowMs * 0.0012) % TWO_PI;
+    const pulse = 1 + 0.08 * Math.sin(nowMs * 0.006);
+    const r = 18 * pulse;
+
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#34d399'; // Stellarium 經典翡翠綠準星
+    ctx.lineWidth = 1.8;
+
+    // 繪製四象限弧形與準星刻線
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -0.35, 0.35);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r - 4, 0);
+      ctx.lineTo(r + 5, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // --- 12. 資訊面板與 UI 狀態同步 ---
+  function updateInfoPanel() {
+    const panel = document.getElementById('infoPanel');
+    if (!state.selectedObject) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+    const obj = state.selectedObject;
+
+    document.getElementById('infoBadge').textContent = obj.category || obj.type || '天體';
+    document.getElementById('infoTitle').textContent = `${obj.name} ${obj.en ? '(' + obj.en + ')' : ''}`;
+    document.getElementById('infoSubtitle').textContent = obj.bayer || obj.type || obj.id;
+
+    let extraRow = '';
+    if (obj.id === 'MOON') {
+      extraRow = `<div>月相狀態：<span class="text-amber-300">${obj.phaseName} (${(obj.illumination * 100).toFixed(1)}%)</span></div>`;
+    } else if (obj.spec) {
+      extraRow = `<div>光譜類型：<span class="text-cyan-300">${obj.spec}</span> (B-V: ${obj.bv})</div>`;
+    }
+
+    document.getElementById('infoDetails').innerHTML = `
+      <div>視星等 (Mag)：<span class="text-white font-semibold">${obj.mag !== undefined ? obj.mag.toFixed(2) : 'N/A'}</span></div>
+      <div>赤經/赤緯 (J2000)：<span class="text-cyan-200">${formatRA(obj.ra)} / ${formatDMS(obj.dec)}</span></div>
+      <div>方位/仰角 (Az/Alt)：<span class="text-emerald-300">${formatDMS(obj.az, false)} / ${formatDMS(obj.alt)}</span></div>
+      <div>距離地球：<span class="text-slate-200">${obj.dist || '未知'}</span></div>
+      ${extraRow}
+    `;
+  }
+
+  function updateTimeDisplay() {
+    const d = state.simTime;
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+
+    document.getElementById('simDateStr').textContent = `${yyyy}-${mm}-${dd}`;
+    document.getElementById('simTimeStr').textContent = `${hh}:${mi}:${ss}`;
+
+    const badge = document.getElementById('simSpeedBadge');
+    if (!state.isPlaying) {
+      badge.textContent = '已暫停';
+      badge.className = 'text-[10px] px-1.5 py-0.2 rounded bg-amber-500/25 text-amber-300 border border-amber-500/40';
+    } else {
+      badge.textContent = `${state.timeSpeed}x`;
+      badge.className = 'text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+    }
+  }
+
+  function updateLocationUI() {
+    const { name, lat, lon } = state.location;
+    const latStr = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}`;
+    const lonStr = `${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+    document.getElementById('topLocationLabel').textContent = name;
+    document.getElementById('statusLocation').textContent = `${name} (${latStr}, ${lonStr})`;
+    document.getElementById('inputLat').value = lat;
+    document.getElementById('inputLon').value = lon;
+  }
+
+  // --- 13. 主動畫迴圈 ---
+  let lastFrameTime = performance.now();
+  let frameCount = 0;
+  let lastFpsUpdate = lastFrameTime;
+
+  function mainLoop(now) {
+    const dtSec = (now - lastFrameTime) / 1000;
+    lastFrameTime = now;
+
+    // 推進模擬時間
+    if (state.isPlaying) {
+      state.simTime = new Date(state.simTime.getTime() + dtSec * 1000 * state.timeSpeed);
+    }
+
+    // 平滑視角轉動動畫 (搜尋跳轉時)
+    if (state.targetViewAz !== null && state.targetViewAlt !== null) {
+      const diffAz = normAngle180(state.targetViewAz - state.viewAz);
+      const diffAlt = state.targetViewAlt - state.viewAlt;
+      if (Math.abs(diffAz) < 0.15 && Math.abs(diffAlt) < 0.15) {
+        state.viewAz = normAngle360(state.targetViewAz);
+        state.viewAlt = state.targetViewAlt;
+        state.targetViewAz = null;
+        state.targetViewAlt = null;
+      } else {
+        state.viewAz = normAngle360(state.viewAz + diffAz * 0.12);
+        state.viewAlt += diffAlt * 0.12;
+      }
+    }
+    if (state.targetFov !== null) {
+      const diffFov = state.targetFov - state.fov;
+      if (Math.abs(diffFov) < 0.15) {
+        state.fov = state.targetFov;
+        state.targetFov = null;
+      } else {
+        state.fov += diffFov * 0.12;
+      }
+    }
+
+    // 天文曆法計算
+    const jd = getJulianDate(state.simTime);
+    const lst = getLocalSiderealTime(jd, state.location.lon);
+    const sun = getSunPosition(jd);
+    const sunHor = eqToHor(sun.ra, sun.dec, lst, state.location.lat);
+    const moon = getMoonPosition(jd, sun.eclLon);
+    const planets = getPlanetsPositions(jd);
+
+    // 計算大氣亮度係數 (0: 深夜, 1: 正午)
+    let atmoBrightness = 0;
+    if (sunHor.alt > -18) {
+      atmoBrightness = Math.max(0, Math.min(1, (sunHor.alt + 18) / 36));
+    }
+
+    // 重置本幀可點擊天體快取
+    state.clickableObjects = [];
+
+    // 依圖層順序繪製
+    const starVisibility = renderSky(sunHor, atmoBrightness);
+    drawAzimuthalGrid();
+    drawEquatorialGrid(lst);
+    drawConstellations(lst, starVisibility);
+    drawDeepSkyObjects(lst, starVisibility);
+    drawStars(lst, starVisibility);
+    drawSolarSystem(lst, sun, moon, planets, starVisibility);
+    drawLandscape(atmoBrightness);
+    drawSelectionReticle(lst, now);
+
+    // 更新 UI 數據
+    updateTimeDisplay();
+    if (state.selectedObject) updateInfoPanel();
+    document.getElementById('statusFov').textContent = `FOV ${state.fov.toFixed(1)}°`;
+
+    // 計算 FPS
+    frameCount++;
+    if (now - lastFpsUpdate >= 500) {
+      const fps = Math.round((frameCount * 1000) / (now - lastFpsUpdate));
+      document.getElementById('statusFps').textContent = `${fps} FPS`;
+      frameCount = 0;
+      lastFpsUpdate = now;
+    }
+
+    requestAnimationFrame(mainLoop);
+  }
+
+  // --- 14. 滑鼠與觸控互動 (拖曳旋轉、滾輪/雙指縮放、點擊選取天體) ---
+  let isDragging = false;
+  let dragStartX = 0, dragStartY = 0;
+  let hasMoved = false;
+
+  canvas.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    hasMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    state.targetViewAz = null;
+    state.targetViewAlt = null;
+    state.trackingTarget = false;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMoved = true;
+
+    const sensitivity = (state.fov / Math.min(cw, ch)) * 0.95;
+    state.viewAz = normAngle360(state.viewAz - dx * sensitivity);
+    state.viewAlt = Math.max(-89, Math.min(89, state.viewAlt + dy * sensitivity));
+
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (isDragging && !hasMoved && e.target === canvas) {
+      handleCanvasClick(e.clientX, e.clientY);
+    }
+    isDragging = false;
+  });
+
+  // 滑鼠滾輪無段縮放 FOV (5° ~ 135°)
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const zoomFactor = e.deltaY > 0 ? 1.09 : 0.91;
+    state.fov = Math.max(5, Math.min(135, state.fov * zoomFactor));
+    state.targetFov = null;
+  }, { passive: false });
+
+  // 觸控手勢支援 (單指旋轉、雙指縮放)
+  let lastTouchDist = null;
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+      isDragging = true;
+      hasMoved = false;
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+      state.trackingTarget = false;
+    } else if (e.touches.length === 2) {
+      isDragging = false;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      lastTouchDist = Math.hypot(dx, dy);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1 && isDragging) {
+      const dx = e.touches[0].clientX - dragStartX;
+      const dy = e.touches[0].clientY - dragStartY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) hasMoved = true;
+
+      const sensitivity = (state.fov / Math.min(cw, ch)) * 0.95;
+      state.viewAz = normAngle360(state.viewAz - dx * sensitivity);
+      state.viewAlt = Math.max(-89, Math.min(89, state.viewAlt + dy * sensitivity));
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+    } else if (e.touches.length === 2 && lastTouchDist) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const scale = lastTouchDist / dist;
+      state.fov = Math.max(5, Math.min(135, state.fov * scale));
+      lastTouchDist = dist;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (isDragging && !hasMoved && e.changedTouches.length === 1) {
+      handleCanvasClick(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }
+    isDragging = false;
+    lastTouchDist = null;
+  });
+
+  // 點擊選取天體
+  function handleCanvasClick(clickX, clickY) {
+    let closest = null;
+    let minDist = 26;
+    for (const item of state.clickableObjects) {
+      const d = Math.hypot(item.x - clickX, item.y - clickY);
+      if (d < minDist) {
+        minDist = d;
+        closest = item.data;
+      }
+    }
+    if (closest) {
+      state.selectedObject = closest;
+      updateInfoPanel();
+    } else {
+      state.selectedObject = null;
+      state.trackingTarget = false;
+      updateInfoPanel();
+    }
+  }
+
+  // --- 15. 工具列按鈕、時間控制、搜尋與地點控制綁定 ---
+  function bindLayerToggle(btnId, layerKey, labelName) {
+    const btn = document.getElementById(btnId);
+    btn.addEventListener('click', () => {
+      state.layers[layerKey] = !state.layers[layerKey];
+      btn.classList.toggle('active', state.layers[layerKey]);
+      if (layerKey === 'nightMode') {
+        document.body.classList.toggle('night-mode', state.layers.nightMode);
+      }
+      showToast(`${labelName}：${state.layers[layerKey] ? '開啟' : '關閉'}`);
+    });
+  }
+
+  bindLayerToggle('toggleConstLines', 'constLines', '星座連線');
+  bindLayerToggle('toggleConstLabels', 'constLabels', '星座名稱');
+  bindLayerToggle('toggleConstArt', 'constArt', '星座藝術繪圖');
+  bindLayerToggle('toggleEqGrid', 'eqGrid', '赤道座標網格');
+  bindLayerToggle('toggleAzGrid', 'azGrid', '地平座標網格');
+  bindLayerToggle('toggleLandscape', 'landscape', '地景地平線');
+  bindLayerToggle('toggleAtmosphere', 'atmosphere', '大氣層光影');
+  bindLayerToggle('toggleDso', 'dso', '深空天體');
+  bindLayerToggle('toggleNightMode', 'nightMode', '天文夜視紅光模式');
+
+  // 時間控制按鈕
+  const SPEED_STEPS = [-10000, -1000, -100, 1, 100, 1000, 10000];
+  document.getElementById('btnTimePlayPause').addEventListener('click', () => {
+    state.isPlaying = !state.isPlaying;
+    document.getElementById('btnTimePlayPause').textContent = state.isPlaying ? '⏸' : '▶';
+    showToast(state.isPlaying ? '時間繼續流動' : '時間已暫停');
+  });
+
+  document.getElementById('btnTimeNow').addEventListener('click', () => {
+    state.simTime = new Date();
+    state.timeSpeed = 1;
+    state.isPlaying = true;
+    document.getElementById('btnTimePlayPause').textContent = '⏸';
+    showToast('已同步至系統現在時間');
+  });
+
+  document.getElementById('btnTimeFwd').addEventListener('click', () => {
+    state.isPlaying = true;
+    document.getElementById('btnTimePlayPause').textContent = '⏸';
+    const idx = SPEED_STEPS.indexOf(state.timeSpeed);
+    if (idx >= 3 && idx < SPEED_STEPS.length - 1) state.timeSpeed = SPEED_STEPS[idx + 1];
+    else state.timeSpeed = 100;
+    showToast(`時間快轉：${state.timeSpeed}x`);
+  });
+
+  document.getElementById('btnTimeRev').addEventListener('click', () => {
+    state.isPlaying = true;
+    document.getElementById('btnTimePlayPause').textContent = '⏸';
+    const idx = SPEED_STEPS.indexOf(state.timeSpeed);
+    if (idx > 0 && idx <= 3) state.timeSpeed = SPEED_STEPS[idx - 1];
+    else state.timeSpeed = -100;
+    showToast(`時間倒轉：${state.timeSpeed}x`);
+  });
+
+  // 快速跳轉日落、午夜、日出
+  document.getElementById('btnJumpSunset').addEventListener('click', () => {
+    state.simTime.setHours(18, 15, 0, 0);
+    showToast('已跳轉至傍晚日落時刻 (18:15)');
+  });
+  document.getElementById('btnJumpMidnight').addEventListener('click', () => {
+    state.simTime.setHours(0, 0, 0, 0);
+    showToast('已跳轉至子夜星空 (00:00)');
+  });
+  document.getElementById('btnJumpSunrise').addEventListener('click', () => {
+    state.simTime.setHours(5, 45, 0, 0);
+    showToast('已跳轉至清晨日出時刻 (05:45)');
+  });
+
+  // 資訊面板：置中追蹤與關閉
+  document.getElementById('btnCenterTarget').addEventListener('click', () => {
+    if (!state.selectedObject) return;
+    state.targetViewAz = state.selectedObject.az;
+    state.targetViewAlt = state.selectedObject.alt;
+    state.trackingTarget = true;
+    showToast(`已鎖定並追蹤：${state.selectedObject.name}`);
+  });
+
+  document.getElementById('btnCloseInfo').addEventListener('click', () => {
+    state.selectedObject = null;
+    state.trackingTarget = false;
+    updateInfoPanel();
+  });
+
+  // 搜尋功能
+  const searchModal = document.getElementById('searchModal');
+  const searchInput = document.getElementById('searchInput');
+  const searchResults = document.getElementById('searchResults');
+
+  function openSearchModal() {
+    locationModal.classList.add('hidden');
+    searchModal.classList.remove('hidden');
+    searchInput.value = '';
+    renderSearchList('');
+    setTimeout(() => searchInput.focus(), 50);
+  }
+
+  document.getElementById('btnToggleSearch').addEventListener('click', () => {
+    if (searchModal.classList.contains('hidden')) openSearchModal();
+    else searchModal.classList.add('hidden');
+  });
+  document.getElementById('btnCloseSearch').addEventListener('click', () => searchModal.classList.add('hidden'));
+
+  function getAllSearchableItems() {
+    const jd = getJulianDate(state.simTime);
+    const lst = getLocalSiderealTime(jd, state.location.lon);
+    const sun = getSunPosition(jd);
+    const moon = getMoonPosition(jd, sun.eclLon);
+    const planets = getPlanetsPositions(jd);
+
+    const list = [
+      { ...sun, category: '太陽' },
+      { ...moon, category: '月球' },
+      ...planets.map(p => ({ ...p, category: '行星' })),
+      ...BRIGHT_STARS.map(s => ({ ...s, category: '恆星' })),
+      ...DEEP_SKY_OBJECTS.map(d => ({ ...d, category: '深空天體' })),
+      ...CONSTELLATIONS.map(c => {
+        const firstStar = STAR_MAP[c.lines[0][0]];
+        return {
+          id: c.abbr, name: c.name, en: c.en, category: '星座',
+          ra: firstStar.ra, dec: firstStar.dec, type: '星座天區'
+        };
+      })
+    ];
+    return list;
+  }
+
+  function renderSearchList(query) {
+    const q = query.trim().toLowerCase();
+    const all = getAllSearchableItems();
+    const filtered = q
+      ? all.filter(item =>
+          item.name.toLowerCase().includes(q) ||
+          (item.en && item.en.toLowerCase().includes(q)) ||
+          (item.id && item.id.toLowerCase().includes(q)) ||
+          (item.bayer && item.bayer.toLowerCase().includes(q))
+        )
+      : all.slice(0, 18);
+
+    if (filtered.length === 0) {
+      searchResults.innerHTML = `<div class="py-3 text-center text-slate-400">找不到符合的天體</div>`;
+      return;
+    }
+
+    searchResults.innerHTML = filtered.slice(0, 25).map((item, idx) => `
+      <button data-idx="${idx}" class="w-full text-left px-2 py-2 hover:bg-cyan-500/20 flex items-center justify-between transition">
+        <div>
+          <span class="text-emerald-300 font-medium">${item.name}</span>
+          <span class="text-slate-400 text-[11px] ml-1">${item.en || ''}</span>
+        </div>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">${item.category}</span>
+      </button>
+    `).join('');
+
+    Array.from(searchResults.querySelectorAll('button')).forEach((btn, idx) => {
+      btn.addEventListener('click', () => {
+        const target = filtered[idx];
+        const jd = getJulianDate(state.simTime);
+        const lst = getLocalSiderealTime(jd, state.location.lon);
+        const hor = eqToHor(target.ra, target.dec, lst, state.location.lat);
+        target.az = hor.az;
+        target.alt = hor.alt;
+
+        state.selectedObject = target;
+        state.targetViewAz = hor.az;
+        state.targetViewAlt = hor.alt;
+        if (state.fov > 60) state.targetFov = 48;
+        updateInfoPanel();
+        searchModal.classList.add('hidden');
+        showToast(`正在轉向目標：${target.name}`);
+      });
+    });
+  }
+
+  searchInput.addEventListener('input', (e) => renderSearchList(e.target.value));
+
+  // 地點設定視窗
+  const locationModal = document.getElementById('locationModal');
+  const cityPresetsEl = document.getElementById('cityPresets');
+
+  CITIES.forEach(city => {
+    const btn = document.createElement('button');
+    btn.className = 'px-2 py-1.5 rounded-lg bg-slate-800/80 hover:bg-amber-500/25 border border-slate-600/50 text-left text-slate-200 transition truncate';
+    btn.textContent = city.name;
+    btn.addEventListener('click', () => {
+      state.location = { ...city };
+      updateLocationUI();
+      locationModal.classList.add('hidden');
+      showToast(`觀測地點已切換至：${city.name}`);
+    });
+    cityPresetsEl.appendChild(btn);
+  });
+
+  document.getElementById('btnToggleLocation').addEventListener('click', () => {
+    searchModal.classList.add('hidden');
+    locationModal.classList.toggle('hidden');
+  });
+  document.getElementById('btnCloseLocation').addEventListener('click', () => locationModal.classList.add('hidden'));
+
+  document.getElementById('btnApplyCoords').addEventListener('click', () => {
+    const lat = parseFloat(document.getElementById('inputLat').value);
+    const lon = parseFloat(document.getElementById('inputLon').value);
+    if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      showToast('請輸入有效的經緯度範圍');
+      return;
+    }
+    state.location = { name: '自訂座標', lat, lon };
+    updateLocationUI();
+    locationModal.classList.add('hidden');
+    showToast(`已套用自訂觀測座標 (${lat}°, ${lon}°)`);
+  });
+
+  // 鍵盤快捷鍵支援 (比照 Stellarium 經典熱鍵)
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openSearchModal();
+      return;
+    }
+    if (document.activeElement === searchInput) {
+      if (e.key === 'Escape') searchModal.classList.add('hidden');
+      return;
+    }
+    switch (e.key.toLowerCase()) {
+      case 'c': document.getElementById('toggleConstLines').click(); break;
+      case 'v': document.getElementById('toggleConstLabels').click(); break;
+      case 'r': document.getElementById('toggleConstArt').click(); break;
+      case 'e': document.getElementById('toggleEqGrid').click(); break;
+      case 'z': document.getElementById('toggleAzGrid').click(); break;
+      case 'g': document.getElementById('toggleLandscape').click(); break;
+      case 'a': document.getElementById('toggleAtmosphere').click(); break;
+      case 'd': document.getElementById('toggleDso').click(); break;
+      case 'n': document.getElementById('toggleNightMode').click(); break;
+      case 'k': document.getElementById('btnTimePlayPause').click(); break;
+      case 'l': document.getElementById('btnTimeFwd').click(); break;
+      case ' ':
+        e.preventDefault();
+        if (state.selectedObject) document.getElementById('btnCenterTarget').click();
+        break;
+      case 'escape':
+        state.selectedObject = null;
+        state.trackingTarget = false;
+        searchModal.classList.add('hidden');
+        locationModal.classList.add('hidden');
+        updateInfoPanel();
+        break;
+    }
+  });
+
+  // 初始化 UI 與啟動主循環
+  updateLocationUI();
+  requestAnimationFrame(mainLoop);
+})();
+</script>
+</body>
+</html>

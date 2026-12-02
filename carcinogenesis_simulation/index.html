@@ -1,0 +1,2604 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>單一細胞癌化與腫瘤演進互動模擬</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0b1120;
+      color: #f8fafc;
+    }
+    #sim-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #sim-canvas:active {
+      cursor: grabbing;
+    }
+    .touch-btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 9999px;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .stage-btn-active {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #ffffff;
+      border-color: #38bdf8;
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.35);
+    }
+    .branch-btn-active-benign {
+      background: linear-gradient(135deg, #0d9488, #059669);
+      color: #ffffff;
+      border-color: #34d399;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.35);
+    }
+    .branch-btn-active-malignant {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #ffffff;
+      border-color: #fb7185;
+      box-shadow: 0 0 12px rgba(251, 113, 133, 0.4);
+    }
+    .safe-top {
+      padding-top: max(0.5rem, env(safe-area-inset-top));
+      padding-left: max(0.5rem, env(safe-area-inset-left));
+      padding-right: max(0.5rem, env(safe-area-inset-right));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+      padding-left: max(0.5rem, env(safe-area-inset-left));
+      padding-right: max(0.5rem, env(safe-area-inset-right));
+    }
+  </style>
+</head>
+<body class="relative w-full h-[100dvh] overflow-hidden">
+
+  <!-- Full-Viewport Interactive Simulation Canvas -->
+  <canvas id="sim-canvas"></canvas>
+
+  <!-- Top Header & Stage Navigation Bar -->
+  <header id="top-hud" class="fixed top-0 left-0 right-0 z-20 safe-top pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-col gap-1.5 sm:gap-2">
+      <!-- Top Title & Playback Controls -->
+      <div class="glass-panel rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2 flex items-center justify-between gap-2 pointer-events-auto shadow-xl">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse shrink-0 shadow-[0_0_8px_#38bdf8]"></div>
+          <div class="min-w-0">
+            <h1 class="text-xs sm:text-base font-bold tracking-wide text-slate-100 truncate">
+              致突變因子與單一細胞癌化演進微觀模擬
+            </h1>
+            <p class="text-[11px] text-slate-400 hidden md:block">
+              切換四大致突變物與標靶器官 ｜ 點擊細胞或 DNA 損傷圖檢視解說 ｜ 單指平移・雙指縮放
+            </p>
+          </div>
+        </div>
+
+        <!-- Playback & Speed Controls (44px+ touch targets) -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-play-pause" class="touch-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-xs font-medium text-slate-100 flex items-center gap-1.5 transition active:scale-95" title="播放 / 暫停">
+            <svg id="icon-pause" class="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            <svg id="icon-play" class="w-4 h-4 text-emerald-400 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span id="txt-play-pause">暫停</span>
+          </button>
+
+          <button id="btn-speed-cycle" class="touch-btn md:hidden px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-xs font-bold text-sky-300 transition active:scale-95" title="切換播放速度">
+            1x
+          </button>
+
+          <div class="hidden md:flex items-center bg-slate-800/90 border border-slate-700/70 rounded-xl p-1 text-xs text-slate-300 gap-1">
+            <span class="text-slate-400 text-[11px] px-1.5">速度</span>
+            <button data-speed="0.5" class="speed-btn touch-btn px-2.5 rounded-lg hover:bg-slate-700 transition">0.5x</button>
+            <button data-speed="1" class="speed-btn touch-btn px-2.5 rounded-lg bg-sky-600 text-white font-semibold transition">1x</button>
+            <button data-speed="2" class="speed-btn touch-btn px-2.5 rounded-lg hover:bg-slate-700 transition">2x</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Main Stages Selector Bar (Horizontal swipeable on phones, grid on tablets/desktop) -->
+      <nav class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto shadow-lg">
+        <button data-stage="1" class="stage-btn touch-btn stage-btn-active flex-1 min-w-[138px] px-3 py-1.5 rounded-xl border border-slate-700/80 text-left transition">
+          <div class="text-[10px] uppercase tracking-wider opacity-85">階段 1 ｜ 致突變起始期</div>
+          <div class="text-xs sm:text-sm font-bold truncate">致癌物攻擊與 DNA 突變</div>
+        </button>
+
+        <button data-stage="2" class="stage-btn touch-btn flex-1 min-w-[148px] px-3 py-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 text-slate-300 text-left transition">
+          <div class="text-[10px] uppercase tracking-wider text-emerald-400">階段 2 ｜ 命運分歧 A</div>
+          <div class="text-xs sm:text-sm font-bold truncate">細胞自毀與免疫清除</div>
+        </button>
+
+        <button data-stage="3" class="stage-btn touch-btn flex-1 min-w-[148px] px-3 py-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 text-slate-300 text-left transition">
+          <div class="text-[10px] uppercase tracking-wider text-amber-400">階段 3 ｜ 命運分歧 B</div>
+          <div class="text-xs sm:text-sm font-bold truncate">免疫平衡與逃逸</div>
+        </button>
+
+        <button data-stage="4" class="stage-btn touch-btn flex-1 min-w-[152px] px-3 py-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 text-slate-300 text-left transition">
+          <div class="text-[10px] uppercase tracking-wider text-rose-400">階段 4 ｜ 腫瘤演進</div>
+          <div class="text-xs sm:text-sm font-bold truncate">良性 vs. 惡性腫瘤</div>
+        </button>
+      </nav>
+
+      <!-- Sub-Stage Action Bar & Legend Toggle -->
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div id="sub-controls" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pointer-events-auto shadow-lg">
+          <!-- Populated dynamically via JS -->
+        </div>
+
+        <!-- Legend Pill (Desktop full, Mobile/Tablet toggleable button) -->
+        <button id="btn-toggle-legend" class="touch-btn lg:hidden glass-panel rounded-2xl px-3 py-1.5 text-xs font-medium text-slate-200 flex items-center gap-1.5 pointer-events-auto shadow-lg active:scale-95">
+          <span class="w-2.5 h-2.5 rounded-full bg-teal-400 inline-block"></span>
+          <span>圖例</span>
+        </button>
+
+        <div id="legend-panel" class="hidden lg:flex glass-panel rounded-2xl px-3 py-2 flex-wrap items-center gap-3 text-[11px] text-slate-300 pointer-events-auto shadow-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>標靶正常細胞</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>初期突變細胞</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>惡性/逃逸癌細胞</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>NK / CD8+ T細胞</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-1 bg-teal-300 inline-block"></span>基底膜</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- One-Handed Floating Zoom Controls (Right Side) -->
+  <div id="zoom-controls" class="fixed right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 pointer-events-auto">
+    <button id="btn-zoom-in" class="touch-btn w-11 h-11 rounded-2xl glass-panel hover:bg-slate-800 text-slate-100 flex items-center justify-center shadow-lg active:scale-95" title="放大" aria-label="放大">
+      <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14"/></svg>
+    </button>
+    <button id="btn-zoom-out" class="touch-btn w-11 h-11 rounded-2xl glass-panel hover:bg-slate-800 text-slate-100 flex items-center justify-center shadow-lg active:scale-95" title="縮小" aria-label="縮小">
+      <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14"/></svg>
+    </button>
+    <button id="btn-reset-view" class="touch-btn w-11 h-11 rounded-2xl glass-panel hover:bg-slate-800 text-slate-100 flex items-center justify-center shadow-lg active:scale-95" title="重設視角" aria-label="重設視角">
+      <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+    </button>
+  </div>
+
+  <!-- Inspector Tooltip Card (Mobile bottom-sheet friendly, Desktop floating card) -->
+  <div id="inspector-card" class="fixed left-2.5 right-2.5 sm:left-auto sm:right-5 bottom-[136px] sm:bottom-44 z-30 sm:w-80 glass-panel rounded-2xl p-3.5 shadow-2xl border border-sky-400/50 hidden transition-all">
+    <div class="flex items-start justify-between gap-2 mb-1">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="insp-dot" class="w-3 h-3 rounded-full bg-sky-400 shrink-0"></span>
+        <h3 id="insp-title" class="text-sm font-bold text-white truncate">正常上皮細胞</h3>
+      </div>
+      <button id="insp-close" class="touch-btn -mt-2 -mr-2 w-11 h-11 flex items-center justify-center text-slate-400 hover:text-white rounded-xl active:scale-95" aria-label="關閉解說">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <p id="insp-role" class="text-[11px] font-medium text-sky-300 mb-1">結構與生理功能</p>
+    <p id="insp-desc" class="text-xs text-slate-300 leading-relaxed">
+      排列整齊、具極性且受接觸抑制調控，DNA 修復機制與 p53 抑癌蛋白正常運作。
+    </p>
+  </div>
+
+  <!-- Bottom Educational Narrative Drawer (Collapsible on mobile/tablet so canvas occupies >=60% height) -->
+  <section id="bottom-hud" class="fixed bottom-0 left-0 right-0 z-20 safe-bottom pointer-events-none">
+    <div class="max-w-7xl mx-auto glass-panel rounded-2xl p-3 sm:p-4 pointer-events-auto shadow-2xl border-t border-slate-600/40">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span id="info-badge" class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
+            階段 1：起始期
+          </span>
+          <h2 id="info-title" class="text-xs sm:text-base font-bold text-white truncate">
+            雙重基因煞車失靈：致癌基因活化與抑癌基因突變
+          </h2>
+        </div>
+
+        <!-- Expand / Collapse Drawer Button on Mobile & Portrait Tablets -->
+        <button id="btn-toggle-drawer" class="touch-btn md:hidden px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-600/60 text-xs font-medium text-sky-300 flex items-center gap-1 shrink-0 active:scale-95">
+          <span id="txt-drawer-toggle">展開說明</span>
+          <svg id="icon-drawer-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+        </button>
+      </div>
+
+      <!-- Expandable Content Body (Collapsed by default on narrow screens < 768px, always visible on md+) -->
+      <div id="drawer-details" class="hidden md:flex flex-col lg:flex-row lg:items-center justify-between gap-3 mt-2 pt-2 border-t border-slate-700/50 max-h-[32dvh] overflow-y-auto">
+        <p id="info-body" class="text-xs sm:text-sm text-slate-300 leading-relaxed flex-1">
+          外在致癌因子（如紫外線、自由基或化學物質）或複製錯誤造成單一細胞 DNA 損傷。當<strong>致癌基因（Oncogene）</strong>過度活化（如同油門卡死）且<strong>抑癌基因（如 <em>TP53</em>）</strong>失活（如同煞車失靈）時，細胞形態開始異常膨大並失去分裂控制。
+        </p>
+
+        <!-- Key Molecular Markers / Status Indicators -->
+        <div id="info-metrics" class="flex flex-wrap sm:flex-nowrap items-stretch sm:items-center gap-2 shrink-0">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    /**
+     * ============================================================================
+     * 單一細胞癌化與腫瘤演進互動模擬 (HTML5 Canvas Vector Simulation)
+     * 完整支援桌面、平板與手機多點觸控（Pointer Events + Pinch-to-Zoom）與響應式視角
+     * ============================================================================
+     */
+
+    const canvas = document.getElementById('sim-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // UI Elements
+    const btnPlayPause = document.getElementById('btn-play-pause');
+    const iconPause = document.getElementById('icon-pause');
+    const iconPlay = document.getElementById('icon-play');
+    const txtPlayPause = document.getElementById('txt-play-pause');
+    const btnSpeedCycle = document.getElementById('btn-speed-cycle');
+    const btnZoomIn = document.getElementById('btn-zoom-in');
+    const btnZoomOut = document.getElementById('btn-zoom-out');
+    const btnResetView = document.getElementById('btn-reset-view');
+    const btnToggleLegend = document.getElementById('btn-toggle-legend');
+    const legendPanel = document.getElementById('legend-panel');
+    const btnToggleDrawer = document.getElementById('btn-toggle-drawer');
+    const txtDrawerToggle = document.getElementById('txt-drawer-toggle');
+    const iconDrawerChevron = document.getElementById('icon-drawer-chevron');
+    const drawerDetails = document.getElementById('drawer-details');
+
+    const stageBtns = document.querySelectorAll('.stage-btn');
+    const speedBtns = document.querySelectorAll('.speed-btn');
+    const subControlsEl = document.getElementById('sub-controls');
+
+    const infoBadge = document.getElementById('info-badge');
+    const infoTitle = document.getElementById('info-title');
+    const infoBody = document.getElementById('info-body');
+    const infoMetrics = document.getElementById('info-metrics');
+
+    const inspectorCard = document.getElementById('inspector-card');
+    const inspDot = document.getElementById('insp-dot');
+    const inspTitle = document.getElementById('insp-title');
+    const inspRole = document.getElementById('insp-role');
+    const inspDesc = document.getElementById('insp-desc');
+    const inspClose = document.getElementById('insp-close');
+
+    // Simulation Viewport & Camera State
+    let camera = {
+      x: 0,
+      y: 10,
+      zoom: 1,
+      targetZoom: 1,
+      targetX: 0,
+      targetY: 10
+    };
+
+    let simState = {
+      isPlaying: true,
+      speed: 1,
+      time: 0,
+      stage: 1,
+      mutagen: 'uv', // 'uv' | 'radiation' | 'nitrite' | 'aflatoxin'
+      subMode: 'mutate',
+      stageTimer: 0,
+      selectedEntity: null,
+      drawerExpanded: false
+    };
+
+    // Mutagen & Organ Profiles Database
+    const MUTAGEN_PROFILES = {
+      uv: {
+        id: 'uv',
+        shortName: '紫外線 (UV)',
+        organName: '皮膚表皮層 (Skin Epidermis)',
+        cellName: '皮膚基底角質細胞 / 黑色素細胞',
+        lesionName: '胸腺嘧啶二聚體 (Thymine Dimer)',
+        mutationDetail: 'C→T 鹼基轉換 (TP53 / BRAF 突變)',
+        cancerType: '基底細胞癌 / 鱗狀細胞癌 / 黑色素瘤',
+        accentColor: '#a855f7',
+        cellStroke: '#38bdf8',
+        cellFillTop: 'rgba(56, 189, 248, 0.28)',
+        cellFillBot: 'rgba(14, 165, 233, 0.16)',
+        nucColor: '#0284c7',
+        lumenLabel: '外界環境與角質層 (Stratum Corneum / UV 光子穿透)',
+        epiLabel: '皮膚表皮層 (Epidermis — 角質形成細胞與黑色素顆粒)',
+        stromaLabel: '真皮層結締組織 (Dermis)',
+        summary: '紫外線（UVB/UVA）穿透皮膚表皮層，使 DNA 雙股上相鄰的胸腺嘧啶（T-T）產生共價交聯形成<strong>胸腺嘧啶二聚體（Pyrimidine Dimer）</strong>，導致 DNA 雙螺旋扭曲變形；若修復失敗將引發 <em>TP53</em> 與 <em>BRAF</em> 突變，演變為皮膚癌或黑色素瘤。'
+      },
+      radiation: {
+        id: 'radiation',
+        shortName: '游離輻射線 (X / γ射線)',
+        organName: '甲狀腺濾泡上皮 (Thyroid Follicle)',
+        cellName: '甲狀腺濾泡上皮細胞',
+        lesionName: 'DNA 雙股斷裂 (Double-Strand Break, DSB)',
+        mutationDetail: '染色體易位重排 (RET/PTC 融合基因)',
+        cancerType: '甲狀腺乳突癌 (及骨髓白血病風險)',
+        accentColor: '#22d3ee',
+        cellStroke: '#2dd4bf',
+        cellFillTop: 'rgba(45, 212, 191, 0.26)',
+        cellFillBot: 'rgba(13, 148, 136, 0.16)',
+        nucColor: '#0f766e',
+        lumenLabel: '甲狀腺濾泡腔與膠質蛋白 (Follicular Colloid Lumen)',
+        epiLabel: '甲狀腺濾泡上皮層 (Thyroid Follicular Epithelium)',
+        stromaLabel: '濾泡間微血管網與間質 (Parafollicular Stroma)',
+        summary: '高能游離輻射（X 射線、γ 射線或放射性碘）直接轟擊細胞核並解離水分子產生大量<strong>自由基（ROS）</strong>，同時切斷 DNA 兩條磷酸雙酯骨架造成<strong>DNA 雙股斷裂（DSB）</strong>，錯誤接合後易產生 <em>RET/PTC</em> 染色體易位，誘發甲狀腺癌與造血系統惡性腫瘤。'
+      },
+      nitrite: {
+        id: 'nitrite',
+        shortName: '亞硝酸鹽 (亞硝胺)',
+        organName: '胃黏膜上皮 (Gastric Mucosa)',
+        cellName: '胃黏膜表面與腺體上皮細胞',
+        lesionName: 'DNA 烷基化：O⁶-甲基鳥嘌呤 (O⁶-MeG)',
+        mutationDetail: 'G:C → A:T 鹼基錯配 (TP53 / CDH1 突變)',
+        cancerType: '胃腺癌 (Gastric Adenocarcinoma)',
+        accentColor: '#f97316',
+        cellStroke: '#fb923c',
+        cellFillTop: 'rgba(251, 146, 60, 0.25)',
+        cellFillBot: 'rgba(234, 88, 12, 0.15)',
+        nucColor: '#c2410c',
+        lumenLabel: '胃腔強酸環境 (pH 1.5–3.5：NO₂⁻ + 胺類 → 亞硝胺)',
+        epiLabel: '胃黏膜上皮層 (Gastric Mucosal Epithelium & 黏液屏障)',
+        stromaLabel: '胃黏膜固有層 (Lamina Propria)',
+        summary: '加工肉品或食物中的<strong>亞硝酸鹽（NO₂⁻）</strong>在胃部強酸環境下與二級胺反應生成<strong>亞硝胺（Nitrosamines）</strong>；經代謝活化後將甲基附加於鳥嘌呤上形成<strong>O⁶-甲基鳥嘌呤（DNA 烷基化）</strong>，複製時誤與胸腺嘧啶配對造成 G:C→A:T 突變，破壞胃黏膜屏障並誘發胃癌。'
+      },
+      aflatoxin: {
+        id: 'aflatoxin',
+        shortName: '黃麴毒素 B1 (AFB1)',
+        organName: '肝臟肝細胞索 (Liver Hepatocytes)',
+        cellName: '肝實質細胞 (Hepatocyte)',
+        lesionName: 'AFB1-N7-鳥嘌呤巨大 DNA 加合物 (Adduct)',
+        mutationDetail: 'TP53 第 249 密碼子熱點突變 (R249S, G→T)',
+        cancerType: '肝細胞癌 (Hepatocellular Carcinoma, HCC)',
+        accentColor: '#eab308',
+        cellStroke: '#34d399',
+        cellFillTop: 'rgba(52, 211, 153, 0.24)',
+        cellFillBot: 'rgba(5, 150, 105, 0.16)',
+        nucColor: '#047857',
+        lumenLabel: '肝門靜脈血竇與膽小管 (Hepatic Sinusoid & Bile Canaliculi)',
+        epiLabel: '肝細胞索 (Hepatic Cords — 富含 CYP450 代謝酵素)',
+        stromaLabel: '狄氏腔與肝實質基底網狀纖維 (Space of Disse)',
+        summary: '受潮穀物中的<strong>黃麴毒素 B1（AFB1）</strong>經肝門靜脈進入肝臟後，被肝細胞內質網的 <strong>CYP450 酵素</strong>氧化為高活性 <strong>AFB1-8,9-環氧化物</strong>，嵌入 DNA 雙螺旋並共價結合鳥嘌呤形成巨大<strong>DNA 加合物（Adduct）</strong>，專一性誘發 <em>TP53</em> 第 249 密碼子突變（R249S），導致肝細胞癌。'
+      }
+    };
+
+    // Tissue Layout Constants in World Coordinates
+    const EPITHELIAL_TOP = -140;
+    const BASEMENT_Y = -20;
+    const VESSEL_TOP = 125;
+    const VESSEL_BOTTOM = 205;
+    const VESSEL_MID = (VESSEL_TOP + VESSEL_BOTTOM) / 2;
+
+    // Entities Arrays
+    let epithelialCells = [];
+    let tumorCells = [];
+    let immuneCells = [];
+    let rbcs = [];
+    let particles = [];
+    let carcinogens = [];
+    let neoVessels = [];
+    let basementSegments = [];
+    let capsuleAlpha = 0;
+    let capsuleRadius = { rx: 0, ry: 0, cx: 0, cy: -80 };
+    let dnaLesionState = {
+      active: false,
+      progress: 0,
+      mutagen: 'uv',
+      oncogeneMutated: false,
+      tp53Mutated: false
+    };
+
+    // Resize handling with DevicePixelRatio & Responsive Camera Fit
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fitDefaultZoom();
+    }
+
+    function fitDefaultZoom() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isPortrait = h > w;
+      // Fit core central tissue span (approx 920w x 580h) comfortably across phones, tablets & desktops
+      const targetWorldW = isPortrait ? 840 : 980;
+      const targetWorldH = isPortrait ? 640 : 620;
+      const scaleX = w / targetWorldW;
+      const scaleY = h / targetWorldH;
+      const baseZoom = Math.max(0.38, Math.min(1.25, Math.min(scaleX, scaleY)));
+
+      camera.zoom = baseZoom;
+      camera.targetZoom = baseZoom;
+      camera.x = 0;
+      camera.y = isPortrait ? 18 : 12;
+      camera.targetX = camera.x;
+      camera.targetY = camera.y;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', () => {
+      setTimeout(resizeCanvas, 120);
+    });
+
+    // Coordinate Conversion
+    function screenToWorld(sx, sy) {
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight / 2;
+      return {
+        x: (sx - cx) / camera.zoom + camera.x,
+        y: (sy - cy) / camera.zoom + camera.y
+      };
+    }
+
+    // ============================================================================
+    // Entity Initialization & Scenario Builders
+    // ============================================================================
+
+    function initBaseTissue() {
+      epithelialCells = [];
+      tumorCells = [];
+      immuneCells = [];
+      particles = [];
+      carcinogens = [];
+      neoVessels = [];
+      capsuleAlpha = 0;
+
+      basementSegments = [];
+      const segCount = 32;
+      const totalSpan = 1040;
+      const segW = totalSpan / segCount;
+      for (let i = 0; i < segCount; i++) {
+        basementSegments.push({
+          x1: -520 + i * segW,
+          x2: -520 + (i + 1) * segW,
+          y: BASEMENT_Y,
+          integrity: 1.0
+        });
+      }
+
+      const cols = 16;
+      const cellW = 58;
+      const startX = -((cols - 1) * cellW) / 2;
+      for (let i = 0; i < cols; i++) {
+        epithelialCells.push({
+          id: `epi_${i}`,
+          type: 'normal_epithelial',
+          baseX: startX + i * cellW,
+          x: startX + i * cellW,
+          y: -80,
+          w: 54,
+          h: 112,
+          phase: Math.random() * Math.PI * 2,
+          displacedX: 0,
+          displacedY: 0,
+          compressed: 1.0,
+          damageAlpha: 1.0,
+          isDamaged: false,
+          hasMelanin: (i % 3 === 1),
+          cypActive: 0,
+          hidden: false
+        });
+      }
+
+      if (rbcs.length === 0) {
+        for (let i = 0; i < 24; i++) {
+          rbcs.push({
+            x: -560 + Math.random() * 1120,
+            y: VESSEL_TOP + 16 + Math.random() * (VESSEL_BOTTOM - VESSEL_TOP - 32),
+            vx: 55 + Math.random() * 35,
+            rot: Math.random() * Math.PI,
+            vrot: (Math.random() - 0.5) * 1.5
+          });
+        }
+      }
+    }
+
+    function setupStage(stage, subMode = null) {
+      simState.stage = stage;
+      simState.stageTimer = 0;
+      simState.selectedEntity = null;
+      inspectorCard.classList.add('hidden');
+
+      stageBtns.forEach(btn => {
+        const s = parseInt(btn.dataset.stage, 10);
+        if (s === stage) {
+          btn.classList.add('stage-btn-active');
+          btn.classList.remove('bg-slate-900/60', 'text-slate-300');
+        } else {
+          btn.classList.remove('stage-btn-active');
+          btn.classList.add('bg-slate-900/60', 'text-slate-300');
+        }
+      });
+
+      initBaseTissue();
+
+      if (stage === 1) {
+        simState.subMode = subMode || 'mutate';
+        setupStage1();
+      } else if (stage === 2) {
+        simState.subMode = subMode || 'immune';
+        setupStage2(simState.subMode);
+      } else if (stage === 3) {
+        simState.subMode = subMode || 'escape';
+        setupStage3(simState.subMode);
+      } else if (stage === 4) {
+        simState.subMode = subMode || 'malignant';
+        setupStage4(simState.subMode);
+      }
+
+      renderSubControls();
+      updateEducationalHUD();
+    }
+
+    function setMutagen(mutagenKey) {
+      if (!MUTAGEN_PROFILES[mutagenKey]) return;
+      simState.mutagen = mutagenKey;
+      setupStage(simState.stage, simState.subMode);
+    }
+
+    // --- STAGE 1: Single-Cell Carcinogenesis (Initiation) ---
+    function setupStage1() {
+      const targetIdx = 8;
+      const target = epithelialCells[targetIdx];
+      target.hidden = true;
+
+      // Target cell starts 100% IDENTICAL to surrounding normal epithelial cells
+      tumorCells.push({
+        id: 'mut_0',
+        type: 'normal_epithelial',
+        x: target.baseX,
+        y: -80,
+        vx: 0,
+        vy: 0,
+        w: target.w,
+        h: target.h,
+        radius: 27,
+        morphProgress: 0,
+        oncogeneHit: false,
+        tp53Hit: false,
+        pdl1: false,
+        mhcLost: false,
+        apoptosisProgress: 0,
+        hp: 100,
+        maxHp: 100,
+        phase: target.phase,
+        hasMelanin: target.hasMelanin,
+        cypGlow: 0,
+        state: 'normal_pre'
+      });
+
+      triggerCarcinogenHit(false);
+
+      spawnVesselImmune('nk', -260, VESSEL_MID - 8);
+      spawnVesselImmune('cd8', -80, VESSEL_MID + 10);
+    }
+
+    function triggerCarcinogenHit(immediate = true) {
+      const tc = tumorCells[0];
+      if (!tc) return;
+      const mType = simState.mutagen;
+      tc.state = 'normal_pre';
+      tc.type = 'normal_epithelial';
+      tc.morphProgress = 0;
+      tc.oncogeneHit = false;
+      tc.tp53Hit = false;
+      tc.cypGlow = 0;
+      simState.stageTimer = 0;
+      carcinogens = [];
+
+      dnaLesionState = {
+        active: false,
+        progress: 0,
+        mutagen: mType,
+        oncogeneMutated: false,
+        tp53Mutated: false
+      };
+
+      const startOffset = immediate ? 0 : 165;
+      for (let i = 0; i < 6; i++) {
+        let sx = tc.x - 130 - startOffset - i * 44;
+        let sy = -305 - startOffset - i * 36;
+        let speed = 225;
+
+        if (mType === 'uv') {
+          sx = tc.x + (i - 2.5) * 16;
+          sy = -310 - startOffset - i * 45;
+          speed = 235;
+        } else if (mType === 'radiation') {
+          sx = tc.x - 190 - startOffset - i * 48;
+          sy = -290 - startOffset - i * 42;
+          speed = 290;
+        } else if (mType === 'nitrite') {
+          sx = tc.x + Math.sin(i * 1.4) * 55;
+          sy = -275 - startOffset - i * 44;
+          speed = 195;
+        } else if (mType === 'aflatoxin') {
+          sx = tc.x - 150 - startOffset - i * 46;
+          sy = -255 - startOffset - i * 38;
+          speed = 205;
+        }
+
+        carcinogens.push({
+          x: sx,
+          y: sy,
+          tx: tc.x + (Math.random() - 0.5) * 8,
+          ty: tc.y + 8 + (Math.random() - 0.5) * 8,
+          speed,
+          hit: false,
+          mutagen: mType,
+          activated: false,
+          phase: i * 1.1,
+          hitType: i < 3 ? 'oncogene' : 'tp53'
+        });
+      }
+    }
+
+    // --- STAGE 2: Elimination (Apoptosis vs Immune Elimination) ---
+    function setupStage2(mode) {
+      const targetIdx = 8;
+      const target = epithelialCells[targetIdx];
+      target.hidden = true;
+
+      const tc = {
+        id: 'mut_s2',
+        type: 'initiated_cell',
+        x: target.baseX,
+        y: -80,
+        vx: 0,
+        vy: 0,
+        radius: 31,
+        oncogeneHit: true,
+        tp53Hit: mode === 'immune',
+        pdl1: false,
+        mhcLost: mode === 'immune',
+        apoptosisProgress: 0,
+        hp: 100,
+        maxHp: 100,
+        phase: 0,
+        state: mode === 'apoptosis' ? 'apoptozing' : 'mutated'
+      };
+      tumorCells.push(tc);
+
+      if (mode === 'apoptosis') {
+        immuneCells.push({
+          id: 'mac_1',
+          type: 'macrophage',
+          x: target.baseX - 90,
+          y: 45,
+          tx: target.baseX,
+          ty: -65,
+          radius: 26,
+          state: 'migrating',
+          exhausted: false,
+          phase: 0
+        });
+      } else {
+        immuneCells.push({
+          id: 'nk_1',
+          type: 'nk_cell',
+          x: target.baseX - 70,
+          y: VESSEL_TOP + 12,
+          tx: target.baseX - 36,
+          ty: -62,
+          radius: 17,
+          state: 'extravasating',
+          attackCooldown: 0,
+          exhausted: false,
+          phase: 0
+        });
+        immuneCells.push({
+          id: 'cd8_1',
+          type: 'cd8_cell',
+          x: target.baseX + 85,
+          y: VESSEL_TOP + 15,
+          tx: target.baseX + 38,
+          ty: -65,
+          radius: 17,
+          state: 'extravasating',
+          attackCooldown: 0.3,
+          exhausted: false,
+          phase: 1.5
+        });
+      }
+    }
+
+    // --- STAGE 3: Equilibrium & Immune Escape ---
+    function setupStage3(mode) {
+      [7, 8, 9].forEach(idx => {
+        epithelialCells[idx].hidden = true;
+      });
+      epithelialCells[6].displacedX = -14;
+      epithelialCells[10].displacedX = 14;
+
+      const centerX = epithelialCells[8].baseX;
+      const offsets = [
+        { dx: -28, dy: -62, r: 22, escape: false },
+        { dx: 26, dy: -64, r: 22, escape: false },
+        { dx: 0, dy: -104, r: 23, escape: false },
+        { dx: 0, dy: -68, r: 25, escape: mode === 'escape' }
+      ];
+
+      offsets.forEach((o, i) => {
+        tumorCells.push({
+          id: `eq_${i}`,
+          type: o.escape ? 'escape_cell' : 'initiated_cell',
+          x: centerX + o.dx,
+          y: o.dy,
+          homeX: centerX + o.dx,
+          homeY: o.dy,
+          vx: 0,
+          vy: 0,
+          radius: o.r,
+          oncogeneHit: true,
+          tp53Hit: true,
+          pdl1: o.escape,
+          mhcLost: !o.escape,
+          hp: 100,
+          maxHp: 100,
+          phase: i * 1.1,
+          state: o.escape ? 'escaped' : 'equilibrium'
+        });
+      });
+
+      immuneCells.push({
+        id: 'cd8_eq1',
+        type: 'cd8_cell',
+        x: centerX - 75,
+        y: -55,
+        tx: centerX - 42,
+        ty: -65,
+        radius: 17,
+        state: 'engaging',
+        attackCooldown: 0,
+        exhausted: false,
+        phase: 0
+      });
+      immuneCells.push({
+        id: 'cd8_eq2',
+        type: 'cd8_cell',
+        x: centerX + 80,
+        y: -55,
+        tx: centerX + 38,
+        ty: -68,
+        radius: 17,
+        state: 'engaging',
+        attackCooldown: 0.4,
+        exhausted: false,
+        phase: 2.1
+      });
+      immuneCells.push({
+        id: 'nk_eq1',
+        type: 'nk_cell',
+        x: centerX,
+        y: 35,
+        tx: centerX,
+        ty: -32,
+        radius: 17,
+        state: 'engaging',
+        attackCooldown: 0.2,
+        exhausted: false,
+        phase: 0.9
+      });
+    }
+
+    // --- STAGE 4: Progression (Benign Tumor vs Malignant Tumor) ---
+    function setupStage4(mode) {
+      const centerX = epithelialCells[8].baseX;
+
+      if (mode === 'benign') {
+        // Surrounding normal epithelial cells stay anchored in place and are physically compressed by the expanding capsule
+        epithelialCells[8].hidden = true;
+        epithelialCells.forEach((cell, idx) => {
+          if (idx === 8) return;
+          const distSteps = Math.abs(idx - 8);
+          if (distSteps <= 3) {
+            cell.compressed = 0.52 + (distSteps - 1) * 0.16;
+            cell.displacedX = (idx < 8 ? -1 : 1) * (14 / distSteps);
+          }
+        });
+
+        const ringPositions = [
+          { dx: 0, dy: -82 },
+          { dx: -28, dy: -76 }, { dx: 28, dy: -76 },
+          { dx: -16, dy: -112 }, { dx: 16, dy: -112 },
+          { dx: -18, dy: -50 }, { dx: 18, dy: -50 },
+          { dx: -44, dy: -80 }, { dx: 44, dy: -80 },
+          { dx: 0, dy: -134 }
+        ];
+
+        ringPositions.forEach((p, i) => {
+          tumorCells.push({
+            id: `benign_${i}`,
+            type: 'benign_cell',
+            x: centerX + p.dx,
+            y: p.dy,
+            homeX: centerX + p.dx,
+            homeY: p.dy,
+            vx: 0,
+            vy: 0,
+            radius: 17,
+            oncogeneHit: true,
+            tp53Hit: false,
+            pdl1: false,
+            hp: 100,
+            maxHp: 100,
+            phase: i * 0.6,
+            state: 'benign'
+          });
+        });
+
+        capsuleRadius = { rx: 66, ry: 66, cx: centerX, cy: -86 };
+        capsuleAlpha = 0.15;
+
+      } else {
+        // Stationary normal epithelial cells DO NOT step aside; invasive cancer cells infiltrate & destroy them in place
+        epithelialCells[8].hidden = true;
+        epithelialCells.forEach((cell, idx) => {
+          if (idx === 8) return;
+          const distSteps = Math.abs(idx - 8);
+          cell.displacedX = 0;
+          if (distSteps === 1) {
+            cell.isDamaged = true;
+            cell.damageAlpha = 0.72;
+          } else if (distSteps === 2) {
+            cell.isDamaged = true;
+            cell.damageAlpha = 0.88;
+          }
+        });
+
+        for (let i = 12; i <= 19; i++) {
+          if (basementSegments[i]) {
+            basementSegments[i].integrity = 0.05;
+          }
+        }
+
+        const malPositions = [
+          { dx: -68, dy: -96, r: 20 }, { dx: -26, dy: -106, r: 24 }, { dx: 18, dy: -102, r: 23 }, { dx: 64, dy: -90, r: 19 },
+          { dx: -82, dy: -56, r: 18 }, { dx: -42, dy: -62, r: 24 }, { dx: 0, dy: -60, r: 26 }, { dx: 44, dy: -58, r: 23 }, { dx: 80, dy: -52, r: 18 },
+          { dx: -32, dy: -12, r: 22 }, { dx: 12, dy: -8, r: 24 }, { dx: 45, dy: -16, r: 19 },
+          { dx: -18, dy: 28, r: 21 }, { dx: 22, dy: 34, r: 22 },
+          { dx: 4, dy: 72, r: 19 }
+        ];
+
+        malPositions.forEach((p, i) => {
+          tumorCells.push({
+            id: `mal_${i}`,
+            type: 'malignant_cell',
+            x: centerX + p.dx,
+            y: p.dy,
+            homeX: centerX + p.dx,
+            homeY: p.dy,
+            vx: 0,
+            vy: 0,
+            radius: p.r,
+            oncogeneHit: true,
+            tp53Hit: true,
+            pdl1: true,
+            hp: 100,
+            maxHp: 100,
+            phase: i * 0.85,
+            state: 'malignant'
+          });
+        });
+
+        neoVessels = [
+          {
+            startX: centerX - 95,
+            startY: VESSEL_TOP + 6,
+            cpX: centerX - 65,
+            cpY: 85,
+            endX: centerX - 35,
+            endY: 42,
+            progress: 0.2
+          },
+          {
+            startX: centerX + 105,
+            startY: VESSEL_TOP + 6,
+            cpX: centerX + 75,
+            cpY: 82,
+            endX: centerX + 38,
+            endY: 46,
+            progress: 0.15
+          }
+        ];
+
+        for (let m = 0; m < 3; m++) {
+          tumorCells.push({
+            id: `ctc_${m}`,
+            type: 'metastatic_ctc',
+            x: centerX + 30 + m * 165,
+            y: VESSEL_MID + (m % 2 === 0 ? -10 : 12),
+            vx: 72,
+            vy: 0,
+            radius: 14,
+            oncogeneHit: true,
+            tp53Hit: true,
+            pdl1: true,
+            phase: m * 1.4,
+            state: 'metastasis'
+          });
+        }
+      }
+    }
+
+    function spawnVesselImmune(type, x, y) {
+      immuneCells.push({
+        id: `${type}_${Math.random().toString(36).slice(2, 6)}`,
+        type: type === 'nk' ? 'nk_cell' : 'cd8_cell',
+        x,
+        y,
+        tx: x,
+        ty: y,
+        vx: 38,
+        radius: 16,
+        state: 'patrol',
+        exhausted: false,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // ============================================================================
+    // Simulation Update Loop
+    // ============================================================================
+
+    function updateSimulation(rawDt) {
+      camera.zoom += (camera.targetZoom - camera.zoom) * Math.min(1, rawDt * 10);
+      camera.x += (camera.targetX - camera.x) * Math.min(1, rawDt * 10);
+      camera.y += (camera.targetY - camera.y) * Math.min(1, rawDt * 10);
+
+      if (!simState.isPlaying) return;
+
+      const dt = Math.min(0.05, rawDt) * simState.speed;
+      simState.time += dt;
+      simState.stageTimer += dt;
+
+      rbcs.forEach(rbc => {
+        rbc.x += rbc.vx * dt;
+        rbc.rot += rbc.vrot * dt;
+        if (rbc.x > 580) rbc.x = -580;
+      });
+
+      epithelialCells.forEach(cell => {
+        const targetX = cell.baseX + cell.displacedX;
+        cell.x += (targetX - cell.x) * Math.min(1, dt * 4);
+      });
+
+      if (simState.stage === 1) {
+        updateStage1(dt);
+      } else if (simState.stage === 2) {
+        updateStage2(dt);
+      } else if (simState.stage === 3) {
+        updateStage3(dt);
+      } else if (simState.stage === 4) {
+        updateStage4(dt);
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+        }
+      }
+    }
+
+    function updateStage1(dt) {
+      const tc = tumorCells[0];
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+      immuneCells.forEach(ic => {
+        ic.x += ic.vx * dt;
+        if (ic.x > 560) ic.x = -560;
+      });
+
+      carcinogens.forEach(c => {
+        if (c.hit) return;
+        const dx = c.tx - c.x;
+        const dy = c.ty - c.y;
+        const dist = Math.hypot(dx, dy);
+
+        // Metabolic activation near cell surface for Nitrite (acid -> nitrosamine) and Aflatoxin (CYP450 -> epoxide)
+        if (!c.activated && dist < 85) {
+          c.activated = true;
+          if (tc && c.mutagen === 'aflatoxin') {
+            tc.cypGlow = 1.0;
+          }
+          for (let s = 0; s < 3; s++) {
+            particles.push({
+              x: c.x,
+              y: c.y,
+              vx: (Math.random() - 0.5) * 28,
+              vy: -12 - Math.random() * 18,
+              radius: 2.2,
+              color: profile.accentColor,
+              life: 0.55,
+              maxLife: 0.55
+            });
+          }
+        }
+
+        if (dist < 12) {
+          c.hit = true;
+          dnaLesionState.active = true;
+          dnaLesionState.mutagen = c.mutagen;
+          if (tc) {
+            if (c.hitType === 'oncogene') {
+              tc.oncogeneHit = true;
+              dnaLesionState.oncogeneMutated = true;
+              if (tc.state === 'normal_pre') tc.state = 'hit_one';
+            }
+            if (c.hitType === 'tp53') {
+              tc.tp53Hit = true;
+              dnaLesionState.tp53Mutated = true;
+            }
+            if (tc.oncogeneHit && tc.tp53Hit) {
+              tc.state = 'mutated';
+              tc.type = 'initiated_cell';
+            }
+          }
+          for (let k = 0; k < 7; k++) {
+            const ang = Math.random() * Math.PI * 2;
+            particles.push({
+              x: c.tx,
+              y: c.ty,
+              vx: Math.cos(ang) * (35 + Math.random() * 50),
+              vy: Math.sin(ang) * (35 + Math.random() * 50),
+              radius: 2.6,
+              color: c.hitType === 'oncogene' ? '#fbbf24' : '#f43f5e',
+              life: 0.75,
+              maxLife: 0.75
+            });
+          }
+        } else {
+          const wobbleX = c.mutagen === 'uv' ? Math.cos(simState.time * 18 + c.phase) * 35 : 0;
+          c.x += ((dx / dist) * c.speed + wobbleX) * dt;
+          c.y += (dy / dist) * c.speed * dt;
+        }
+      });
+
+      if (dnaLesionState.active) {
+        dnaLesionState.progress = Math.min(1, dnaLesionState.progress + dt * 0.85);
+      }
+
+      if (tc) {
+        if (tc.cypGlow > 0) {
+          tc.cypGlow = Math.max(0, tc.cypGlow - dt * 0.5);
+        }
+        if (tc.state === 'hit_one') {
+          tc.morphProgress = Math.min(0.42, tc.morphProgress + dt * 0.45);
+        } else if (tc.state === 'mutated') {
+          tc.morphProgress = Math.min(1, tc.morphProgress + dt * 0.65);
+          tc.radius = 28 + Math.sin(simState.time * 4) * 2.0;
+        }
+      }
+    }
+
+    function updateStage2(dt) {
+      const tc = tumorCells[0];
+      if (!tc) return;
+
+      if (simState.subMode === 'apoptosis') {
+        tc.apoptosisProgress = Math.min(1, tc.apoptosisProgress + dt * 0.24);
+        const mac = immuneCells[0];
+        if (mac) {
+          const dx = tc.x - 18 - mac.x;
+          const dy = tc.y + 10 - mac.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 8) {
+            mac.x += (dx / dist) * 42 * dt;
+            mac.y += (dy / dist) * 42 * dt;
+          }
+        }
+        if (tc.apoptosisProgress >= 1) {
+          epithelialCells[8].hidden = false;
+        }
+      } else {
+        if (tc.hp > 0) {
+          tc.radius = 30 + Math.sin(simState.time * 5) * 1.8;
+          immuneCells.forEach(ic => {
+            const dx = ic.tx - ic.x;
+            const dy = ic.ty - ic.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 6) {
+              ic.x += (dx / dist) * 78 * dt;
+              ic.y += (dy / dist) * 78 * dt;
+            } else {
+              ic.attackCooldown -= dt;
+              if (ic.attackCooldown <= 0) {
+                ic.attackCooldown = 0.45;
+                tc.hp = Math.max(0, tc.hp - 12);
+                for (let p = 0; p < 5; p++) {
+                  particles.push({
+                    x: ic.x + (tc.x - ic.x) * 0.4,
+                    y: ic.y + (tc.y - ic.y) * 0.4,
+                    vx: (tc.x - ic.x) * 1.6 + (Math.random() - 0.5) * 30,
+                    vy: (tc.y - ic.y) * 1.6 + (Math.random() - 0.5) * 30,
+                    radius: 2.8,
+                    color: '#34d399',
+                    life: 0.45,
+                    maxLife: 0.45
+                  });
+                }
+              }
+            }
+          });
+        } else {
+          tc.apoptosisProgress = Math.min(1, tc.apoptosisProgress + dt * 0.7);
+          if (tc.apoptosisProgress >= 1) {
+            epithelialCells[8].hidden = false;
+          }
+        }
+      }
+    }
+
+    function updateStage3(dt) {
+      tumorCells.forEach(tc => {
+        tc.x = tc.homeX + Math.sin(simState.time * 2 + tc.phase) * 2.5;
+        tc.y = tc.homeY + Math.cos(simState.time * 2.3 + tc.phase) * 2.5;
+      });
+
+      const escapeCell = tumorCells.find(c => c.pdl1);
+
+      immuneCells.forEach(ic => {
+        const dx = ic.tx - ic.x;
+        const dy = ic.ty - ic.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 5) {
+          ic.x += (dx / dist) * 55 * dt;
+          ic.y += (dy / dist) * 55 * dt;
+        } else if (simState.subMode === 'equilibrium') {
+          ic.attackCooldown -= dt;
+          if (ic.attackCooldown <= 0) {
+            ic.attackCooldown = 0.8;
+            particles.push({
+              x: ic.x,
+              y: ic.y - 8,
+              vx: (Math.random() - 0.5) * 20,
+              vy: -35,
+              radius: 2.4,
+              color: '#34d399',
+              life: 0.5,
+              maxLife: 0.5
+            });
+          }
+        } else if (simState.subMode === 'escape' && escapeCell) {
+          ic.exhausted = true;
+          ic.x += Math.sin(simState.time + ic.phase) * 4 * dt;
+        }
+      });
+    }
+
+    function updateStage4(dt) {
+      if (simState.subMode === 'benign') {
+        capsuleAlpha = Math.min(0.92, capsuleAlpha + dt * 0.45);
+        tumorCells.forEach(tc => {
+          tc.x = tc.homeX + Math.sin(simState.time * 1.5 + tc.phase) * 1.2;
+          tc.y = tc.homeY + Math.cos(simState.time * 1.5 + tc.phase) * 1.2;
+        });
+      } else {
+        epithelialCells.forEach(cell => {
+          if (cell.isDamaged && cell.damageAlpha > 0.22) {
+            cell.damageAlpha = Math.max(0.22, cell.damageAlpha - dt * 0.06);
+          }
+        });
+
+        tumorCells.forEach(tc => {
+          if (tc.type === 'metastatic_ctc') {
+            tc.x += tc.vx * dt;
+            tc.y = VESSEL_MID + Math.sin(simState.time * 3 + tc.phase) * 14;
+            if (tc.x > 580) tc.x = -580;
+          } else {
+            tc.x = tc.homeX + Math.cos(simState.time * 2.2 + tc.phase) * 2.8;
+            tc.y = tc.homeY + Math.sin(simState.time * 2.6 + tc.phase) * 2.8;
+          }
+        });
+
+        neoVessels.forEach(nv => {
+          nv.progress = Math.min(1, nv.progress + dt * 0.25);
+        });
+
+        if (Math.random() < dt * 8) {
+          const src = tumorCells[Math.floor(Math.random() * Math.min(12, tumorCells.length))];
+          if (src) {
+            particles.push({
+              x: src.x + (Math.random() - 0.5) * 20,
+              y: src.y + 12,
+              vx: (Math.random() - 0.5) * 22,
+              vy: 28 + Math.random() * 25,
+              radius: 2.6,
+              color: Math.random() > 0.5 ? '#fb7185' : '#c084fc',
+              life: 1.4,
+              maxLife: 1.4
+            });
+          }
+        }
+      }
+    }
+
+    // ============================================================================
+    // Rendering Engine (Vector Scientific Aesthetics)
+    // ============================================================================
+
+    function render() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(camera.zoom, camera.zoom);
+      ctx.translate(-camera.x, -camera.y);
+
+      drawTissueLayers();
+      drawBasementMembrane();
+      drawBloodVessel();
+      drawNeoVessels();
+      drawEpithelialLayer();
+      drawTumorMass();
+      drawFibrousCapsule();
+      drawImmuneCells();
+      drawCarcinogensAndParticles();
+      drawAnnotations();
+      drawDnaLesionInset();
+
+      ctx.restore();
+    }
+
+    function drawTissueLayers() {
+      const m = simState.mutagen;
+      const lumenGrad = ctx.createLinearGradient(0, -320, 0, EPITHELIAL_TOP);
+      if (m === 'uv') {
+        lumenGrad.addColorStop(0, '#130b24');
+        lumenGrad.addColorStop(1, '#1e1636');
+      } else if (m === 'radiation') {
+        lumenGrad.addColorStop(0, '#091926');
+        lumenGrad.addColorStop(1, '#122938');
+      } else if (m === 'nitrite') {
+        lumenGrad.addColorStop(0, '#1f1109');
+        lumenGrad.addColorStop(1, '#2d190e');
+      } else {
+        lumenGrad.addColorStop(0, '#181409');
+        lumenGrad.addColorStop(1, '#241e0d');
+      }
+      ctx.fillStyle = lumenGrad;
+      ctx.fillRect(-560, -320, 1120, EPITHELIAL_TOP + 320);
+
+      // Organ-specific luminal micro-structures above the epithelium
+      if (m === 'uv') {
+        // Stratum corneum keratinized scales
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.16)';
+        ctx.lineWidth = 2;
+        for (let y = -172; y <= -148; y += 11) {
+          ctx.beginPath();
+          for (let x = -520; x <= 520; x += 40) {
+            ctx.moveTo(x, y);
+            ctx.quadraticCurveTo(x + 20, y - 4, x + 38, y);
+          }
+          ctx.stroke();
+        }
+      } else if (m === 'radiation') {
+        // Thyroid follicle colloid droplets
+        ctx.fillStyle = 'rgba(45, 212, 191, 0.08)';
+        for (let i = 0; i < 14; i++) {
+          const cx = -440 + i * 68;
+          const cy = -210 + Math.sin(i * 1.7 + simState.time * 0.6) * 18;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 16 + (i % 3) * 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (m === 'nitrite') {
+        // Gastric protective mucus layer & H+ acid bubbles
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.14)';
+        ctx.fillRect(-540, EPITHELIAL_TOP - 18, 1080, 18);
+        ctx.fillStyle = 'rgba(253, 186, 116, 0.28)';
+        ctx.font = '600 10px "Noto Sans TC", sans-serif';
+        for (let i = 0; i < 8; i++) {
+          const ax = -420 + i * 115;
+          const ay = -195 + Math.cos(simState.time * 1.4 + i) * 12;
+          ctx.fillText('H⁺ 胃酸', ax, ay);
+        }
+      } else if (m === 'aflatoxin') {
+        // Hepatic portal sinusoid flow lines
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(-520, -172);
+        ctx.lineTo(520, -172);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.08)';
+      ctx.fillRect(-540, EPITHELIAL_TOP, 1080, BASEMENT_Y - EPITHELIAL_TOP);
+
+      const stromaGrad = ctx.createLinearGradient(0, BASEMENT_Y, 0, 280);
+      stromaGrad.addColorStop(0, '#131c31');
+      stromaGrad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = stromaGrad;
+      ctx.fillRect(-540, BASEMENT_Y, 1080, 300);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 18; i++) {
+        const fx = -480 + (i * 57) % 960;
+        const fy = 12 + ((i * 31) % 95);
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.quadraticCurveTo(fx + 35, fy - 8, fx + 75, fy + 4);
+        ctx.stroke();
+      }
+    }
+
+    function drawBasementMembrane() {
+      ctx.save();
+      basementSegments.forEach(seg => {
+        if (seg.integrity <= 0.1) {
+          ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 6]);
+          ctx.beginPath();
+          ctx.moveTo(seg.x1, seg.y);
+          ctx.lineTo(seg.x2, seg.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.strokeStyle = '#2dd4bf';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(seg.x1, seg.y);
+          ctx.lineTo(seg.x2, seg.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(45, 212, 191, 0.25)';
+          ctx.lineWidth = 11;
+          ctx.beginPath();
+          ctx.moveTo(seg.x1, seg.y);
+          ctx.lineTo(seg.x2, seg.y);
+          ctx.stroke();
+        }
+      });
+      ctx.restore();
+    }
+
+    function drawBloodVessel() {
+      ctx.save();
+      const vGrad = ctx.createLinearGradient(0, VESSEL_TOP, 0, VESSEL_BOTTOM);
+      vGrad.addColorStop(0, '#450a0a');
+      vGrad.addColorStop(0.5, '#7f1d1d');
+      vGrad.addColorStop(1, '#450a0a');
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(-540, VESSEL_TOP, 1080, VESSEL_BOTTOM - VESSEL_TOP);
+
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-540, VESSEL_TOP);
+      ctx.lineTo(540, VESSEL_TOP);
+      ctx.moveTo(-540, VESSEL_BOTTOM);
+      ctx.lineTo(540, VESSEL_BOTTOM);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fca5a5';
+      for (let x = -490; x <= 490; x += 98) {
+        ctx.beginPath();
+        ctx.ellipse(x, VESSEL_TOP - 2, 11, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(x + 45, VESSEL_BOTTOM + 2, 11, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      rbcs.forEach(rbc => {
+        ctx.save();
+        ctx.translate(rbc.x, rbc.y);
+        ctx.rotate(rbc.rot);
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 11, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#991b1b';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 5.5, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
+    function drawNeoVessels() {
+      if (neoVessels.length === 0) return;
+      ctx.save();
+      neoVessels.forEach(nv => {
+        const t = nv.progress;
+        const ex = (1 - t) * (1 - t) * nv.startX + 2 * (1 - t) * t * nv.cpX + t * t * nv.endX;
+        const ey = (1 - t) * (1 - t) * nv.startY + 2 * (1 - t) * t * nv.cpY + t * t * nv.endY;
+
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(nv.startX, nv.startY);
+        ctx.quadraticCurveTo(nv.cpX, nv.cpY, ex, ey);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#991b1b';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(nv.startX, nv.startY);
+        ctx.quadraticCurveTo(nv.cpX, nv.cpY, ex, ey);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    function drawEpithelialLayer() {
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+      epithelialCells.forEach(cell => {
+        if (cell.hidden) return;
+        const w = cell.w * cell.compressed;
+        const h = cell.h;
+        const x = cell.x - w / 2;
+        const y = cell.y - h / 2;
+        const isSelected = simState.selectedEntity && simState.selectedEntity.id === cell.id;
+
+        ctx.save();
+        ctx.globalAlpha = cell.damageAlpha !== undefined ? cell.damageAlpha : 1.0;
+
+        const grad = ctx.createLinearGradient(0, y, 0, y + h);
+        grad.addColorStop(0, cell.isDamaged ? 'rgba(244, 63, 94, 0.22)' : profile.cellFillTop);
+        grad.addColorStop(1, cell.isDamaged ? 'rgba(159, 18, 57, 0.16)' : profile.cellFillBot);
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = isSelected ? '#ffffff' : (cell.isDamaged ? '#fb7185' : profile.cellStroke);
+        ctx.lineWidth = isSelected ? 3 : 1.6;
+        if (cell.isDamaged) {
+          ctx.setLineDash([5, 3]);
+        }
+
+        const cornerR = simState.mutagen === 'aflatoxin' ? 16 : 10;
+        roundRect(ctx, x, y, w, h, cornerR);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Organ-specific intracellular features
+        if (simState.mutagen === 'uv' && cell.hasMelanin && !cell.isDamaged) {
+          // Melanin cap protecting nucleus
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+          ctx.beginPath();
+          ctx.arc(cell.x, cell.y - 12, 11 * cell.compressed, Math.PI, 0);
+          ctx.fill();
+        } else if (simState.mutagen === 'nitrite' && !cell.isDamaged) {
+          // Mucin granules at apical pole
+          ctx.fillStyle = 'rgba(253, 186, 116, 0.35)';
+          for (let g = -1; g <= 1; g++) {
+            ctx.beginPath();
+            ctx.arc(cell.x + g * 9 * cell.compressed, y + 16, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (simState.mutagen === 'aflatoxin' && !cell.isDamaged) {
+          // Smooth ER / CYP450 metabolic vesicles
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(cell.x - 10 * cell.compressed, cell.y - 16, 5, 0, Math.PI * 2);
+          ctx.arc(cell.x + 10 * cell.compressed, cell.y - 12, 4, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (simState.mutagen !== 'radiation') {
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
+          ctx.lineWidth = 1.2;
+          for (let vx = x + 6; vx < x + w - 4; vx += 7) {
+            ctx.beginPath();
+            ctx.moveTo(vx, y);
+            ctx.lineTo(vx, y - 5);
+            ctx.stroke();
+          }
+        }
+
+        ctx.fillStyle = cell.isDamaged ? '#881337' : profile.nucColor;
+        ctx.strokeStyle = cell.isDamaged ? '#fda4af' : '#e2e8f0';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(cell.x, cell.y + 10, 11 * cell.compressed, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      });
+    }
+
+    function drawTumorMass() {
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+      tumorCells.forEach(tc => {
+        if (tc.apoptosisProgress >= 1) return;
+        const isSelected = simState.selectedEntity && simState.selectedEntity.id === tc.id;
+
+        if (simState.stage === 1 && tc.morphProgress !== undefined && tc.morphProgress < 1) {
+          const t = tc.morphProgress;
+          const w = tc.w || 54;
+          const h = tc.h || 112;
+          const x = tc.x - w / 2;
+          const y = tc.y - h / 2;
+
+          ctx.save();
+          const grad = ctx.createLinearGradient(0, y, 0, y + h);
+          grad.addColorStop(0, t < 0.25 ? profile.cellFillTop : 'rgba(245, 158, 11, 0.32)');
+          grad.addColorStop(1, t < 0.25 ? profile.cellFillBot : 'rgba(180, 83, 9, 0.18)');
+          ctx.fillStyle = grad;
+          ctx.strokeStyle = isSelected ? '#ffffff' : (t < 0.25 ? profile.cellStroke : '#f59e0b');
+          ctx.lineWidth = isSelected ? 3 : 1.6 + t * 0.6;
+
+          const baseR = simState.mutagen === 'aflatoxin' ? 16 : 10;
+          roundRect(ctx, x, y, w, h, baseR + t * 14);
+          ctx.fill();
+          ctx.stroke();
+
+          // Organ-specific intracellular visuals matching normal neighbor cells before mutation
+          if (simState.mutagen === 'uv' && tc.hasMelanin && t < 0.6) {
+            ctx.fillStyle = `rgba(168, 85, 247, ${0.45 * (1 - t)})`;
+            ctx.beginPath();
+            ctx.arc(tc.x, tc.y - 12, 11, Math.PI, 0);
+            ctx.fill();
+          } else if (simState.mutagen === 'nitrite' && t < 0.6) {
+            ctx.fillStyle = `rgba(253, 186, 116, ${0.35 * (1 - t)})`;
+            for (let g = -1; g <= 1; g++) {
+              ctx.beginPath();
+              ctx.arc(tc.x + g * 9, y + 16, 3.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (simState.mutagen === 'aflatoxin') {
+            ctx.strokeStyle = tc.cypGlow > 0.1 ? '#facc15' : 'rgba(52, 211, 153, 0.35)';
+            ctx.lineWidth = tc.cypGlow > 0.1 ? 2.2 : 1.2;
+            ctx.beginPath();
+            ctx.arc(tc.x - 10, tc.y - 16, 5, 0, Math.PI * 2);
+            ctx.arc(tc.x + 10, tc.y - 12, 4, 0, Math.PI * 2);
+            ctx.stroke();
+            if (tc.cypGlow > 0.15) {
+              ctx.fillStyle = '#fde047';
+              ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('CYP450 活化', tc.x, tc.y - 26);
+            }
+          } else if (simState.mutagen !== 'radiation' && t < 0.7) {
+            ctx.strokeStyle = `rgba(125, 211, 252, ${0.45 * (1 - t / 0.7)})`;
+            ctx.lineWidth = 1.2;
+            for (let vx = x + 8; vx < x + w - 6; vx += 7) {
+              ctx.beginPath();
+              ctx.moveTo(vx, y);
+              ctx.lineTo(vx, y - 5);
+              ctx.stroke();
+            }
+          }
+
+          const nucY = tc.y + 10 * (1 - t);
+          const nucRx = 11 + t * 5;
+          const nucRy = 15 + t * 1;
+          ctx.fillStyle = t > 0.3 ? '#b45309' : profile.nucColor;
+          ctx.strokeStyle = t > 0.3 ? '#fde68a' : '#e2e8f0';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.ellipse(tc.x, nucY, nucRx, nucRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          if (tc.oncogeneHit) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(tc.x - 5, nucY, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (tc.tp53Hit) {
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(tc.x + 5, nucY, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+          return;
+        }
+
+        ctx.save();
+        ctx.translate(tc.x, tc.y);
+
+        if (tc.apoptosisProgress > 0) {
+          const alpha = 1 - tc.apoptosisProgress;
+          ctx.globalAlpha = Math.max(0.15, alpha);
+          const spread = tc.apoptosisProgress * 22;
+          const fragments = [
+            { dx: -spread, dy: -spread * 0.6, r: tc.radius * 0.48 },
+            { dx: spread * 0.9, dy: -spread * 0.4, r: tc.radius * 0.42 },
+            { dx: -spread * 0.4, dy: spread * 0.8, r: tc.radius * 0.45 },
+            { dx: spread * 0.6, dy: spread * 0.7, r: tc.radius * 0.38 }
+          ];
+          fragments.forEach(f => {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(f.dx, f.dy, f.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+          ctx.restore();
+          return;
+        }
+
+        let fillOuter = 'rgba(56, 189, 248, 0.25)';
+        let strokeCol = '#38bdf8';
+        let nucCol = '#0284c7';
+
+        if (tc.state === 'mutated' || tc.state === 'equilibrium' || tc.state === 'apoptozing') {
+          fillOuter = 'rgba(245, 158, 11, 0.34)';
+          strokeCol = '#f59e0b';
+          nucCol = '#b45309';
+        } else if (tc.state === 'escaped' || tc.state === 'malignant' || tc.state === 'metastasis') {
+          fillOuter = 'rgba(244, 63, 94, 0.38)';
+          strokeCol = '#fb7185';
+          nucCol = '#9f1239';
+        } else if (tc.state === 'benign') {
+          fillOuter = 'rgba(45, 212, 191, 0.28)';
+          strokeCol = '#2dd4bf';
+          nucCol = '#0f766e';
+        }
+
+        ctx.fillStyle = fillOuter;
+        ctx.strokeStyle = isSelected ? '#ffffff' : strokeCol;
+        ctx.lineWidth = isSelected ? 3.2 : 2.2;
+
+        ctx.beginPath();
+        const lobes = (tc.state === 'benign' || tc.state === 'normal_pre') ? 16 : 12;
+        for (let i = 0; i <= lobes; i++) {
+          const a = (i / lobes) * Math.PI * 2;
+          const wobble = (tc.state === 'benign' || tc.state === 'normal_pre')
+            ? 0
+            : Math.sin(a * 5 + simState.time * 3 + tc.phase) * 3.2;
+          const r = tc.radius + wobble;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = nucCol;
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        const nucR = tc.state === 'benign' ? tc.radius * 0.42 : tc.radius * 0.56;
+        ctx.ellipse(0, 0, nucR, nucR * 0.85, tc.phase, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (tc.oncogeneHit) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(-8, -5, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (tc.tp53Hit) {
+          ctx.fillStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.arc(8, -5, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (tc.pdl1) {
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 3;
+          for (let s = 0; s < 6; s++) {
+            const sa = (s / 6) * Math.PI * 2 + simState.time * 0.5;
+            const sx1 = Math.cos(sa) * (tc.radius + 1);
+            const sy1 = Math.sin(sa) * (tc.radius + 1);
+            const sx2 = Math.cos(sa) * (tc.radius + 8);
+            const sy2 = Math.sin(sa) * (tc.radius + 8);
+            ctx.beginPath();
+            ctx.moveTo(sx1, sy1);
+            ctx.lineTo(sx2, sy2);
+            ctx.stroke();
+
+            ctx.fillStyle = '#e879f9';
+            ctx.beginPath();
+            ctx.arc(sx2, sy2, 2.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        if (simState.stage === 2 && simState.subMode === 'immune' && tc.hp < 100) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+          ctx.fillRect(-20, -tc.radius - 14, 40, 5);
+          ctx.fillStyle = '#10b981';
+          ctx.fillRect(-20, -tc.radius - 14, 40 * (tc.hp / 100), 5);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    function drawFibrousCapsule() {
+      if (capsuleAlpha <= 0.01) return;
+      ctx.save();
+      ctx.globalAlpha = capsuleAlpha;
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.ellipse(capsuleRadius.cx, capsuleRadius.cy, capsuleRadius.rx, capsuleRadius.ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(94, 234, 212, 0.25)';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.ellipse(capsuleRadius.cx, capsuleRadius.cy, capsuleRadius.rx, capsuleRadius.ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawImmuneCells() {
+      immuneCells.forEach(ic => {
+        const isSelected = simState.selectedEntity && simState.selectedEntity.id === ic.id;
+        ctx.save();
+        ctx.translate(ic.x, ic.y);
+
+        if (ic.exhausted) {
+          ctx.globalAlpha = 0.5;
+        }
+
+        const baseColor = ic.exhausted
+          ? '#64748b'
+          : ic.type === 'nk_cell'
+            ? '#10b981'
+            : ic.type === 'cd8_cell'
+              ? '#34d399'
+              : '#a78bfa';
+
+        ctx.fillStyle = ic.exhausted ? 'rgba(100, 116, 139, 0.3)' : 'rgba(16, 185, 129, 0.28)';
+        ctx.strokeStyle = isSelected ? '#ffffff' : baseColor;
+        ctx.lineWidth = isSelected ? 3 : 2;
+
+        ctx.beginPath();
+        const pts = 14;
+        for (let i = 0; i <= pts; i++) {
+          const a = (i / pts) * Math.PI * 2;
+          const wave = Math.sin(a * 4 + simState.time * 4 + ic.phase) * (ic.type === 'macrophage' ? 4.5 : 2);
+          const r = ic.radius + wave;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = ic.exhausted ? '#475569' : '#059669';
+        ctx.beginPath();
+        ctx.arc(-2, 1, ic.radius * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ecfdf5';
+        ctx.font = 'bold 10px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        const tag = ic.type === 'nk_cell' ? 'NK' : ic.type === 'cd8_cell' ? 'CD8+ T' : '巨噬細胞';
+        ctx.fillText(tag, 0, -ic.radius - 6);
+
+        ctx.restore();
+      });
+    }
+
+    function drawCarcinogensAndParticles() {
+      carcinogens.forEach(c => {
+        if (c.hit) return;
+        ctx.save();
+        if (c.mutagen === 'uv') {
+          // Sinusoidal UV photon wave packet
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          for (let dy = -26; dy <= 0; dy += 3) {
+            const wx = c.x + Math.sin((dy + simState.time * 90) * 0.35) * 6;
+            if (dy === -26) ctx.moveTo(wx, c.y + dy);
+            else ctx.lineTo(wx, c.y + dy);
+          }
+          ctx.stroke();
+          ctx.fillStyle = '#f3e8ff';
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (c.mutagen === 'radiation') {
+          // High-energy ionizing track + ROS spark halo
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(c.x - 22, c.y - 22);
+          ctx.lineTo(c.x - 8, c.y - 12);
+          ctx.lineTo(c.x - 12, c.y - 6);
+          ctx.lineTo(c.x, c.y);
+          ctx.stroke();
+          ctx.fillStyle = '#cffafe';
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (c.mutagen === 'nitrite') {
+          // Nitrite -> Nitrosamine alkylating molecule
+          ctx.fillStyle = c.activated ? '#fb923c' : '#fdba74';
+          ctx.strokeStyle = '#fff7ed';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(c.x - 4, c.y, 4.5, 0, Math.PI * 2);
+          ctx.arc(c.x + 4, c.y - 2, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Aflatoxin B1 polycyclic ring -> epoxide
+          ctx.fillStyle = c.activated ? '#facc15' : '#fde047';
+          ctx.strokeStyle = '#fefce8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (let h = 0; h < 6; h++) {
+            const a = (h / 6) * Math.PI * 2;
+            const hx = c.x + Math.cos(a) * 6.5;
+            const hy = c.y + Math.sin(a) * 6.5;
+            if (h === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      particles.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawAnnotations() {
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+      ctx.save();
+      ctx.font = '600 12px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.72)';
+      ctx.textAlign = 'left';
+
+      ctx.fillText(profile.lumenLabel, -450, -235);
+      ctx.fillStyle = profile.cellStroke;
+      ctx.fillText(profile.epiLabel, -450, -152);
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillText('基底膜 (Basement Membrane)', -450, BASEMENT_Y - 10);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+      ctx.fillText(profile.stromaLabel, -450, 48);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText('微血管與循環系統 (Blood Vessel)', -450, VESSEL_TOP - 10);
+
+      if (simState.stage === 4 && simState.subMode === 'benign') {
+        ctx.fillStyle = '#5eead4';
+        ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('完整纖維包膜 (Fibrous Capsule) — 界線分明、無侵犯', capsuleRadius.cx, capsuleRadius.cy - capsuleRadius.ry - 14);
+      } else if (simState.stage === 4 && simState.subMode === 'malignant') {
+        ctx.fillStyle = '#fb7185';
+        ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        const cx = epithelialCells[8].baseX;
+        ctx.fillText('蛋白酶溶解基底膜・向下浸潤 (Invasion)', cx + 145, 8);
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText('VEGF 誘導血管新生 (Angiogenesis)', cx - 175, 92);
+        ctx.fillText('遠端轉移 (Metastasis) →', cx + 220, VESSEL_MID - 24);
+      } else if (simState.stage === 3 && simState.subMode === 'escape') {
+        const esc = tumorCells.find(c => c.pdl1);
+        if (esc) {
+          ctx.fillStyle = '#e879f9';
+          ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('PD-L1 免疫檢查點抑制訊號 → T 細胞衰竭', esc.x, esc.y - 45);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Molecular DNA Lesion Inset Card inside World Canvas (Stage 1)
+    function drawDnaLesionInset() {
+      if (simState.stage !== 1) return;
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+      const boxX = 165;
+      const boxY = -275;
+      const boxW = 295;
+      const boxH = 122;
+
+      ctx.save();
+      const isSelected = simState.selectedEntity && simState.selectedEntity.id === 'dna_lesion';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = isSelected ? '#ffffff' : profile.accentColor;
+      ctx.lineWidth = isSelected ? 2.6 : 1.6;
+      roundRect(ctx, boxX, boxY, boxW, boxH, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Header
+      ctx.fillStyle = profile.accentColor;
+      ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`分子層級 DNA 損傷：${profile.shortName}`, boxX + 12, boxY + 20);
+
+      // Animated DNA Double Helix + Specific Lesion
+      const dnaStartX = boxX + 22;
+      const dnaEndX = boxX + 145;
+      const dnaMidY = boxY + 62;
+      const hitX = (dnaStartX + dnaEndX) / 2;
+
+      for (let x = dnaStartX; x <= dnaEndX; x += 12) {
+        const phase = (x - dnaStartX) * 0.085 + simState.time * 2.2;
+        const distToHit = Math.abs(x - hitX);
+        let y1 = dnaMidY + Math.sin(phase) * 14;
+        let y2 = dnaMidY - Math.sin(phase) * 14;
+
+        // Kink distortion when lesion is active
+        if (dnaLesionState.active && distToHit < 22) {
+          if (simState.mutagen === 'uv') {
+            y1 -= 7; // Thymine dimer bulge
+          } else if (simState.mutagen === 'radiation') {
+            y1 -= 10; // Double-strand break gap
+            y2 += 10;
+          } else if (simState.mutagen === 'nitrite') {
+            y1 -= 5; // O6-MeG mismatch bulge
+          } else if (simState.mutagen === 'aflatoxin') {
+            y1 -= 8; // Bulky adduct intercalation
+          }
+        }
+
+        // Base pair rungs
+        if (!(dnaLesionState.active && simState.mutagen === 'radiation' && distToHit < 14)) {
+          ctx.strokeStyle = (dnaLesionState.active && distToHit < 20)
+            ? profile.accentColor
+            : 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = (dnaLesionState.active && distToHit < 20) ? 2.4 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x, y1);
+          ctx.lineTo(x, y2);
+          ctx.stroke();
+        }
+
+        // Strand backbones
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(x, y1, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#818cf8';
+        ctx.beginPath();
+        ctx.arc(x, y2, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Specific Lesion Marker at hitX
+      if (dnaLesionState.active) {
+        if (simState.mutagen === 'uv') {
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(hitX - 8, dnaMidY - 22, 16, 10);
+          ctx.fillStyle = '#f3e8ff';
+          ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+          ctx.fillText('T=T 二聚體', hitX - 22, dnaMidY - 26);
+        } else if (simState.mutagen === 'radiation') {
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(hitX - 6, dnaMidY - 22);
+          ctx.lineTo(hitX + 6, dnaMidY + 22);
+          ctx.stroke();
+          ctx.fillStyle = '#cffafe';
+          ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+          ctx.fillText('雙股斷裂 DSB', hitX - 26, dnaMidY - 26);
+        } else if (simState.mutagen === 'nitrite') {
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.arc(hitX, dnaMidY - 12, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffedd5';
+          ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+          ctx.fillText('O⁶-MeG 甲基化', hitX - 30, dnaMidY - 24);
+        } else if (simState.mutagen === 'aflatoxin') {
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(hitX, dnaMidY - 11, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef9c3';
+          ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+          ctx.fillText('AFB1-N7 加合物', hitX - 32, dnaMidY - 24);
+        }
+      }
+
+      // Right-side Molecular Outcome Text
+      const tx = boxX + 156;
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px "Noto Sans TC", sans-serif';
+      ctx.fillText(dnaLesionState.active ? '損傷狀態：已誘發突變' : '損傷狀態：致癌物接近中', tx, boxY + 42);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '10px "Noto Sans TC", sans-serif';
+      ctx.fillText(`病變：${profile.lesionName.split(' ')[0]}`, tx, boxY + 60);
+      ctx.fillText(`基因：${profile.mutationDetail.split(' ')[0]} 突變`, tx, boxY + 77);
+
+      ctx.fillStyle = dnaLesionState.tp53Mutated ? '#fb7185' : '#94a3b8';
+      ctx.font = 'bold 10px "Noto Sans TC", sans-serif';
+      ctx.fillText(dnaLesionState.tp53Mutated ? '● 致癌基因 + TP53 雙重失靈' : '○ 等待雙重煞車失靈...', tx, boxY + 98);
+
+      ctx.restore();
+    }
+
+    function roundRect(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    // ============================================================================
+    // UI Controls & Educational Content Sync
+    // ============================================================================
+
+    function renderSubControls() {
+      const s = simState.stage;
+      const m = simState.subMode;
+      const mut = simState.mutagen;
+      let html = '';
+
+      if (s === 1) {
+        const mutButtons = Object.values(MUTAGEN_PROFILES).map(p => {
+          const active = p.id === mut;
+          return `
+            <button data-mutagen="${p.id}" class="mutagen-btn touch-btn px-2.5 py-1.5 rounded-xl border text-xs font-bold shrink-0 transition flex items-center gap-1.5 ${active ? 'stage-btn-active' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background-color:${p.accentColor}"></span>
+              <span>${p.shortName}</span>
+            </button>
+          `;
+        }).join('');
+
+        html = `
+          ${mutButtons}
+          <button id="btn-trigger-hit" class="touch-btn px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+            <span>重新轟擊</span>
+          </button>
+        `;
+      } else if (s === 2) {
+        html = `
+          <button data-sub="immune" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'immune' ? 'stage-btn-active' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            路徑 A1：免疫監控清除 (NK / CD8+ T)
+          </button>
+          <button data-sub="apoptosis" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'apoptosis' ? 'stage-btn-active' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            路徑 A2：細胞自毀程式 (p53 凋亡)
+          </button>
+        `;
+      } else if (s === 3) {
+        html = `
+          <button data-sub="equilibrium" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'equilibrium' ? 'stage-btn-active' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            階段 3A：免疫平衡期 (潛伏拉鋸)
+          </button>
+          <button data-sub="escape" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'escape' ? 'branch-btn-active-malignant' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            階段 3B：免疫逃逸 (PD-L1 煞車)
+          </button>
+        `;
+      } else if (s === 4) {
+        html = `
+          <button data-sub="benign" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'benign' ? 'branch-btn-active-benign' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            分支 A：良性腫瘤 (Benign)
+          </button>
+          <button data-sub="malignant" class="sub-mode-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition ${m === 'malignant' ? 'branch-btn-active-malignant' : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'}">
+            分支 B：惡性腫瘤 (Malignant / 癌症)
+          </button>
+        `;
+      }
+
+      subControlsEl.innerHTML = html;
+
+      document.querySelectorAll('.mutagen-btn').forEach(btn => {
+        btn.addEventListener('click', () => setMutagen(btn.dataset.mutagen));
+      });
+      const btnHit = document.getElementById('btn-trigger-hit');
+      if (btnHit) {
+        btnHit.addEventListener('click', () => triggerCarcinogenHit());
+      }
+      document.querySelectorAll('.sub-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setupStage(simState.stage, btn.dataset.sub);
+        });
+      });
+    }
+
+    function updateEducationalHUD() {
+      const s = simState.stage;
+      const m = simState.subMode;
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+
+      if (s === 1) {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0';
+        infoBadge.textContent = `階段 1：${profile.shortName}`;
+        infoTitle.textContent = `${profile.organName} → ${profile.lesionName}`;
+        infoBody.innerHTML = profile.summary;
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs">
+            <div class="text-[10px] text-amber-300">分子損傷特徵</div>
+            <div class="font-bold text-amber-200">${profile.mutationDetail}</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-400/30 text-xs">
+            <div class="text-[10px] text-rose-300">好發惡性腫瘤</div>
+            <div class="font-bold text-rose-200">${profile.cancerType}</div>
+          </div>
+        `;
+      } else if (s === 2 && m === 'immune') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 shrink-0';
+        infoBadge.textContent = '階段 2A：免疫清除';
+        infoTitle.textContent = 'NK 細胞與 CD8+ 毒殺型 T 細胞跨血管獵殺癌變細胞';
+        infoBody.innerHTML = '突變細胞表面表現異常<strong>新生抗原（Neoantigens）</strong>或失去正常 MHC-I 身分證。巡邏的 <strong>NK 自然殺手細胞</strong>與 <strong>CD8+ T 細胞</strong>穿出微血管抵達病灶，釋放<strong>穿孔素（Perforin）與顆粒酶</strong>直接溶解清除癌細胞。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs">
+            <div class="text-[10px] text-emerald-300">先天免疫巡邏</div>
+            <div class="font-bold text-emerald-200">NK 細胞識別 MHC-I 缺失</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-teal-500/10 border border-teal-400/30 text-xs">
+            <div class="text-[10px] text-teal-300">後天專一獵殺</div>
+            <div class="font-bold text-teal-200">CD8+ T 細胞釋放穿孔素</div>
+          </div>
+        `;
+      } else if (s === 2 && m === 'apoptosis') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 shrink-0';
+        infoBadge.textContent = '階段 2A：細胞自毀';
+        infoTitle.textContent = 'p53 啟動細胞凋亡自殺程式，不引發組織發炎';
+        infoBody.innerHTML = '當 DNA 受損無法修復且 <em>TP53</em> 仍保有功能時，細胞會啟動<strong>細胞凋亡（Apoptosis）</strong>，將自身分解為膜包裹的凋亡小體，由間質中的<strong>巨噬細胞</strong>安靜吞噬清理，隨後由鄰近正常細胞分裂遞補。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs">
+            <div class="text-[10px] text-amber-300">基因守護者</div>
+            <div class="font-bold text-amber-200">p53 啟動凋亡小體分解</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-purple-500/10 border border-purple-400/30 text-xs">
+            <div class="text-[10px] text-purple-300">組織修復</div>
+            <div class="font-bold text-purple-200">巨噬細胞吞噬・無發炎反應</div>
+          </div>
+        `;
+      } else if (s === 3 && m === 'equilibrium') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0';
+        infoBadge.textContent = '階段 3A：免疫平衡';
+        infoTitle.textContent = '免疫殺傷與細胞分裂達成動態拉鋸（臨床潛伏期）';
+        infoBody.innerHTML = '少數存活的突變細胞形成微小病灶。此時免疫系統清除細胞的速度與癌細胞增殖速度打成平手，腫瘤被限制在極小範圍內，此潛伏期可持續數年甚至數十年。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs">
+            <div class="text-[10px] text-amber-300">動態平衡</div>
+            <div class="font-bold text-amber-200">分裂速率 ≈ 免疫清除速率</div>
+          </div>
+        `;
+      } else if (s === 3 && m === 'escape') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/30 shrink-0';
+        infoBadge.textContent = '階段 3B：免疫逃逸';
+        infoTitle.textContent = '癌細胞表現 PD-L1 煞車分子，使 T 細胞衰竭失能';
+        infoBody.innerHTML = '在免疫天擇壓力下，基因不穩定的癌細胞演化出<strong>PD-L1 免疫檢查點配體</strong>（紫色受體），主動與 T 細胞表面的 PD-1 結合並傳遞「休眠煞車訊號」，導致 T 細胞衰竭（灰色），腫瘤正式突破免疫封鎖。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-fuchsia-500/10 border border-fuchsia-400/30 text-xs">
+            <div class="text-[10px] text-fuchsia-300">免疫檢查點劫持</div>
+            <div class="font-bold text-fuchsia-200">PD-L1 誘導 T 細胞衰竭</div>
+          </div>
+        `;
+      } else if (s === 4 && m === 'benign') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-teal-500/20 text-teal-300 border border-teal-400/30 shrink-0';
+        infoBadge.textContent = '階段 4A：良性腫瘤';
+        infoTitle.textContent = '膨脹性生長、具完整纖維包膜，物理推擠壓扁鄰近正常細胞';
+        infoBody.innerHTML = '良性腫瘤細胞分化較成熟、生長緩慢，在原地膨脹並形成完整的<strong>纖維包膜（Fibrous Capsule）</strong>，僅對周圍正常細胞產生<strong>物理性壓迫（擠壓變扁）</strong>而不會破壞或穿透<strong>基底膜</strong>，無遠端轉移能力。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-teal-500/10 border border-teal-400/30 text-xs">
+            <div class="text-[10px] text-teal-300">邊界與壓迫效應</div>
+            <div class="font-bold text-teal-200">完整纖維包膜・推擠壓扁鄰近細胞</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs">
+            <div class="text-[10px] text-sky-300">轉移能力</div>
+            <div class="font-bold text-sky-200">基底膜無損・無遠端轉移</div>
+          </div>
+        `;
+      } else if (s === 4 && m === 'malignant') {
+        infoBadge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/30 shrink-0';
+        infoBadge.textContent = '階段 4B：惡性腫瘤';
+        infoTitle.textContent = '直接浸潤破壞周圍正常細胞、溶解基底膜並經血管遠端轉移';
+        infoBody.innerHTML = '惡性癌細胞無包膜限制，直接向周圍<strong>浸潤並溶解破壞（壞死）</strong>原本位於原地的正常上皮細胞；同時分泌蛋白酶溶解<strong>基底膜</strong>、釋放 <strong>VEGF</strong> 誘導新生血管，並鑽入循環系統發生<strong>遠端轉移（Metastasis）</strong>。';
+        infoMetrics.innerHTML = `
+          <div class="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-400/30 text-xs">
+            <div class="text-[10px] text-rose-300">局部浸潤破壞</div>
+            <div class="font-bold text-rose-200">侵蝕正常細胞・溶解基底膜</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-purple-500/10 border border-purple-400/30 text-xs">
+            <div class="text-[10px] text-purple-300">血管新生與轉移</div>
+            <div class="font-bold text-purple-200">VEGF 供血・進入循環轉移</div>
+          </div>
+        `;
+      }
+    }
+
+    // ============================================================================
+    // Unified Pointer Events: Pan, Multi-Touch Pinch-to-Zoom & Clean Tap-to-Inspect
+    // ============================================================================
+
+    const activePointers = new Map();
+    let pointerStartPos = { x: 0, y: 0 };
+    let pointerStartTime = 0;
+    let cameraStartPos = { x: 0, y: 0 };
+    let hasDragged = false;
+    let initialPinchDist = null;
+    let initialPinchZoom = 1;
+    let initialPinchMidWorld = null;
+
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        hasDragged = false;
+        pointerStartPos = { x: e.clientX, y: e.clientY };
+        pointerStartTime = performance.now();
+        cameraStartPos = { x: camera.targetX, y: camera.targetY };
+        initialPinchDist = null;
+      } else if (activePointers.size === 2) {
+        hasDragged = true;
+        const pts = Array.from(activePointers.values());
+        initialPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        initialPinchZoom = camera.targetZoom;
+        const midScreenX = (pts[0].x + pts[1].x) / 2;
+        const midScreenY = (pts[0].y + pts[1].y) / 2;
+        initialPinchMidWorld = screenToWorld(midScreenX, midScreenY);
+      }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1 && !initialPinchDist) {
+        const dx = e.clientX - pointerStartPos.x;
+        const dy = e.clientY - pointerStartPos.y;
+        if (Math.hypot(dx, dy) > 8) {
+          hasDragged = true;
+        }
+        if (hasDragged) {
+          camera.targetX = cameraStartPos.x - dx / camera.zoom;
+          camera.targetY = cameraStartPos.y - dy / camera.zoom;
+        }
+      } else if (activePointers.size === 2 && initialPinchDist) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (initialPinchDist > 10) {
+          const newZoom = Math.max(0.35, Math.min(2.8, initialPinchZoom * (dist / initialPinchDist)));
+          camera.targetZoom = newZoom;
+
+          // Keep pinch midpoint anchored under fingers
+          const midScreenX = (pts[0].x + pts[1].x) / 2;
+          const midScreenY = (pts[0].y + pts[1].y) / 2;
+          if (initialPinchMidWorld) {
+            const cx = window.innerWidth / 2;
+            const cy = window.innerHeight / 2;
+            camera.targetX = initialPinchMidWorld.x - (midScreenX - cx) / newZoom;
+            camera.targetY = initialPinchMidWorld.y - (midScreenY - cy) / newZoom;
+          }
+        }
+      }
+    });
+
+    function handlePointerRelease(e) {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.delete(e.pointerId);
+      }
+      if (activePointers.size < 2) {
+        initialPinchDist = null;
+        initialPinchMidWorld = null;
+      }
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        pointerStartPos = { x: remaining.x, y: remaining.y };
+        cameraStartPos = { x: camera.targetX, y: camera.targetY };
+      } else if (activePointers.size === 0) {
+        const elapsed = performance.now() - pointerStartTime;
+        if (!hasDragged && elapsed < 450) {
+          handleCanvasTap(e.clientX, e.clientY);
+        }
+      }
+    }
+
+    canvas.addEventListener('pointerup', handlePointerRelease);
+    canvas.addEventListener('pointercancel', handlePointerRelease);
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
+      camera.targetZoom = Math.max(0.35, Math.min(2.8, camera.targetZoom * zoomFactor));
+    }, { passive: false });
+
+    function handleCanvasTap(sx, sy) {
+      const pt = screenToWorld(sx, sy);
+      const hitPadding = window.innerWidth < 768 ? 14 : 8;
+
+      if (simState.stage === 1 && pt.x >= 165 && pt.x <= 460 && pt.y >= -275 && pt.y <= -153) {
+        showInspector({ id: 'dna_lesion', type: 'dna_lesion' });
+        return;
+      }
+
+      for (const ic of immuneCells) {
+        if (Math.hypot(pt.x - ic.x, pt.y - ic.y) <= ic.radius + hitPadding) {
+          showInspector(ic);
+          return;
+        }
+      }
+
+      for (const tc of tumorCells) {
+        if (tc.apoptosisProgress >= 1) continue;
+        if (Math.hypot(pt.x - tc.x, pt.y - tc.y) <= tc.radius + hitPadding) {
+          showInspector(tc);
+          return;
+        }
+      }
+
+      for (const ec of epithelialCells) {
+        if (ec.hidden) continue;
+        if (Math.abs(pt.x - ec.x) <= (ec.w * ec.compressed) / 2 + 4 && Math.abs(pt.y - ec.y) <= ec.h / 2 + 4) {
+          showInspector(ec);
+          return;
+        }
+      }
+
+      if (Math.abs(pt.y - BASEMENT_Y) <= 16 && Math.abs(pt.x) <= 520) {
+        showInspector({
+          id: 'bm',
+          type: 'basement_membrane',
+          intact: !(simState.stage === 4 && simState.subMode === 'malignant')
+        });
+        return;
+      }
+
+      if (pt.y >= VESSEL_TOP && pt.y <= VESSEL_BOTTOM && Math.abs(pt.x) <= 540) {
+        showInspector({ id: 'bv', type: 'blood_vessel' });
+        return;
+      }
+
+      simState.selectedEntity = null;
+      inspectorCard.classList.add('hidden');
+    }
+
+    function showInspector(entity) {
+      simState.selectedEntity = entity;
+      inspectorCard.classList.remove('hidden');
+      const profile = MUTAGEN_PROFILES[simState.mutagen];
+
+      const infoMap = {
+        dna_lesion: {
+          color: profile.accentColor,
+          title: `${profile.shortName} — ${profile.lesionName}`,
+          role: `標靶器官：${profile.organName}`,
+          desc: `${profile.mutationDetail}。當 DNA 修復酵素（如核苷酸切除修復 NER 或雙股斷裂修復）來不及修補時，複製過程中便會固定為永久突變，導致 ${profile.cancerType}。`
+        },
+        normal_epithelial: {
+          color: profile.cellStroke,
+          title: `正常${profile.cellName}`,
+          role: `${profile.organName}組織屏障`,
+          desc: '細胞排列緊密且受「接觸抑制」調控，DNA 修復機制與 p53 抑癌基因正常運作，僅在組織更新時進行受控分裂。'
+        },
+        initiated_cell: {
+          color: '#f59e0b',
+          title: '初期癌變細胞 (Initiated / Mutated Cell)',
+          role: '基因突變累積・異常增殖',
+          desc: '致癌基因過度活化（油門卡死）且抑癌基因受損（煞車失靈），細胞核變大不規則，表面開始出現異常新生抗原。'
+        },
+        escape_cell: {
+          color: '#e879f9',
+          title: '免疫逃逸癌細胞 (PD-L1+ Clone)',
+          role: '免疫檢查點抑制・逃脫獵殺',
+          desc: '細胞膜表現大量 PD-L1 配體，能與 T 細胞的 PD-1 結合並傳遞抑制訊號，使靠近的殺手 T 細胞陷入衰竭失能。'
+        },
+        benign_cell: {
+          color: '#2dd4bf',
+          title: '良性腫瘤細胞 (Benign Tumor Cell)',
+          role: '局部膨脹生長・具完整包膜',
+          desc: '細胞分化較良好、形態相對一致，外圍有纖維包膜包覆，不會穿透基底膜，也不會發生遠端轉移。'
+        },
+        malignant_cell: {
+          color: '#fb7185',
+          title: '惡性腫瘤細胞 (Malignant / Cancer Cell)',
+          role: '侵襲破壞・誘導血管新生',
+          desc: '細胞核極度異形（分化不良），分泌蛋白酶溶解基底膜向深層組織浸潤，並釋放 VEGF 誘導新生血管搶奪養分。'
+        },
+        metastatic_ctc: {
+          color: '#f43f5e',
+          title: '循環腫瘤細胞 (Circulating Tumor Cell)',
+          role: '遠端轉移先鋒 (Metastasis)',
+          desc: '已穿過血管壁進入血液循環的惡性癌細胞，可隨血流抵達肺、肝、骨或腦部等遠端器官建立繼發性腫瘤。'
+        },
+        nk_cell: {
+          color: '#10b981',
+          title: '自然殺手細胞 (NK Cell)',
+          role: '先天免疫第一線巡邏兵',
+          desc: '無需事先致敏即可偵測並清除表面缺乏正常「MHC-I 自我身分證」的早期癌變細胞。'
+        },
+        cd8_cell: {
+          color: '#34d399',
+          title: '胞毒型 T 細胞 (CD8+ Cytotoxic T Cell)',
+          role: '後天免疫專一性獵殺',
+          desc: '精準識別癌細胞表面的異常新生抗原，釋放穿孔素（Perforin）與顆粒酶誘導癌細胞溶解死亡。'
+        },
+        macrophage: {
+          color: '#a78bfa',
+          title: '巨噬細胞 (Macrophage)',
+          role: '吞噬清理凋亡小體',
+          desc: '負責清除進行細胞凋亡（Apoptosis）的受損細胞碎片，維持組織微環境清潔且不引發過度發炎。'
+        },
+        basement_membrane: {
+          color: '#2dd4bf',
+          title: '基底膜 (Basement Membrane)',
+          role: '區分原位病變與侵襲性癌症的關鍵防線',
+          desc: entity.intact
+            ? '目前結構完整！只要腫瘤細胞仍停留在基底膜上方，即屬於良性腫瘤或未侵犯的「原位癌」。'
+            : '已被惡性癌細胞分泌的蛋白酶溶解突破！癌細胞正由此缺口侵入間質並邁向血管轉移。'
+        },
+        blood_vessel: {
+          color: '#f87171',
+          title: '微血管與循環系統 (Blood Vessel)',
+          role: '免疫輸送通道與轉移高速公路',
+          desc: '平時運送紅血球與免疫巡邏兵；但在惡性腫瘤期會受到 VEGF 誘導長出新生血管，成為癌細胞遠端轉移的途徑。'
+        }
+      };
+
+      const data = infoMap[entity.type] || infoMap.normal_epithelial;
+      inspDot.style.backgroundColor = data.color;
+      inspTitle.textContent = data.title;
+      inspRole.textContent = data.role;
+      inspDesc.textContent = data.desc;
+    }
+
+    // Button Event Listeners
+    btnPlayPause.addEventListener('click', () => {
+      simState.isPlaying = !simState.isPlaying;
+      if (simState.isPlaying) {
+        iconPause.classList.remove('hidden');
+        iconPlay.classList.add('hidden');
+        txtPlayPause.textContent = '暫停';
+      } else {
+        iconPause.classList.add('hidden');
+        iconPlay.classList.remove('hidden');
+        txtPlayPause.textContent = '播放';
+      }
+    });
+
+    function setSimSpeed(newSpeed) {
+      simState.speed = newSpeed;
+      btnSpeedCycle.textContent = `${newSpeed}x`;
+      speedBtns.forEach(b => {
+        if (parseFloat(b.dataset.speed) === newSpeed) {
+          b.classList.add('bg-sky-600', 'text-white', 'font-semibold');
+        } else {
+          b.classList.remove('bg-sky-600', 'text-white', 'font-semibold');
+        }
+      });
+    }
+
+    btnSpeedCycle.addEventListener('click', () => {
+      const speeds = [0.5, 1, 2];
+      const nextIdx = (speeds.indexOf(simState.speed) + 1) % speeds.length;
+      setSimSpeed(speeds[nextIdx]);
+    });
+
+    speedBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        setSimSpeed(parseFloat(btn.dataset.speed));
+      });
+    });
+
+    btnZoomIn.addEventListener('click', () => {
+      camera.targetZoom = Math.min(2.8, camera.targetZoom * 1.22);
+    });
+
+    btnZoomOut.addEventListener('click', () => {
+      camera.targetZoom = Math.max(0.35, camera.targetZoom * 0.82);
+    });
+
+    btnResetView.addEventListener('click', () => {
+      fitDefaultZoom();
+    });
+
+    btnToggleLegend.addEventListener('click', () => {
+      legendPanel.classList.toggle('hidden');
+      legendPanel.classList.toggle('flex');
+    });
+
+    btnToggleDrawer.addEventListener('click', () => {
+      simState.drawerExpanded = !simState.drawerExpanded;
+      if (simState.drawerExpanded) {
+        drawerDetails.classList.remove('hidden');
+        drawerDetails.classList.add('flex');
+        txtDrawerToggle.textContent = '收合說明';
+        iconDrawerChevron.classList.add('rotate-180');
+      } else {
+        drawerDetails.classList.add('hidden');
+        drawerDetails.classList.remove('flex');
+        txtDrawerToggle.textContent = '展開說明';
+        iconDrawerChevron.classList.remove('rotate-180');
+      }
+    });
+
+    stageBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const stageNum = parseInt(btn.dataset.stage, 10);
+        setupStage(stageNum);
+      });
+    });
+
+    inspClose.addEventListener('click', () => {
+      simState.selectedEntity = null;
+      inspectorCard.classList.add('hidden');
+    });
+
+    // Main Animation Loop
+    let lastTimestamp = 0;
+    function loop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = (timestamp - lastTimestamp) / 1000;
+      lastTimestamp = timestamp;
+
+      updateSimulation(dt);
+      render();
+
+      requestAnimationFrame(loop);
+    }
+
+    // Boot on window load
+    window.onload = function () {
+      resizeCanvas();
+      setupStage(1);
+      requestAnimationFrame(loop);
+    };
+  </script>
+</body>
+</html>
