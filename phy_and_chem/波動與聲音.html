@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>波動與聲音 互動實驗室</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans TC & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', 'Inter', sans-serif;
+            background-color: #f0f4f8;
+            color: #1e293b;
+            overflow-x: hidden;
+        }
+        /* 自訂滑桿樣式，適合觸控操作 */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+            border: 2px solid #ffffff;
+            transition: transform 0.1s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:active {
+            transform: scale(1.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+        /* 鋼琴按鍵質感 */
+        .piano-key {
+            transition: all 0.08s ease;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .piano-key:active, .piano-key.active {
+            transform: translateY(4px);
+            background: linear-gradient(to bottom, #e0f2fe, #bae6fd);
+            border-bottom-width: 2px;
+        }
+        /* 隱藏捲軸但保留滾動功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        canvas {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 text-white shadow-lg sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white/20 p-2 rounded-xl backdrop-blur-sm">
+                        <i class="fa-solid fa-wave-square text-2xl text-cyan-200"></i>
+                    </div>
+                    <div>
+                        <span class="text-xs font-bold tracking-wider uppercase bg-cyan-500/30 px-2 py-0.5 rounded-full text-cyan-100">國中自然科學互動模擬</span>
+                        <h1 class="text-xl md:text-2xl font-black tracking-tight">波動與聲音 互動實驗室</h1>
+                    </div>
+                </div>
+                <!-- 全域靜音/音效啟用提示鈕 -->
+                <button id="audioUnlockBtn" onclick="unlockAudio()" class="md:hidden bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold text-xs px-3 py-2 rounded-xl shadow flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-volume-high"></i> <span>開啟音效</span>
+                </button>
+            </div>
+
+            <!-- 單元切換頁籤 -->
+            <nav class="flex overflow-x-auto no-scrollbar gap-1.5 pb-1 md:pb-0" id="mainNav">
+                <button onclick="switchTab('unit1')" data-tab="unit1" class="nav-btn active whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-white text-blue-700 shadow">
+                    波的傳播與性質
+                </button>
+                <button onclick="switchTab('unit2')" data-tab="unit2" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-blue-800/40 text-white hover:bg-blue-800/70">
+                    聲波的產生與傳播
+                </button>
+                <button onclick="switchTab('unit3')" data-tab="unit3" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-blue-800/40 text-white hover:bg-blue-800/70">
+                    聲波的反射與超聲波
+                </button>
+                <button onclick="switchTab('unit4')" data-tab="unit4" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-blue-800/40 text-white hover:bg-blue-800/70">
+                    多變的聲音
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- 音效狀態提示橫幅 -->
+    <div id="audioBanner" class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-sm text-amber-800 flex items-center justify-center gap-2">
+        <i class="fa-solid fa-circle-info text-amber-500"></i>
+        <span>提示：點擊任意實驗按鈕或「啟用實驗室音效」以體驗即時聲波與樂器合成聲音。</span>
+        <button onclick="unlockAudio()" class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-1 rounded-lg text-xs shadow-sm transition">
+            立即啟用音效
+        </button>
+    </div>
+
+    <!-- 主內容區 -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-6">
+
+        <!-- ========================================== -->
+        <!-- 單元一：波的傳播與性質                     -->
+        <!-- ========================================== -->
+        <section id="unit1" class="tab-content space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-5">
+                    <div>
+                        <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">互動模擬器</span>
+                        <h2 class="text-2xl font-black text-slate-800 mt-1">橫波與縱波・週期波要素實驗</h2>
+                        <p class="text-sm text-slate-500 mt-1">觀察紅色緞帶（介質粒子）的運動軌跡，驗證「波只傳送能量，不傳送介質」。</p>
+                    </div>
+                    <!-- 橫波 / 縱波 切換按鈕 -->
+                    <div class="flex bg-slate-100 p-1.5 rounded-xl self-start">
+                        <button id="btnTransverse" onclick="setWaveType('transverse')" class="px-4 py-2.5 rounded-lg font-bold text-sm transition bg-blue-600 text-white shadow">
+                            <i class="fa-solid fa-wave-square mr-1"></i> 橫波（上下振動）
+                        </button>
+                        <button id="btnLongitudinal" onclick="setWaveType('longitudinal')" class="px-4 py-2.5 rounded-lg font-bold text-sm transition text-slate-600 hover:text-slate-900">
+                            <i class="fa-solid fa-arrows-left-right mr-1"></i> 縱波（前後推拉）
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 模擬畫布區 -->
+                <div class="relative bg-slate-900 rounded-2xl overflow-hidden border-2 border-slate-800 shadow-inner">
+                    <div class="absolute top-3 left-3 z-10 flex flex-wrap gap-2">
+                        <span class="bg-slate-800/90 text-white text-xs px-3 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-full bg-rose-500 inline-block animate-ping"></span>
+                            紅點：繫在彈簧上的緞帶（介質）
+                        </span>
+                        <span class="bg-slate-800/90 text-cyan-300 text-xs px-3 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-arrow-right-long text-cyan-400"></i> 藍色箭頭：波前進方向（能量傳遞）
+                        </span>
+                    </div>
+                    <div class="absolute top-3 right-3 z-10 flex gap-2">
+                        <button id="btnWavePlayPause" onclick="toggleWavePause()" class="bg-white/15 hover:bg-white/25 text-white backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-pause mr-1"></i> 暫停
+                        </button>
+                        <button onclick="toggleWaveLabels()" id="btnWaveLabels" class="bg-emerald-500/80 hover:bg-emerald-500 text-white backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-tags mr-1"></i> 標示：開啟
+                        </button>
+                    </div>
+                    <div class="w-full h-[320px] md:h-[380px]">
+                        <canvas id="waveCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+
+                <!-- 參數控制與即時物理量儀表板 -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
+                    <!-- 控制滑桿 (7欄) -->
+                    <div class="lg:col-span-7 bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-5">
+                        <h3 class="font-bold text-slate-700 flex items-center gap-2">
+                            <i class="fa-solid fa-sliders text-blue-600"></i> 調整波源與介質參數
+                        </h3>
+                        
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700">振動頻率 <span class="text-blue-600 font-mono">f</span>（每秒振動次數）</span>
+                                <span class="bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-md font-mono" id="valFreq">1.0 Hz</span>
+                            </div>
+                            <input type="range" id="sliderFreq" min="0.5" max="3.0" step="0.1" value="1.0" oninput="updateWaveParams()">
+                            <div class="flex justify-between text-xs text-slate-400 mt-1">
+                                <span>0.5 Hz (慢)</span>
+                                <span>3.0 Hz (快)</span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700">振幅 <span class="text-emerald-600 font-mono">A</span>（偏離原靜止位置最大距離）</span>
+                                <span class="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-md font-mono" id="valAmp">40 cm</span>
+                            </div>
+                            <input type="range" id="sliderAmp" min="15" max="75" step="5" value="40" oninput="updateWaveParams()">
+                            <div class="flex justify-between text-xs text-slate-400 mt-1">
+                                <span>15 cm (能量小)</span>
+                                <span>75 cm (能量大)</span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700">波速 <span class="text-purple-600 font-mono">v</span>（由介質性質決定）</span>
+                                <span class="bg-purple-100 text-purple-800 px-2.5 py-0.5 rounded-md font-mono" id="valSpeed">120 cm/s</span>
+                            </div>
+                            <input type="range" id="sliderSpeed" min="60" max="240" step="10" value="120" oninput="updateWaveParams()">
+                            <div class="flex justify-between text-xs text-slate-400 mt-1">
+                                <span>60 cm/s</span>
+                                <span>240 cm/s</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 即時公式與數據計算卡片 (5欄) -->
+                    <div class="lg:col-span-5 bg-gradient-to-br from-blue-50 to-indigo-50 p-5 rounded-2xl border border-blue-200 flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-bold text-blue-900 flex items-center gap-2 mb-4">
+                                <i class="fa-solid fa-calculator text-blue-600"></i> 週期波物理量即時計算
+                            </h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div class="bg-white p-3.5 rounded-xl border border-blue-100 shadow-sm">
+                                    <div class="text-xs text-slate-500 font-bold">週期 (T = 1 / f)</div>
+                                    <div class="text-2xl font-black text-blue-700 font-mono mt-1" id="calcPeriod">1.00 s</div>
+                                    <div class="text-[11px] text-slate-400 mt-0.5">產生 1 個全波所需時間</div>
+                                </div>
+                                <div class="bg-white p-3.5 rounded-xl border border-blue-100 shadow-sm">
+                                    <div class="text-xs text-slate-500 font-bold">波長 (λ = v / f)</div>
+                                    <div class="text-2xl font-black text-indigo-700 font-mono mt-1" id="calcWavelength">120.0 cm</div>
+                                    <div class="text-[11px] text-slate-400 mt-0.5">相鄰波峰或密部距離</div>
+                                </div>
+                            </div>
+                            <div class="mt-4 bg-white/80 p-3.5 rounded-xl border border-blue-100 text-sm text-slate-700 space-y-1.5">
+                                <div class="font-bold text-blue-900">📌 課本核心公式：</div>
+                                <div class="font-mono text-center bg-blue-100/70 py-1.5 rounded-lg text-blue-900 font-bold">
+                                    波速 v = 波長 λ ÷ 週期 T = 頻率 f × 波長 λ
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-4 text-xs text-slate-600 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                            <strong>💡 觀察重點：</strong>無論你如何調快頻率或加大振幅，紅點永遠只在原地來回振動，不會跟著波向右跑喔！
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 單元二：聲波的產生與傳播                   -->
+        <!-- ========================================== -->
+        <section id="unit2" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                
+                <!-- 實驗 A：波以耳真空鈴鐺實驗 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 flex flex-col justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-cyan-700 bg-cyan-50 px-2.5 py-1 rounded-lg">經典實驗模擬</span>
+                        <h2 class="text-xl font-black text-slate-800 mt-1">波以耳（Boyle）真空鈴鐺實驗</h2>
+                        <p class="text-sm text-slate-500 mt-1">啟動電鈴並慢慢抽走玻璃罩內的空氣，觀察聲音與空氣分子的變化。</p>
+
+                        <!-- 真空罩 Canvas -->
+                        <div class="mt-4 bg-slate-900 rounded-2xl overflow-hidden border-2 border-slate-800 relative h-[280px]">
+                            <canvas id="boyleCanvas" class="w-full h-full block"></canvas>
+                            <div class="absolute bottom-3 left-3 right-3 flex justify-between items-center bg-slate-800/90 backdrop-blur-sm px-3.5 py-2 rounded-xl border border-slate-700 text-xs text-white">
+                                <span>罩內空氣密度：<strong id="airDensityText" class="text-cyan-400 text-sm">100%</strong></span>
+                                <span id="bellStatusBadge" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">🔔 鈴聲響亮清晰</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-5 space-y-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                        <div class="flex items-center justify-between gap-3">
+                            <button id="btnToggleBell" onclick="toggleBoyleBell()" class="flex-1 bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl shadow transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-bell"></i> <span>開啟電鈴電源</span>
+                            </button>
+                            <button onclick="resetBoyle()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2.5 px-4 rounded-xl transition">
+                                <i class="fa-solid fa-rotate-left"></i> 放氣重置
+                            </button>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700"><i class="fa-solid fa-wind text-cyan-600 mr-1"></i> 抽氣機抽氣程度</span>
+                                <span class="text-cyan-700 font-mono" id="vacuumPercentText">已抽走 0% 空氣</span>
+                            </div>
+                            <input type="range" id="sliderVacuum" min="0" max="100" step="1" value="0" oninput="updateVacuum()">
+                            <div class="flex justify-between text-xs text-slate-400 mt-1">
+                                <span>常壓空氣 (100%介質)</span>
+                                <span>接近真空 (0%介質)</span>
+                            </div>
+                        </div>
+
+                        <div class="text-xs text-slate-600 bg-white p-3 rounded-xl border border-slate-200 leading-relaxed">
+                            <strong>🔬 實驗結論：</strong>空氣被抽走後，小槌依然在敲擊鈴鐺（看得到振動），但因為缺乏傳遞聲波的<strong>介質</strong>，聲音逐漸變小直到完全聽不見！證明<strong>聲波是力學波，無法在真空中傳播</strong>。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 實驗 B：不同介質聲速賽跑比較器 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 flex flex-col justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">聲速比較模擬</span>
+                        <h2 class="text-xl font-black text-slate-800 mt-1">不同介質中的聲波傳播速率</h2>
+                        <p class="text-sm text-slate-500 mt-1">同時在鋼鐵、水與空氣中發出聲波，比較三者傳播 1500 公尺所需的時間！</p>
+
+                        <!-- 聲速賽跑 Canvas -->
+                        <div class="mt-4 bg-slate-900 rounded-2xl overflow-hidden border-2 border-slate-800 relative h-[280px]">
+                            <canvas id="mediumRaceCanvas" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="mt-5 space-y-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700"><i class="fa-solid fa-temperature-half text-rose-500 mr-1"></i> 空氣溫度 (T)</span>
+                                <span class="text-rose-600 font-mono" id="airTempDisplay">20 °C（聲速 343 m/s）</span>
+                            </div>
+                            <input type="range" id="sliderAirTemp" min="0" max="40" step="5" value="20" oninput="updateAirTemp()">
+                            <div class="text-[11px] text-slate-500 mt-1 flex justify-between">
+                                <span>公式：v = 331 + 0.6 × T</span>
+                                <span>溫度越高，空氣分子運動越快，聲速越快！</span>
+                            </div>
+                        </div>
+
+                        <div class="flex gap-3">
+                            <button onclick="startMediumRace()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl shadow transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-flag-checkered"></i> <span>同時發出聲波（開始賽跑）</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                            <div class="bg-pink-50 border border-pink-200 p-2.5 rounded-xl">
+                                <div class="font-bold text-pink-800">🥇 鋼鐵（固體）</div>
+                                <div class="font-mono font-black text-pink-600 text-sm mt-0.5">5200 m/s</div>
+                            </div>
+                            <div class="bg-sky-50 border border-sky-200 p-2.5 rounded-xl">
+                                <div class="font-bold text-sky-800">🥈 水（液體）</div>
+                                <div class="font-mono font-black text-sky-600 text-sm mt-0.5">1482 m/s</div>
+                            </div>
+                            <div class="bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                                <div class="font-bold text-amber-800">🥉 空氣（氣體）</div>
+                                <div class="font-mono font-black text-amber-600 text-sm mt-0.5" id="airSpeedBox">343 m/s</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 單元三：聲波的反射與超聲波                 -->
+        <!-- ========================================== -->
+        <section id="unit3" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- 實驗 A：聲納測距與回聲模擬 (7欄) -->
+                <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 flex flex-col justify-between">
+                    <div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span class="text-xs font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg">聲波反射與應用</span>
+                                <h2 class="text-xl font-black text-slate-800 mt-1">船艦聲納（Sonar）探測海底深度</h2>
+                            </div>
+                            <button onclick="fireSonar()" id="btnFireSonar" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-4 py-2.5 rounded-xl shadow flex items-center gap-2 transition">
+                                <i class="fa-solid fa-satellite-dish"></i> <span>發射聲納波</span>
+                            </button>
+                        </div>
+                        <p class="text-sm text-slate-500 mt-1">拖曳滑桿改變海底深度，發射聲納並觀察聲波來回反射的計時與計算。</p>
+
+                        <!-- 聲納海洋 Canvas -->
+                        <div class="mt-4 bg-sky-950 rounded-2xl overflow-hidden border-2 border-slate-800 relative h-[300px]">
+                            <canvas id="sonarCanvas" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 space-y-4">
+                        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                            <div class="flex justify-between text-sm font-bold mb-1.5">
+                                <span class="text-slate-700">設定實際海底深度（海水中聲速約 1500 m/s）</span>
+                                <span class="text-teal-700 font-mono" id="sonarDepthTarget">750 公尺</span>
+                            </div>
+                            <input type="range" id="sliderSonarDepth" min="300" max="3000" step="150" value="750" oninput="updateSonarDepth()">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="bg-teal-50 border border-teal-200 p-3.5 rounded-xl">
+                                <div class="text-xs font-bold text-teal-800">📐 聲納測距公式（單程 = 來回時間 ÷ 2）</div>
+                                <div class="font-mono font-bold text-teal-950 text-sm mt-1">
+                                    深度 = ½ × 1500 m/s × <span id="sonarTimeVal" class="text-rose-600 underline">1.00</span> s = <span id="sonarCalcResult" class="text-teal-700 font-black">750</span> m
+                                </div>
+                            </div>
+                            <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-xl text-xs text-slate-700">
+                                <div class="font-bold text-amber-900 mb-1">🛁 浴室 vs 🏖️ 海邊回聲差異：</div>
+                                浴室空間小、磁磚硬，反射的回聲與原聲<strong>重疊</strong>使聲音更響亮；海邊空曠無障礙物，不易產生回聲！
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 實驗 B：生物聽覺頻率與超聲波圖譜 (5欄) -->
+                <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 flex flex-col justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg">超聲波與聽覺範圍</span>
+                        <h2 class="text-xl font-black text-slate-800 mt-1">動物聽覺頻率與超聲波光譜</h2>
+                        <p class="text-sm text-slate-500 mt-1">滑動頻率測試器，看看哪些動物聽得見這個頻率！</p>
+
+                        <!-- 頻率顯示與試聽 -->
+                        <div class="mt-4 bg-gradient-to-r from-purple-900 to-indigo-900 text-white p-4 rounded-2xl shadow-inner">
+                            <div class="flex justify-between items-center">
+                                <div>
+                                    <div class="text-xs text-purple-200">目前測試聲波頻率</div>
+                                    <div class="text-3xl font-black font-mono text-amber-300 mt-0.5" id="bioFreqDisplay">1,000 Hz</div>
+                                </div>
+                                <button id="btnPlayBioFreq" onclick="toggleBioTone()" class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold px-3.5 py-2.5 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                                    <i class="fa-solid fa-volume-high"></i> <span>試聽此頻率</span>
+                                </button>
+                            </div>
+                            <div class="mt-2 text-xs font-bold px-2.5 py-1 rounded-lg inline-block" id="ultrasoundBadge">
+                                🔊 人耳可聽見的聲波範圍 (20 ~ 20,000 Hz)
+                            </div>
+
+                            <!-- 對數刻度滑桿 (10 Hz ~ 200,000 Hz) -->
+                            <div class="mt-4">
+                                <input type="range" id="sliderBioFreq" min="1" max="5.301" step="0.01" value="3.0" oninput="updateBioFreq()">
+                                <div class="flex justify-between text-[11px] text-purple-200 font-mono mt-1">
+                                    <span>10 Hz</span>
+                                    <span>100</span>
+                                    <span>1k</span>
+                                    <span>20k(超聲波)</span>
+                                    <span>200k Hz</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 生物聽覺列表 -->
+                        <div class="mt-4 space-y-2.5" id="bioList">
+                            <!-- 動態渲染生物卡片 -->
+                        </div>
+                    </div>
+
+                    <div class="mt-4 bg-purple-50 border border-purple-200 p-3.5 rounded-xl text-xs text-slate-700 leading-relaxed">
+                        <strong>🦇 什麼是超聲波（超音波）？</strong><br>
+                        頻率高於 <strong>20,000 Hz</strong> 的聲波人耳聽不見，稱為超聲波。應用：<strong>蝙蝠與海豚回聲定位、孕婦胎兒產前檢查、眼鏡超聲波清洗機</strong>。
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 單元四：多變的聲音：樂音三要素與噪音       -->
+        <!-- ========================================== -->
+        <section id="unit4" class="tab-content hidden space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-5">
+                    <div>
+                        <span class="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg">聲音實驗室</span>
+                        <h2 class="text-2xl font-black text-slate-800 mt-1">樂音三要素（音調・響度・音色）與噪音分貝計</h2>
+                        <p class="text-sm text-slate-500 mt-1">彈奏鋼琴或切換不同樂器、弦線條件，即時觀察示波器波形與分貝計變化！</p>
+                    </div>
+                    <!-- 樂器音色選擇器 -->
+                    <div class="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl">
+                        <button onclick="setInstrument('tuning_fork')" data-inst="tuning_fork" class="inst-btn px-3 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white shadow">音叉 (純弦波)</button>
+                        <button onclick="setInstrument('flute')" data-inst="flute" class="inst-btn px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white">長笛</button>
+                        <button onclick="setInstrument('violin')" data-inst="violin" class="inst-btn px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white">小提琴</button>
+                        <button onclick="setInstrument('oboe')" data-inst="oboe" class="inst-btn px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white">雙簧管</button>
+                        <button onclick="setInstrument('trumpet')" data-inst="trumpet" class="inst-btn px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white">小號</button>
+                    </div>
+                </div>
+
+                <!-- 上半部：示波器畫布 + 分貝計 -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- 示波器 (8欄) -->
+                    <div class="lg:col-span-8 bg-slate-950 rounded-2xl border-2 border-slate-800 p-3 relative flex flex-col justify-between">
+                        <div class="flex flex-wrap justify-between items-center text-xs text-slate-300 px-2 pb-2 border-b border-slate-800">
+                            <span class="font-bold text-emerald-400"><i class="fa-solid fa-wave-square mr-1"></i> 即時聲波示波器（決定「音色」的波形）</span>
+                            <div class="flex gap-3 font-mono">
+                                <span>發聲體：<strong id="oscInstName" class="text-white">音叉</strong></span>
+                                <span>頻率：<strong id="oscFreqName" class="text-amber-300">440 Hz (La)</strong></span>
+                            </div>
+                        </div>
+                        <div class="w-full h-[220px] my-1">
+                            <canvas id="oscilloscopeCanvas" class="w-full h-full block"></canvas>
+                        </div>
+                        <!-- C大調八音階互動鋼琴 -->
+                        <div class="pt-2 border-t border-slate-800">
+                            <div class="text-[11px] text-slate-400 mb-1.5 flex justify-between">
+                                <span>🎹 點擊琴鍵演奏 C 大調音階（觀察頻率越高，波越密集＝音調越高）：</span>
+                                <span class="text-amber-400">支援觸控與滑鼠點擊</span>
+                            </div>
+                            <div class="grid grid-cols-8 gap-1.5" id="pianoKeyboard">
+                                <!-- 由 JS 動態生成 8 個琴鍵 -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 分貝計與響度控制 (4欄) -->
+                    <div class="lg:col-span-4 bg-slate-50 rounded-2xl border border-slate-200 p-4 flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-bold text-slate-800 flex items-center justify-between">
+                                <span><i class="fa-solid fa-volume-high text-rose-600 mr-1"></i> 響度與分貝計 (dB)</span>
+                                <span class="text-xs bg-rose-100 text-rose-700 px-2 py-0.5 rounded font-bold">決定因素：振幅</span>
+                            </h3>
+                            
+                            <!-- 數位分貝計顯示螢幕 -->
+                            <div class="mt-3 bg-slate-900 rounded-xl p-4 border-2 border-slate-700 text-center relative overflow-hidden">
+                                <div class="text-xs text-slate-400 font-bold">SOUND LEVEL METER</div>
+                                <div class="text-4xl font-black font-mono mt-1 transition-colors" id="dbMeterValue" style="color: #34d399;">60 dB</div>
+                                <div class="text-xs font-bold mt-1 px-2 py-0.5 rounded inline-block bg-slate-800 text-slate-200" id="dbExampleText">
+                                    🎤 麥克風唱歌 / 一般交談聲
+                                </div>
+                                <!-- 分貝進度條 -->
+                                <div class="w-full h-3 bg-slate-800 rounded-full mt-3 overflow-hidden p-0.5">
+                                    <div id="dbBar" class="h-full rounded-full transition-all duration-150 bg-emerald-400" style="width: 46%;"></div>
+                                </div>
+                                <div class="flex justify-between text-[10px] text-slate-400 font-mono mt-1">
+                                    <span>0 dB</span>
+                                    <span class="text-amber-400 font-bold">70 dB 警戒線</span>
+                                    <span>130 dB</span>
+                                </div>
+                            </div>
+
+                            <!-- 振幅滑桿 -->
+                            <div class="mt-4">
+                                <div class="flex justify-between text-xs font-bold mb-1">
+                                    <span class="text-slate-700">敲擊/吹奏力量（聲波振幅）</span>
+                                    <span class="text-rose-600" id="ampLevelLabel">中等力度</span>
+                                </div>
+                                <input type="range" id="sliderLoudness" min="20" max="125" step="5" value="60" oninput="updateLoudness()">
+                            </div>
+                        </div>
+
+                        <div class="mt-3 bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-slate-700">
+                            <strong>⚠️ 噪音危害：</strong>令人不適的聲音稱為噪音。長期處於 <strong>70 分貝以上</strong>環境會讓人煩躁、精神緊張甚至損害聽力！
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 下半部：弦樂器與管樂器音調影響因素互動實驗 -->
+                <div class="mt-6 bg-amber-50/70 rounded-2xl border border-amber-200 p-5">
+                    <h3 class="font-bold text-amber-950 text-base flex items-center gap-2 mb-3">
+                        <i class="fa-solid fa-guitar text-amber-600"></i> 影響樂器「音調高低（頻率）」的三大因素實驗（點擊撥弦測試）
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <!-- 1. 弦的鬆緊 -->
+                        <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-sm">
+                            <div class="text-xs font-bold text-slate-500 mb-2">變因一：吉他弦的鬆緊</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="pluckStringTest(220, '鬆弦（振動慢・音調低）')" class="py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-amber-100 border border-slate-200 font-bold text-sm text-slate-700 transition">
+                                    鬆弦 🔉
+                                </button>
+                                <button onclick="pluckStringTest(440, '緊弦（振動快・音調高）')" class="py-2.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-sm transition">
+                                    緊弦 🔊
+                                </button>
+                            </div>
+                            <div class="text-xs text-center font-bold text-amber-800 mt-2">結論：緊弦頻率 ＞ 鬆弦頻率</div>
+                        </div>
+
+                        <!-- 2. 弦的粗細 -->
+                        <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-sm">
+                            <div class="text-xs font-bold text-slate-500 mb-2">變因二：吉他弦的粗細</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="pluckStringTest(196, '粗弦（較重振動慢・音調低）')" class="py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-amber-100 border border-slate-200 font-bold text-sm text-slate-700 transition">
+                                    粗弦 🔉
+                                </button>
+                                <button onclick="pluckStringTest(392, '細弦（較輕振動快・音調高）')" class="py-2.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-sm transition">
+                                    細弦 🔊
+                                </button>
+                            </div>
+                            <div class="text-xs text-center font-bold text-amber-800 mt-2">結論：細弦頻率 ＞ 粗弦頻率</div>
+                        </div>
+
+                        <!-- 3. 弦與空氣柱的長短 -->
+                        <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-sm">
+                            <div class="text-xs font-bold text-slate-500 mb-2">變因三：弦或排笛空氣柱長短</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="pluckStringTest(262, '長弦/長空氣柱（音調低）')" class="py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-amber-100 border border-slate-200 font-bold text-sm text-slate-700 transition">
+                                    長管/長弦 🔉
+                                </button>
+                                <button onclick="pluckStringTest(524, '短弦/短空氣柱（音調高）')" class="py-2.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-sm transition">
+                                    短管/短弦 🔊
+                                </button>
+                            </div>
+                            <div class="text-xs text-center font-bold text-amber-800 mt-2">結論：短弦/短管頻率 ＞ 長弦/長管</div>
+                        </div>
+                    </div>
+                    <div id="stringTestFeedback" class="mt-3 text-center text-sm font-bold text-amber-900 bg-white/80 py-2 rounded-lg border border-amber-200">
+                        👆 點擊上方任一按鈕，聽聽看不同弦線條件發出的音調高低差異！
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 隨堂互動挑戰測驗區                         -->
+        <!-- ========================================== -->
+        <section id="quiz" class="tab-content hidden space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-6">
+                    <div>
+                        <span class="text-xs font-bold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-lg">課本精選例題實戰</span>
+                        <h2 class="text-2xl font-black text-slate-800 mt-1">第 3 章 波動與聲音 隨堂互動測驗</h2>
+                        <p class="text-sm text-slate-500 mt-1">整合課本例題 3-1 至 3-4 觀念，點擊選項立即獲得回饋與詳解！</p>
+                    </div>
+                    <div class="bg-blue-50 border border-blue-200 px-4 py-2.5 rounded-xl text-center">
+                        <div class="text-xs font-bold text-blue-600">目前得分</div>
+                        <div class="text-2xl font-black text-blue-800 font-mono" id="quizScoreDisplay">0 / 5</div>
+                    </div>
+                </div>
+
+                <div class="space-y-6" id="quizContainer">
+                    <!-- 題目由 JS 動態渲染 -->
+                </div>
+
+                <div class="mt-6 text-center">
+                    <button onclick="resetQuiz()" class="bg-slate-800 hover:bg-slate-700 text-white font-bold px-6 py-3 rounded-xl shadow transition">
+                        <i class="fa-solid fa-rotate-right mr-1.5"></i> 重新測驗
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾 -->
+    <footer class="bg-slate-800 text-slate-400 text-xs py-4 text-center mt-8">
+        <p>國中自然科學（理化）波動與聲音 互動式數位教學模擬平台</p>
+    </footer>
+
+    <!-- ========================================== -->
+    <!-- JavaScript 核心邏輯與物理/聲音模擬引擎     -->
+    <!-- ========================================== -->
+    <script>
+        // ==========================================
+        // 1. 全域狀態與 Web Audio API 初始化
+        // ==========================================
+        let audioCtx = null;
+        let isAudioUnlocked = false;
+
+        function unlockAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            isAudioUnlocked = true;
+            document.getElementById('audioBanner').classList.add('hidden');
+            const btn = document.getElementById('audioUnlockBtn');
+            if (btn) {
+                btn.innerHTML = '<i class="fa-solid fa-volume-high text-emerald-700"></i> <span>音效已啟用</span>';
+                btn.classList.replace('bg-amber-400', 'bg-emerald-300');
+            }
+        }
+
+        // 播放短促提示音效
+        function playBeep(freq = 523.25, duration = 0.25, type = 'sine', volume = 0.3) {
+            unlockAudio();
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // ==========================================
+        // 2. 分頁導覽切換邏輯
+        // ==========================================
+        let currentTab = 'unit1';
+
+        function switchTab(tabId) {
+            currentTab = tabId;
+            // 停止其他分頁可能正在播放的持續聲音
+            stopBoyleSound();
+            stopBioTone();
+
+            document.querySelectorAll('.tab-content').forEach(sec => {
+                sec.classList.add('hidden');
+            });
+            document.getElementById(tabId).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if (btn.dataset.tab === tabId) {
+                    btn.className = 'nav-btn active whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-white text-blue-700 shadow';
+                } else {
+                    btn.className = 'nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-sm transition flex items-center gap-1.5 bg-blue-800/40 text-white hover:bg-blue-800/70';
+                }
+            });
+
+            // 切換分頁後重新校正該分頁 Canvas 尺寸
+            resizeAllCanvases();
+        }
+
+        // ==========================================
+        // 3. 單元一：橫波與縱波模擬器
+        // ==========================================
+        const waveState = {
+            type: 'transverse',
+            freq: 1.0,
+            amp: 40,
+            speed: 120,
+            phase: 0,
+            paused: false,
+            showLabels: true
+        };
+
+        function setWaveType(type) {
+            waveState.type = type;
+            const btnT = document.getElementById('btnTransverse');
+            const btnL = document.getElementById('btnLongitudinal');
+            if (type === 'transverse') {
+                btnT.className = 'px-4 py-2.5 rounded-lg font-bold text-sm transition bg-blue-600 text-white shadow';
+                btnL.className = 'px-4 py-2.5 rounded-lg font-bold text-sm transition text-slate-600 hover:text-slate-900';
+            } else {
+                btnL.className = 'px-4 py-2.5 rounded-lg font-bold text-sm transition bg-blue-600 text-white shadow';
+                btnT.className = 'px-4 py-2.5 rounded-lg font-bold text-sm transition text-slate-600 hover:text-slate-900';
+            }
+        }
+
+        function toggleWavePause() {
+            waveState.paused = !waveState.paused;
+            const btn = document.getElementById('btnWavePlayPause');
+            btn.innerHTML = waveState.paused
+                ? '<i class="fa-solid fa-play mr-1"></i> 繼續'
+                : '<i class="fa-solid fa-pause mr-1"></i> 暫停';
+        }
+
+        function toggleWaveLabels() {
+            waveState.showLabels = !waveState.showLabels;
+            const btn = document.getElementById('btnWaveLabels');
+            btn.innerHTML = waveState.showLabels
+                ? '<i class="fa-solid fa-tags mr-1"></i> 標示：開啟'
+                : '<i class="fa-solid fa-tags mr-1"></i> 標示：關閉';
+            btn.className = waveState.showLabels
+                ? 'bg-emerald-500/80 hover:bg-emerald-500 text-white backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs font-bold transition'
+                : 'bg-slate-600/80 hover:bg-slate-600 text-white backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs font-bold transition';
+        }
+
+        function updateWaveParams() {
+            waveState.freq = parseFloat(document.getElementById('sliderFreq').value);
+            waveState.amp = parseInt(document.getElementById('sliderAmp').value);
+            waveState.speed = parseInt(document.getElementById('sliderSpeed').value);
+
+            const period = 1 / waveState.freq;
+            const wavelength = waveState.speed / waveState.freq;
+
+            document.getElementById('valFreq').textContent = `${waveState.freq.toFixed(1)} Hz`;
+            document.getElementById('valAmp').textContent = `${waveState.amp} cm`;
+            document.getElementById('valSpeed').textContent = `${waveState.speed} cm/s`;
+
+            document.getElementById('calcPeriod').textContent = `${period.toFixed(2)} s`;
+            document.getElementById('calcWavelength').textContent = `${wavelength.toFixed(1)} cm`;
+        }
+
+        function drawWaveSimulation(dt) {
+            const canvas = document.getElementById('waveCanvas');
+            if (!canvas || currentTab !== 'unit1') return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            if (!waveState.paused) {
+                waveState.phase += dt * waveState.freq * Math.PI * 2;
+            }
+
+            const marginX = 50;
+            const usableW = w - marginX * 2;
+            const centerY = h * 0.54;
+            const wavelengthPx = (waveState.speed / waveState.freq) * 2.2;
+            const k = (Math.PI * 2) / wavelengthPx;
+            const ampPx = waveState.amp * 1.15;
+
+            // 繪製原靜止平衡線
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.setLineDash([6, 6]);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(marginX, centerY);
+            ctx.lineTo(w - marginX, centerY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 繪製波前進方向藍色箭頭
+            const arrowY = h - 28;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.fillStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.35, arrowY);
+            ctx.lineTo(w * 0.65, arrowY);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(w * 0.65 + 10, arrowY);
+            ctx.lineTo(w * 0.65 - 4, arrowY - 7);
+            ctx.lineTo(w * 0.65 - 4, arrowY + 7);
+            ctx.closePath();
+            ctx.fill();
+            ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('波前進方向（能量傳遞）', w * 0.5, arrowY - 10);
+
+            if (waveState.type === 'transverse') {
+                // 繪製連續橫波繩波
+                ctx.strokeStyle = '#60a5fa';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                for (let x = 0; x <= usableW; x += 3) {
+                    const y = centerY - ampPx * Math.sin(k * x - waveState.phase);
+                    if (x === 0) ctx.moveTo(marginX + x, y);
+                    else ctx.lineTo(marginX + x, y);
+                }
+                ctx.stroke();
+
+                // 繪製介質粒子點
+                const numParticles = 24;
+                const highlightIdx = 8;
+                for (let i = 0; i <= numParticles; i++) {
+                    const x = (i / numParticles) * usableW;
+                    const px = marginX + x;
+                    const py = centerY - ampPx * Math.sin(k * x - waveState.phase);
+
+                    if (i === highlightIdx) {
+                        // 紅色緞帶軌道線
+                        ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)';
+                        ctx.setLineDash([3, 3]);
+                        ctx.beginPath();
+                        ctx.moveTo(px, centerY - ampPx);
+                        ctx.lineTo(px, centerY + ampPx);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+
+                        ctx.fillStyle = '#f43f5e';
+                        ctx.beginPath();
+                        ctx.arc(px, py, 8, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    } else {
+                        ctx.fillStyle = '#bae6fd';
+                        ctx.beginPath();
+                        ctx.arc(px, py, 4, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 標示波峰、波谷、振幅、波長
+                if (waveState.showLabels) {
+                    let peaks = [];
+                    let troughs = [];
+                    for (let x = 20; x < usableW - 20; x += 1) {
+                        const phaseVal = (k * x - waveState.phase) % (Math.PI * 2);
+                        const norm = phaseVal < 0 ? phaseVal + Math.PI * 2 : phaseVal;
+                        if (Math.abs(norm - Math.PI / 2) < 0.04) peaks.push(marginX + x);
+                        if (Math.abs(norm - (3 * Math.PI) / 2) < 0.04) troughs.push(marginX + x);
+                    }
+                    // 過濾過近的重複點
+                    peaks = peaks.filter((p, idx) => idx === 0 || p - peaks[idx - 1] > 40);
+                    troughs = troughs.filter((t, idx) => idx === 0 || t - troughs[idx - 1] > 40);
+
+                    ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+                    ctx.textAlign = 'center';
+
+                    if (peaks.length > 0) {
+                        const p1 = peaks[0];
+                        ctx.fillStyle = '#fbbf24';
+                        ctx.fillText('波峰', p1, centerY - ampPx - 12);
+
+                        // 振幅標示
+                        ctx.strokeStyle = '#34d399';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(p1, centerY);
+                        ctx.lineTo(p1, centerY - ampPx);
+                        ctx.stroke();
+                        ctx.fillStyle = '#34d399';
+                        ctx.textAlign = 'left';
+                        ctx.fillText('振幅', p1 + 6, centerY - ampPx / 2);
+                    }
+
+                    if (troughs.length > 0) {
+                        ctx.fillStyle = '#38bdf8';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('波谷', troughs[0], centerY + ampPx + 20);
+                    }
+
+                    if (peaks.length >= 2) {
+                        const p1 = peaks[0];
+                        const p2 = peaks[1];
+                        const lineY = centerY - ampPx - 28;
+                        ctx.strokeStyle = '#a78bfa';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(p1, lineY);
+                        ctx.lineTo(p2, lineY);
+                        ctx.stroke();
+                        ctx.fillStyle = '#c4b5fd';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('波長 λ', (p1 + p2) / 2, lineY - 6);
+                    }
+                }
+            } else {
+                // 繪製縱波（彈簧疏密波）
+                const numCoils = 55;
+                const highlightIdx = 18;
+                const longAmp = ampPx * 0.45;
+                let coilPositions = [];
+
+                for (let i = 0; i <= numCoils; i++) {
+                    const eqX = (i / numCoils) * usableW;
+                    const dispX = longAmp * Math.sin(k * eqX - waveState.phase);
+                    coilPositions.push(marginX + eqX + dispX);
+                }
+
+                // 繪製彈簧線圈
+                for (let i = 0; i < numCoils; i++) {
+                    const x1 = coilPositions[i];
+                    const x2 = coilPositions[i + 1];
+                    const spacing = x2 - x1;
+                    const eqSpacing = usableW / numCoils;
+                    const densityRatio = eqSpacing / Math.max(2, spacing);
+
+                    ctx.strokeStyle = densityRatio > 1.25 ? '#f59e0b' : (densityRatio < 0.8 ? '#38bdf8' : '#94a3b8');
+                    ctx.lineWidth = densityRatio > 1.25 ? 3.5 : 2;
+                    ctx.beginPath();
+                    ctx.ellipse((x1 + x2) / 2, centerY, Math.max(3, spacing * 0.6), 36, 0, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // 繪製紅色緞帶（介質粒子前後振動）
+                const redEqX = marginX + (highlightIdx / numCoils) * usableW;
+                const redX = coilPositions[highlightIdx];
+                ctx.strokeStyle = 'rgba(244, 63, 94, 0.6)';
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(redEqX - longAmp, centerY + 52);
+                ctx.lineTo(redEqX + longAmp, centerY + 52);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(redX, centerY + 36, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // 標示密部、疏部、波長
+                if (waveState.showLabels) {
+                    let compressions = [];
+                    let rarefactions = [];
+                    for (let x = 20; x < usableW - 20; x += 1) {
+                        const phaseVal = (k * x - waveState.phase) % (Math.PI * 2);
+                        const norm = phaseVal < 0 ? phaseVal + Math.PI * 2 : phaseVal;
+                        if (Math.abs(norm - Math.PI) < 0.05) compressions.push(marginX + x);
+                        if (Math.abs(norm - 0) < 0.05 || Math.abs(norm - Math.PI * 2) < 0.05) rarefactions.push(marginX + x);
+                    }
+                    compressions = compressions.filter((c, idx) => idx === 0 || c - compressions[idx - 1] > 45);
+                    rarefactions = rarefactions.filter((r, idx) => idx === 0 || r - rarefactions[idx - 1] > 45);
+
+                    ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+                    ctx.textAlign = 'center';
+
+                    if (compressions.length > 0) {
+                        ctx.fillStyle = '#fbbf24';
+                        ctx.fillText('密部', compressions[0], centerY - 52);
+                    }
+                    if (rarefactions.length > 0) {
+                        ctx.fillStyle = '#38bdf8';
+                        ctx.fillText('疏部', rarefactions[0], centerY + 65);
+                    }
+                    if (compressions.length >= 2) {
+                        const c1 = compressions[0];
+                        const c2 = compressions[1];
+                        const lineY = centerY - 72;
+                        ctx.strokeStyle = '#a78bfa';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(c1, lineY);
+                        ctx.lineTo(c2, lineY);
+                        ctx.stroke();
+                        ctx.fillStyle = '#c4b5fd';
+                        ctx.fillText('波長 λ', (c1 + c2) / 2, lineY - 6);
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // 4. 單元二：波以耳真空鈴鐺 & 介質聲速賽跑
+        // ==========================================
+        const boyleState = {
+            ringing: false,
+            vacuum: 0,
+            hammerAngle: 0,
+            waveRadius: 0,
+            particles: Array.from({ length: 70 }, () => ({
+                x: Math.random(),
+                y: Math.random(),
+                vx: (Math.random() - 0.5) * 0.6,
+                vy: (Math.random() - 0.5) * 0.6
+            })),
+            osc: null,
+            gain: null
+        };
+
+        function toggleBoyleBell() {
+            boyleState.ringing = !boyleState.ringing;
+            const btn = document.getElementById('btnToggleBell');
+            if (boyleState.ringing) {
+                unlockAudio();
+                btn.innerHTML = '<i class="fa-solid fa-bell-slash"></i> <span>關閉電鈴電源</span>';
+                btn.classList.replace('bg-cyan-600', 'bg-rose-600');
+                btn.classList.replace('hover:bg-cyan-700', 'hover:bg-rose-700');
+                startBoyleSound();
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-bell"></i> <span>開啟電鈴電源</span>';
+                btn.classList.replace('bg-rose-600', 'bg-cyan-600');
+                btn.classList.replace('hover:bg-rose-700', 'hover:bg-cyan-700');
+                stopBoyleSound();
+            }
+            updateVacuum();
+        }
+
+        function startBoyleSound() {
+            if (!audioCtx || boyleState.osc) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+            const airRatio = (100 - boyleState.vacuum) / 100;
+            gain.gain.setValueAtTime(airRatio * 0.15, audioCtx.currentTime);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            boyleState.osc = osc;
+            boyleState.gain = gain;
+        }
+
+        function stopBoyleSound() {
+            if (boyleState.osc) {
+                try { boyleState.osc.stop(); } catch (e) {}
+                boyleState.osc.disconnect();
+                boyleState.osc = null;
+                boyleState.gain = null;
+            }
+        }
+
+        function updateVacuum() {
+            boyleState.vacuum = parseInt(document.getElementById('sliderVacuum').value);
+            const airDensity = 100 - boyleState.vacuum;
+            document.getElementById('vacuumPercentText').textContent = `已抽走 ${boyleState.vacuum}% 空氣`;
+            document.getElementById('airDensityText').textContent = `${airDensity}%`;
+
+            const badge = document.getElementById('bellStatusBadge');
+            if (!boyleState.ringing) {
+                badge.textContent = '🔕 電鈴未開啟';
+                badge.className = 'px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold';
+            } else if (airDensity > 60) {
+                badge.textContent = '🔔 鈴聲響亮清晰';
+                badge.className = 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold';
+            } else if (airDensity > 15) {
+                badge.textContent = '🔉 介質變少，鈴聲變微弱';
+                badge.className = 'px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold';
+            } else {
+                badge.textContent = '🔇 接近真空，幾乎聽不見聲音！';
+                badge.className = 'px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold';
+            }
+
+            if (boyleState.gain && audioCtx) {
+                boyleState.gain.gain.setTargetAtTime((airDensity / 100) * 0.15, audioCtx.currentTime, 0.05);
+            }
+        }
+
+        function resetBoyle() {
+            document.getElementById('sliderVacuum').value = 0;
+            updateVacuum();
+        }
+
+        function drawBoyleSimulation(dt) {
+            const canvas = document.getElementById('boyleCanvas');
+            if (!canvas || currentTab !== 'unit2') return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const cx = w / 2;
+            const baseY = h - 42;
+            const jarW = 180;
+            const jarH = 185;
+
+            // 抽氣底座
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(cx - jarW / 2 - 15, baseY, jarW + 30, 16);
+
+            // 玻璃罩外框
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.6)';
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.06)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(cx, baseY - jarH + 90, jarW / 2, Math.PI, 0);
+            ctx.lineTo(cx + jarW / 2, baseY);
+            ctx.lineTo(cx - jarW / 2, baseY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // 空氣分子粒子數量依空氣密度顯示
+            const airRatio = (100 - boyleState.vacuum) / 100;
+            const visibleCount = Math.floor(boyleState.particles.length * airRatio);
+            ctx.fillStyle = '#38bdf8';
+            for (let i = 0; i < visibleCount; i++) {
+                const p = boyleState.particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                if (p.x < 0 || p.x > 1) p.vx *= -1;
+                if (p.y < 0 || p.y > 1) p.vy *= -1;
+                const px = cx - jarW / 2 + 16 + p.x * (jarW - 32);
+                const py = baseY - jarH + 35 + p.y * (jarH - 45);
+                ctx.beginPath();
+                ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 電鈴主體
+            const bellY = baseY - 75;
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(cx, bellY, 26, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#d97706';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 敲擊小槌動畫
+            if (boyleState.ringing) {
+                boyleState.hammerAngle = Math.sin(Date.now() * 0.04) * 0.35;
+                boyleState.waveRadius = (boyleState.waveRadius + dt * 90) % 75;
+
+                // 聲波擴散圈（透明度隨空氣介質減少）
+                if (airRatio > 0.05) {
+                    ctx.strokeStyle = `rgba(52, 211, 153, ${airRatio * (1 - boyleState.waveRadius / 75)})`;
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.arc(cx, bellY, 28 + boyleState.waveRadius, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            } else {
+                boyleState.hammerAngle = 0;
+            }
+
+            ctx.save();
+            ctx.translate(cx + 34, bellY + 25);
+            ctx.rotate(boyleState.hammerAngle);
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-8, -28);
+            ctx.stroke();
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(-8, -28, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 實驗 B：不同介質聲速賽跑
+        const raceState = {
+            running: false,
+            elapsed: 0,
+            airTemp: 20,
+            airSpeed: 343
+        };
+
+        function updateAirTemp() {
+            raceState.airTemp = parseInt(document.getElementById('sliderAirTemp').value);
+            raceState.airSpeed = Math.round(331 + 0.6 * raceState.airTemp);
+            document.getElementById('airTempDisplay').textContent = `${raceState.airTemp} °C（聲速 ${raceState.airSpeed} m/s）`;
+            document.getElementById('airSpeedBox').textContent = `${raceState.airSpeed} m/s`;
+        }
+
+        function startMediumRace() {
+            raceState.running = true;
+            raceState.elapsed = 0;
+            playBeep(660, 0.2, 'sine', 0.25);
+        }
+
+        function drawMediumRace(dt) {
+            const canvas = document.getElementById('mediumRaceCanvas');
+            if (!canvas || currentTab !== 'unit2') return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const distance = 1500; // 1500 公尺賽道
+            if (raceState.running) {
+                raceState.elapsed += dt;
+                if (raceState.elapsed * raceState.airSpeed >= distance) {
+                    raceState.running = false;
+                }
+            }
+
+            const tracks = [
+                { name: '鋼鐵（固體）', speed: 5200, color: '#f472b6', y: h * 0.22 },
+                { name: '水（液體）', speed: 1482, color: '#38bdf8', y: h * 0.50 },
+                { name: `空氣 ${raceState.airTemp}°C（氣體）`, speed: raceState.airSpeed, color: '#fbbf24', y: h * 0.78 }
+            ];
+
+            const startX = 115;
+            const endX = w - 35;
+            const trackLen = endX - startX;
+
+            // 終點線
+            ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(endX, 20);
+            ctx.lineTo(endX, h - 20);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '11px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('終點 1500m', endX, 16);
+
+            tracks.forEach(tr => {
+                // 跑道底線
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+                ctx.lineWidth = 10;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(startX, tr.y);
+                ctx.lineTo(endX, tr.y);
+                ctx.stroke();
+
+                // 標籤
+                ctx.fillStyle = tr.color;
+                ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText(tr.name, 14, tr.y - 6);
+                ctx.fillStyle = '#cbd5e1';
+                ctx.font = '11px monospace';
+                ctx.fillText(`${tr.speed} m/s`, 14, tr.y + 12);
+
+                // 進度計算
+                const traveled = Math.min(distance, raceState.elapsed * tr.speed);
+                const ratio = traveled / distance;
+                const curX = startX + ratio * trackLen;
+
+                ctx.strokeStyle = tr.color;
+                ctx.lineWidth = 10;
+                ctx.beginPath();
+                ctx.moveTo(startX, tr.y);
+                ctx.lineTo(curX, tr.y);
+                ctx.stroke();
+
+                // 聲波波前圓點
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(curX, tr.y, 7, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (ratio >= 1) {
+                    const finishTime = (distance / tr.speed).toFixed(2);
+                    ctx.fillStyle = '#34d399';
+                    ctx.font = 'bold 11px monospace';
+                    ctx.textAlign = 'right';
+                    ctx.fillText(`抵達！耗時 ${finishTime}s`, endX - 12, tr.y - 12);
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. 單元三：聲納測距 & 生物聽覺頻率圖譜
+        // ==========================================
+        const sonarState = {
+            depth: 750,
+            active: false,
+            progress: 0, // 0 ~ 1 去程，1 ~ 2 回程
+            measuredTime: 1.00
+        };
+
+        function updateSonarDepth() {
+            sonarState.depth = parseInt(document.getElementById('sliderSonarDepth').value);
+            document.getElementById('sonarDepthTarget').textContent = `${sonarState.depth} 公尺`;
+            const roundTrip = (sonarState.depth * 2) / 1500;
+            document.getElementById('sonarTimeVal').textContent = roundTrip.toFixed(2);
+            document.getElementById('sonarCalcResult').textContent = sonarState.depth;
+        }
+
+        function fireSonar() {
+            sonarState.active = true;
+            sonarState.progress = 0;
+            playBeep(1200, 0.15, 'sine', 0.25);
+        }
+
+        function drawSonarSimulation(dt) {
+            const canvas = document.getElementById('sonarCanvas');
+            if (!canvas || currentTab !== 'unit3') return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const surfaceY = 55;
+            // 海底視覺深度依 slider 比例變化
+            const depthRatio = (sonarState.depth - 300) / (3000 - 300);
+            const seabedY = 120 + depthRatio * (h - 150);
+
+            // 天空與海面
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillRect(0, 0, w, surfaceY);
+
+            // 海底地形
+            ctx.fillStyle = '#78350f';
+            ctx.beginPath();
+            ctx.moveTo(0, seabedY);
+            ctx.lineTo(w * 0.3, seabedY - 8);
+            ctx.lineTo(w * 0.7, seabedY + 6);
+            ctx.lineTo(w, seabedY);
+            ctx.lineTo(w, h);
+            ctx.lineTo(0, h);
+            ctx.closePath();
+            ctx.fill();
+
+            // 船艦圖示
+            const shipX = w * 0.5;
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath();
+            ctx.moveTo(shipX - 45, surfaceY - 14);
+            ctx.lineTo(shipX + 45, surfaceY - 14);
+            ctx.lineTo(shipX + 32, surfaceY + 4);
+            ctx.lineTo(shipX - 32, surfaceY + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(shipX - 15, surfaceY - 26, 26, 12);
+
+            // 深度標示虛線
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(shipX, surfaceY + 5);
+            ctx.lineTo(shipX, seabedY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 聲納波發射與反射動畫
+            if (sonarState.active) {
+                const animSpeed = 1.6 / (0.6 + depthRatio);
+                sonarState.progress += dt * animSpeed;
+
+                if (sonarState.progress <= 1) {
+                    // 去程（黃色向下弧線）
+                    const curY = surfaceY + 8 + sonarState.progress * (seabedY - surfaceY - 8);
+                    ctx.strokeStyle = '#fbbf24';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(shipX, curY - 15, 22, 0.25 * Math.PI, 0.75 * Math.PI);
+                    ctx.stroke();
+                } else if (sonarState.progress <= 2) {
+                    // 回程（青綠色向上反射弧線）
+                    const backRatio = sonarState.progress - 1;
+                    const curY = seabedY - backRatio * (seabedY - surfaceY - 8);
+                    ctx.strokeStyle = '#34d399';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(shipX, curY + 15, 22, 1.25 * Math.PI, 1.75 * Math.PI);
+                    ctx.stroke();
+                } else {
+                    sonarState.active = false;
+                    playBeep(1600, 0.12, 'sine', 0.2);
+                }
+            }
+
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`海底深度：${sonarState.depth} 公尺`, 16, seabedY + 24);
+        }
+
+        // 實驗 B：生物聽覺頻率與超聲波
+        const bioData = [
+            { name: '人類', icon: '🧑', min: 20, max: 20000 },
+            { name: '狗', icon: '🐕', min: 50, max: 50000 },
+            { name: '貓', icon: '🐈', min: 60, max: 65000 },
+            { name: '蝙蝠', icon: '🦇', min: 1000, max: 200000 },
+            { name: '海豚', icon: '🐬', min: 2000, max: 100000 }
+        ];
+
+        const bioToneState = {
+            freq: 1000,
+            playing: false,
+            osc: null
+        };
+
+        function updateBioFreq() {
+            const logVal = parseFloat(document.getElementById('sliderBioFreq').value);
+            const freq = Math.round(Math.pow(10, logVal));
+            bioToneState.freq = freq;
+            document.getElementById('bioFreqDisplay').textContent = `${freq.toLocaleString()} Hz`;
+
+            const badge = document.getElementById('ultrasoundBadge');
+            if (freq > 20000) {
+                badge.textContent = '🦇 超聲波範圍（> 20,000 Hz，人耳聽不見！）';
+                badge.className = 'mt-2 text-xs font-bold px-2.5 py-1 rounded-lg inline-block bg-rose-500 text-white';
+            } else if (freq < 20) {
+                badge.textContent = '🌊 次聲波範圍（< 20 Hz，人耳聽不見！）';
+                badge.className = 'mt-2 text-xs font-bold px-2.5 py-1 rounded-lg inline-block bg-amber-500 text-slate-900';
+            } else {
+                badge.textContent = '🔊 人耳可聽見的聲波範圍 (20 ~ 20,000 Hz)';
+                badge.className = 'mt-2 text-xs font-bold px-2.5 py-1 rounded-lg inline-block bg-emerald-500/30 text-emerald-200';
+            }
+
+            if (bioToneState.osc && audioCtx) {
+                // 限制瀏覽器實際輸出頻率在安全可聽上限，避免硬體破音
+                const safeFreq = Math.min(18000, freq);
+                bioToneState.osc.frequency.setValueAtTime(safeFreq, audioCtx.currentTime);
+            }
+
+            renderBioList();
+        }
+
+        function toggleBioTone() {
+            if (bioToneState.playing) {
+                stopBioTone();
+            } else {
+                unlockAudio();
+                if (!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(Math.min(18000, bioToneState.freq), audioCtx.currentTime);
+                gain.gain.setValueAtTime(bioToneState.freq > 20000 ? 0.001 : 0.15, audioCtx.currentTime);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                bioToneState.osc = osc;
+                bioToneState.playing = true;
+                const btn = document.getElementById('btnPlayBioFreq');
+                btn.innerHTML = '<i class="fa-solid fa-stop"></i> <span>停止試聽</span>';
+                btn.classList.replace('bg-amber-400', 'bg-rose-500');
+                btn.classList.replace('text-slate-900', 'text-white');
+            }
+        }
+
+        function stopBioTone() {
+            if (bioToneState.osc) {
+                try { bioToneState.osc.stop(); } catch (e) {}
+                bioToneState.osc.disconnect();
+                bioToneState.osc = null;
+            }
+            bioToneState.playing = false;
+            const btn = document.getElementById('btnPlayBioFreq');
+            if (btn) {
+                btn.innerHTML = '<i class="fa-solid fa-volume-high"></i> <span>試聽此頻率</span>';
+                btn.className = 'bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold px-3.5 py-2.5 rounded-xl text-xs shadow transition flex items-center gap-1.5';
+            }
+        }
+
+        function renderBioList() {
+            const container = document.getElementById('bioList');
+            if (!container) return;
+            const f = bioToneState.freq;
+            container.innerHTML = bioData.map(b => {
+                const canHear = f >= b.min && f <= b.max;
+                return `
+                    <div class="flex items-center justify-between p-2.5 rounded-xl border transition ${canHear ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200 opacity-60'}">
+                        <div class="flex items-center gap-2.5">
+                            <span class="text-xl">${b.icon}</span>
+                            <div>
+                                <div class="font-bold text-sm text-slate-800">${b.name}</div>
+                                <div class="text-[11px] font-mono text-slate-500">${b.min.toLocaleString()} ~ ${b.max.toLocaleString()} Hz</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-bold px-2.5 py-1 rounded-lg ${canHear ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-500'}">
+                            ${canHear ? '👂 聽得見！' : '聽不見'}
+                        </span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 6. 單元四：樂音三要素與示波器
+        // ==========================================
+        // 6. 單元四：樂音三要素與示波器 (3-4)
+        // ==========================================
+        const soundLab = {
+            instrument: 'tuning_fork',
+            freq: 440,
+            noteName: 'La (440 Hz)',
+            db: 60,
+            phase: 0
+        };
+
+        const pianoNotes = [
+            { name: 'Do', sub: '中央C', freq: 262 },
+            { name: 'Re', sub: '', freq: 294 },
+            { name: 'Mi', sub: '', freq: 330 },
+            { name: 'Fa', sub: '', freq: 349 },
+            { name: 'Sol', sub: '', freq: 392 },
+            { name: 'La', sub: '標準音', freq: 440 },
+            { name: 'Si', sub: '', freq: 494 },
+            { name: 'Do', sub: '高音C', freq: 524 }
+        ];
+
+        const instNames = {
+            tuning_fork: '音叉 (純正弦波)',
+            flute: '長笛',
+            violin: '小提琴',
+            oboe: '雙簧管',
+            trumpet: '小號'
+        };
+
+        function initPiano() {
+            const container = document.getElementById('pianoKeyboard');
+            container.innerHTML = pianoNotes.map((n, idx) => `
+                <button id="piano-btn-${idx}"
+                        onmousedown="playNote(${n.freq}, '${n.name} (${n.freq} Hz)', ${idx})" 
+                        ontouchstart="event.preventDefault(); playNote(${n.freq}, '${n.name} (${n.freq} Hz)', ${idx})"
+                        class="piano-key bg-white hover:bg-sky-50 text-slate-800 rounded-b-xl border-b-4 border-slate-300 py-3 px-1 flex flex-col items-center justify-between h-20 shadow">
+                    <span class="text-xs font-black text-blue-700">${n.name}</span>
+                    <span class="text-[9px] text-slate-400">${n.sub}</span>
+                    <span class="text-[10px] font-mono font-bold text-slate-500">${n.freq}</span>
+                </button>
+            `).join('');
+        }
+
+        function setInstrument(inst) {
+            soundLab.instrument = inst;
+            document.getElementById('oscInstName').textContent = instNames[inst];
+            document.querySelectorAll('.inst-btn').forEach(btn => {
+                if (btn.dataset.inst === inst) {
+                    btn.className = 'inst-btn px-3 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white shadow';
+                } else {
+                    btn.className = 'inst-btn px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white';
+                }
+            });
+            playNote(soundLab.freq, soundLab.noteName);
+        }
+
+        function updateLoudness() {
+            soundLab.db = parseInt(document.getElementById('sliderLoudness').value);
+            const valEl = document.getElementById('dbMeterValue');
+            const exEl = document.getElementById('dbExampleText');
+            const barEl = document.getElementById('dbBar');
+            const labelEl = document.getElementById('ampLevelLabel');
+
+            valEl.textContent = `${soundLab.db} dB`;
+            const pct = Math.min(100, (soundLab.db / 130) * 100);
+            barEl.style.width = `${pct}%`;
+
+            if (soundLab.db <= 30) {
+                valEl.style.color = '#34d399';
+                barEl.className = 'h-full rounded-full transition-all duration-150 bg-emerald-400';
+                exEl.textContent = '⏰ 時鐘滴答聲 / 圖書館輕聲細語';
+                labelEl.textContent = '極輕柔（振幅極小）';
+            } else if (soundLab.db < 70) {
+                valEl.style.color = '#38bdf8';
+                barEl.className = 'h-full rounded-full transition-all duration-150 bg-sky-400';
+                exEl.textContent = '🧺 洗衣機運轉 / 正常交談聲';
+                labelEl.textContent = '適中音量（振幅中等）';
+            } else if (soundLab.db < 100) {
+                valEl.style.color = '#fbbf24';
+                barEl.className = 'h-full rounded-full transition-all duration-150 bg-amber-400';
+                exEl.textContent = '⚠️ 麥克風唱歌 / 喧鬧街道（超過70dB警戒）';
+                labelEl.textContent = '較大音量（振幅大）';
+            } else {
+                valEl.style.color = '#f43f5e';
+                barEl.className = 'h-full rounded-full transition-all duration-150 bg-rose-500';
+                exEl.textContent = '🚑 救護車警示聲 / ✈️ 飛機起飛（嚴重噪音）';
+                labelEl.textContent = '極強音量（振幅極大）';
+            }
+        }
+
+        // 合成不同樂器音色（利用泛音疊加）
+        function playNote(freq, label, keyIdx = -1) {
+            unlockAudio();
+            soundLab.freq = freq;
+            soundLab.noteName = label;
+            document.getElementById('oscFreqName').textContent = label;
+
+            // 視覺高亮當前按下的琴鍵
+            document.querySelectorAll('.piano-key').forEach((btn, i) => {
+                if (i === keyIdx) {
+                    btn.classList.add('ring-2', 'ring-amber-400', 'bg-sky-100');
+                    setTimeout(() => btn.classList.remove('ring-2', 'ring-amber-400', 'bg-sky-100'), 300);
+                }
+            });
+
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const duration = 0.55;
+            const volume = (soundLab.db / 125) * 0.35;
+
+            const masterGain = audioCtx.createGain();
+            masterGain.gain.setValueAtTime(volume, now);
+            masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            masterGain.connect(audioCtx.destination);
+
+            // 依據樂器設定不同泛音組合
+            const harmonicsMap = {
+                tuning_fork: [{ mult: 1, amp: 1.0, type: 'sine' }],
+                flute:       [{ mult: 1, amp: 0.85, type: 'sine' }, { mult: 2, amp: 0.25, type: 'sine' }],
+                violin:      [{ mult: 1, amp: 0.6, type: 'sawtooth' }, { mult: 2, amp: 0.3, type: 'sine' }],
+                oboe:        [{ mult: 1, amp: 0.5, type: 'square' }, { mult: 3, amp: 0.35, type: 'sine' }],
+                trumpet:     [{ mult: 1, amp: 0.7, type: 'sawtooth' }, { mult: 2, amp: 0.4, type: 'triangle' }]
+            };
+
+            const parts = harmonicsMap[soundLab.instrument] || harmonicsMap.tuning_fork;
+            parts.forEach(p => {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = p.type;
+                osc.frequency.setValueAtTime(freq * p.mult, now);
+                g.gain.setValueAtTime(p.amp, now);
+                osc.connect(g);
+                g.connect(masterGain);
+                osc.start(now);
+                osc.stop(now + duration);
+            });
+        }
+
+        function pluckStringTest(freq, desc) {
+            document.getElementById('stringTestFeedback').textContent = `🎵 目前撥彈：${desc}（頻率 ${freq} Hz）`;
+            playNote(freq, `${freq} Hz`);
+        }
+
+        // 繪製示波器獨特波形（對應課本圖3-27）
+        function drawOscilloscope(dt) {
+            const canvas = document.getElementById('oscilloscopeCanvas');
+            if (!canvas || currentTab !== 'unit4') return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            soundLab.phase += dt * (soundLab.freq / 80);
+            const centerY = h / 2;
+            // 振幅隨分貝數變化
+            const amp = ((soundLab.db - 10) / 115) * (h * 0.36);
+            // 視覺週期數隨頻率變化（放大對比度，讓 Do 到高音 Do 的疏密變化一眼可見）
+            const baseCycles = 3.0;
+            const cycles = baseCycles * Math.pow(soundLab.freq / 262, 1.45);
+
+            // 繪製基準平衡線
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, centerY);
+            ctx.lineTo(w, centerY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.strokeStyle = '#34d399';
+            ctx.lineWidth = 3;
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = '#10b981';
+            ctx.beginPath();
+
+            for (let x = 0; x <= w; x += 1.5) {
+                const t = (x / w) * cycles * Math.PI * 2 - soundLab.phase;
+                let waveVal = 0;
+
+                switch (soundLab.instrument) {
+                    case 'tuning_fork': // 純正弦波
+                        waveVal = Math.sin(t);
+                        break;
+                    case 'flute': // 柔和雙諧波
+                        waveVal = 0.8 * Math.sin(t) + 0.25 * Math.sin(2 * t);
+                        break;
+                    case 'violin': // 鋸齒狀豐富泛音
+                        waveVal = 0.65 * Math.sin(t) + 0.3 * Math.sin(2 * t) + 0.2 * Math.sin(3 * t) + 0.12 * Math.cos(4 * t);
+                        break;
+                    case 'oboe': // 雙簧管複雜尖銳波
+                        waveVal = 0.5 * Math.sin(t) + 0.45 * Math.cos(3 * t) + 0.25 * Math.sin(5 * t);
+                        break;
+                    case 'trumpet': // 小號亮麗脈衝波
+                        waveVal = 0.6 * Math.sin(t) + 0.35 * Math.sin(2 * t) - 0.25 * Math.cos(3 * t);
+                        break;
+                }
+
+                const y = centerY - amp * waveVal;
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            // 在示波器左下角顯示目前波形疏密資訊，幫助學生對照
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.fillRect(10, h - 28, 250, 22);
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = 'bold 11px "Noto Sans TC", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(`頻率 ${soundLab.freq} Hz｜畫面完整波數：約 ${cycles.toFixed(1)} 個`, 16, h - 13);
+        }
+
+        // ==========================================
+        // 7. Canvas 自適應尺寸與主動畫迴圈
+        // ==========================================
+        function resizeAllCanvases() {
+            const canvasIds = ['waveCanvas', 'boyleCanvas', 'mediumRaceCanvas', 'sonarCanvas', 'oscilloscopeCanvas'];
+            canvasIds.forEach(id => {
+                const canvas = document.getElementById(id);
+                if (canvas && canvas.parentElement) {
+                    const rect = canvas.parentElement.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        canvas.width = rect.width;
+                        canvas.height = rect.height;
+                    }
+                }
+            });
+        }
+
+        let lastTime = 0;
+        function mainAnimationLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+            lastTime = timestamp;
+
+            drawWaveSimulation(dt);
+            drawBoyleSimulation(dt);
+            drawMediumRace(dt);
+            drawSonarSimulation(dt);
+            drawOscilloscope(dt);
+
+            requestAnimationFrame(mainAnimationLoop);
+        }
+
+        window.addEventListener('resize', resizeAllCanvases);
+        window.onload = function () {
+            resizeAllCanvases();
+            updateWaveParams();
+            renderBioList();
+            initPiano();
+            updateLoudness();
+            requestAnimationFrame(mainAnimationLoop);
+        };
+    </script>
+</body>
+</html>
