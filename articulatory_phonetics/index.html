@@ -1,0 +1,1917 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>調音語音學與聲學頻譜互動模擬器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #0b0f19;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    /* Custom subtle range slider styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      background: #1e293b;
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+    }
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    /* Custom scrollbar for small viewports if needed */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen w-full flex flex-col bg-slate-950 text-slate-100 overflow-y-auto lg:overflow-hidden">
+
+  <!-- Top Navigation & Preset Experiments Bar -->
+  <header class="sticky top-0 lg:static flex-none bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 py-2 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 z-30">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 font-bold text-xs sm:text-sm shrink-0">
+          IPA
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-100 leading-tight">口腔調音與聲學頻譜模擬器</h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">源濾波器合成引擎 (Source-Filter) • 拖曳舌體、軟顎與嘴唇即時發聲</p>
+        </div>
+      </div>
+
+      <!-- Mobile Master Sound Controls -->
+      <div class="flex sm:hidden items-center gap-1.5 shrink-0">
+        <button id="autoSoundBtnMobile" onclick="toggleAutoSound()" class="px-2 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 transition active:scale-95" title="拖曳時自動發聲">
+          觸發音
+        </button>
+        <button id="audioToggleBtnMobile" onclick="toggleAudio()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 flex items-center gap-1 transition active:scale-95">
+          <span id="audioIconMobile">🔊</span>
+          <span id="audioLabelMobile">持續</span>
+        </button>
+        <button onclick="triggerToneBurst()" class="px-2 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95">
+          ▶
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive Experiment Presets (Horizontal swipeable on mobile) -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
+      <span class="text-[11px] text-slate-400 font-medium mr-1 hidden xl:inline shrink-0">教學實驗預設：</span>
+      <button onclick="applyExperiment('vn_u_to_uw')" id="btn-vn_u_to_uw" class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 transition whitespace-nowrap shrink-0">
+        🇻🇳 越語 u ↔ ư (去圓唇)
+      </button>
+      <button onclick="applyExperiment('vn_o_to_ow')" id="btn-vn_o_to_ow" class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 transition whitespace-nowrap shrink-0">
+        🇻🇳 越語 ô ↔ ơ / 華語 ㄜ
+      </button>
+      <button onclick="applyExperiment('tw_nasal')" id="btn-tw_nasal" class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 transition whitespace-nowrap shrink-0">
+        🇹🇼 台灣鼻音弱化 (a ↔ ã)
+      </button>
+      <button onclick="applyExperiment('tw_coda_weak')" id="btn-tw_coda_weak" class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-300 transition whitespace-nowrap shrink-0">
+        🇹🇼 -ŋ / -n / CṼ 三階段合流
+      </button>
+    </div>
+
+    <!-- Desktop Master Sound Toggle -->
+    <div class="hidden sm:flex items-center gap-2 shrink-0">
+      <button id="autoSoundBtn" onclick="toggleAutoSound()" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30 transition active:scale-95" title="按住拖曳器官或滑桿時自動發聲">
+        ✨ 拖曳自動發聲：開
+      </button>
+      <button id="audioToggleBtn" onclick="toggleAudio()" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 flex items-center gap-1.5 transition active:scale-95">
+        <span id="audioIcon">🔊</span>
+        <span id="audioLabel">啟動持續發聲</span>
+      </button>
+      <button onclick="triggerToneBurst()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95" title="依目前聲調播放單音節">
+        ▶ 唸一聲
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace: Responsive Split (Stacked scrollable on Mobile, Locked Split on Desktop) -->
+  <main class="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+    
+    <!-- LEFT PANEL: Midsagittal Vocal Tract Canvas + IPA Info Card -->
+    <section class="relative w-full lg:w-[58%] flex flex-col bg-slate-950 border-b lg:border-b-0 lg:border-r border-slate-800 shrink-0 lg:shrink lg:h-full">
+      
+      <!-- Canvas Container (Fixed comfortable height on mobile so anatomy isn't squished) -->
+      <div class="relative w-full h-[310px] sm:h-[370px] lg:h-full" id="tractContainer">
+        <canvas id="tractCanvas"></canvas>
+
+        <!-- Synchronized Front Lip View Inset (Top-Right of Vocal Tract) -->
+        <div class="absolute top-2.5 right-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-2xl p-2 shadow-lg pointer-events-none flex flex-col items-center w-[92px] sm:w-[106px]">
+          <span class="text-[10px] font-semibold text-slate-300 mb-1">正面唇形透視</span>
+          <div class="w-full h-[46px] sm:h-[52px] bg-slate-950/90 rounded-xl border border-slate-800 overflow-hidden">
+            <canvas id="lipCanvas"></canvas>
+          </div>
+          <span id="lipFrontLabel" class="text-[10px] font-mono text-sky-400 mt-1">O型圓唇</span>
+        </div>
+
+        <!-- Bottom Legend inside Canvas -->
+        <div class="absolute bottom-2 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none text-[10px] sm:text-[11px] text-slate-400">
+          <div class="flex items-center gap-2.5 bg-slate-900/85 px-2.5 py-1 rounded-lg border border-slate-800">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-rose-400 inline-block"></span>舌體</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-400 inline-block"></span>軟顎</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-sky-400 inline-block"></span>嘴唇</span>
+            <span class="text-slate-500 hidden sm:inline">(可直接拖曳控制點)</span>
+          </div>
+          <div class="flex items-center gap-2 bg-slate-900/85 px-2 py-1 rounded-lg border border-slate-800">
+            <span class="text-cyan-400">● 口腔氣流</span>
+            <span class="text-amber-400">● 鼻腔氣流</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- IPA & Phonetic Tip Card (Static below canvas on mobile to avoid covering head; floating overlay on desktop) -->
+      <div class="lg:absolute lg:top-3 lg:left-3 lg:max-w-sm bg-slate-900/90 lg:bg-slate-900/85 backdrop-blur-md border-t lg:border border-slate-800 lg:border-slate-700/80 lg:rounded-2xl p-3 lg:shadow-xl pointer-events-none">
+        <div class="flex items-baseline justify-between gap-2 mb-1">
+          <div class="flex items-baseline gap-2">
+            <span id="ipaSymbol" class="text-xl sm:text-2xl lg:text-3xl font-bold text-sky-400 font-mono">/u/</span>
+            <span id="ipaName" class="text-xs font-medium text-slate-300">閉後圓唇元音</span>
+          </div>
+          <span id="nasalBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">鼻化 CṼ</span>
+        </div>
+        <div id="crossLangMatch" class="text-xs text-emerald-300 font-medium mb-1">
+          對照：華語「烏」/ 台語 ū / 越語 u
+        </div>
+        <p id="articulationTip" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+          舌根大幅後縮抬高靠近軟顎，雙唇向前嘟圓。試著把「圓唇度」拉到 0，即可發出越南語的 ư (/ɯ/)！
+        </p>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Real-Time Spectrogram + Controls -->
+    <section class="w-full lg:w-[42%] lg:h-full flex flex-col bg-slate-900/40 lg:overflow-hidden">
+      
+      <!-- Top Half: Real-time Formant & Mel Spectrogram -->
+      <div class="relative w-full h-[180px] sm:h-[210px] lg:h-[45%] border-b border-slate-800 bg-slate-950 flex flex-col shrink-0">
+        <div class="absolute top-2 left-2.5 right-2.5 flex items-center justify-between gap-1 z-10 pointer-events-none">
+          <div class="flex items-center gap-1.5 bg-slate-900/85 px-2 py-1 rounded-lg border border-slate-800">
+            <span class="text-[11px] sm:text-xs font-semibold text-slate-200">即時聲學頻譜圖</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono bg-slate-900/85 px-2 py-1 rounded-lg border border-slate-800">
+            <span class="text-rose-400" id="f1Readout">F1: 310Hz</span>
+            <span class="text-sky-400" id="f2Readout">F2: 870Hz</span>
+            <span class="text-amber-400 hidden sm:inline" id="fnReadout">Fn: 關閉</span>
+          </div>
+        </div>
+        <div class="canvas-container flex-1" id="specContainer">
+          <canvas id="specCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Bottom Half: Interactive Sliders, Vowel Quadrilateral & Tone Selector -->
+      <div class="flex-1 p-3 lg:overflow-y-auto flex flex-col justify-between gap-2.5 bg-slate-900/60 pb-6 lg:pb-3">
+        
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
+          <!-- Sliders Column (7 cols) -->
+          <div class="sm:col-span-7 space-y-3 bg-slate-900/90 p-3 rounded-2xl border border-slate-800">
+            <!-- Tongue Height -->
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-slate-300 font-medium">舌頭高度 (高低 / 開口度)</span>
+                <span id="valHeight" class="font-mono text-rose-400">高 (閉口)</span>
+              </div>
+              <input type="range" id="sliderHeight" min="0" max="1" step="0.01" value="0.90" class="w-full">
+            </div>
+
+            <!-- Tongue Backness -->
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-slate-300 font-medium">舌頭前後 (後舌 ↔ 前舌)</span>
+                <span id="valBackness" class="font-mono text-rose-400">後舌位</span>
+              </div>
+              <input type="range" id="sliderBackness" min="0" max="1" step="0.01" value="0.15" class="w-full">
+            </div>
+
+            <!-- Lip Rounding -->
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-slate-300 font-medium">嘴唇形狀 (平唇 ↔ 嘟圓)</span>
+                <span id="valRounding" class="font-mono text-sky-400">圓唇 85%</span>
+              </div>
+              <input type="range" id="sliderRounding" min="0" max="1" step="0.01" value="0.85" class="w-full">
+            </div>
+
+            <!-- Velum / Nasalization -->
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-slate-300 font-medium">軟顎鼻化度 (口腔 ↔ 鼻腔分流)</span>
+                <span id="valNasal" class="font-mono text-amber-400">純口音 0%</span>
+              </div>
+              <input type="range" id="sliderNasal" min="0" max="1" step="0.01" value="0.0" class="w-full">
+            </div>
+
+            <!-- Coda Closure Place Switcher (-n vs -ŋ vs weak CṼ) -->
+            <div class="pt-1 border-t border-slate-800/80">
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <span class="text-slate-300 font-medium">鼻音韻尾閉塞部位 (ㄣ / ㄥ 對比)：</span>
+                <span id="valCodaPlace" class="font-mono text-purple-400">無閉塞</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button onclick="setCodaPlace('none')" id="coda-none" class="coda-btn py-1.5 rounded-lg text-[11px] font-medium bg-purple-500/20 text-purple-300 border border-purple-500/50 transition">無 / 弱化 CṼ</button>
+                <button onclick="setCodaPlace('alveolar')" id="coda-alveolar" class="coda-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">舌尖頂齒齦 -n</button>
+                <button onclick="setCodaPlace('velar')" id="coda-velar" class="coda-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">舌根頂軟顎 -ŋ</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Vowel Quadrilateral Radar & Clickable IPA Library (5 cols) -->
+          <div class="sm:col-span-5 flex flex-col gap-2 bg-slate-900/90 p-2.5 rounded-2xl border border-slate-800 justify-between">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-300">IPA 元音圖與音標庫</span>
+              <span class="text-[10px] text-sky-400">點擊即發聲</span>
+            </div>
+            <div class="relative w-full h-24 sm:h-24 bg-slate-950/80 rounded-xl border border-slate-800/80 overflow-hidden">
+              <canvas id="quadCanvas"></canvas>
+            </div>
+
+            <!-- IPA Category Tabs -->
+            <div class="grid grid-cols-3 gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+              <button onclick="switchIpaTab('oral')" id="tab-oral" class="ipa-tab py-1 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">基本母音</button>
+              <button onclick="switchIpaTab('nasal')" id="tab-nasal" class="ipa-tab py-1 rounded text-[10px] font-medium text-slate-400 hover:text-slate-200">鼻化 CṼ</button>
+              <button onclick="switchIpaTab('coda')" id="tab-coda" class="ipa-tab py-1 rounded text-[10px] font-medium text-slate-400 hover:text-slate-200">鼻尾 -n/-ŋ</button>
+            </div>
+
+            <!-- Dynamic Clickable IPA Buttons Grid -->
+            <div id="ipaButtonGrid" class="grid grid-cols-4 gap-1"></div>
+          </div>
+        </div>
+
+        <!-- Tone Contour Selector Bar -->
+        <div class="bg-slate-900/90 px-3 py-2.5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-medium text-slate-300">聲調曲線 (五度標記)：</span>
+          </div>
+          <div class="grid grid-cols-3 sm:flex items-center gap-1.5 flex-wrap">
+            <button onclick="selectTone('55')" id="tone-55" class="tone-btn px-2 py-1.5 sm:py-1 rounded-lg text-[11px] font-mono bg-sky-500/20 text-sky-300 border border-sky-500/50">1聲 ˥ (55)</button>
+            <button onclick="selectTone('35')" id="tone-35" class="tone-btn px-2 py-1.5 sm:py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">2聲 ˧˥ (35)</button>
+            <button onclick="selectTone('21')" id="tone-21" class="tone-btn px-2 py-1.5 sm:py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">台半3 ˨˩</button>
+            <button onclick="selectTone('214')" id="tone-214" class="tone-btn px-2 py-1.5 sm:py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">全3聲 ˨˩˦</button>
+            <button onclick="selectTone('51')" id="tone-51" class="tone-btn px-2 py-1.5 sm:py-1 rounded-lg text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">4聲 ˥˩ (51)</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. CORE ARTICULATORY & ACOUSTIC STATE
+     * ============================================================================
+     */
+    const state = {
+      // Normalized articulatory parameters [0.0 .. 1.0]
+      height: 0.90,     // 0 = low/open (/a/), 1 = high/close (/i/, /u/, /ɯ/)
+      backness: 0.15,   // 0 = back (/u/, /ɯ/), 1 = front (/i/)
+      rounding: 0.85,   // 0 = unrounded/spread, 1 = protruded/rounded
+      nasal: 0.0,       // 0 = velum closed (oral), 1 = velum fully open (nasalized)
+      alveolarClosure: 0.0, // 0 = open, 1 = tongue tip touches alveolar ridge (-n coda)
+      velarClosure: 0.0,    // 0 = open, 1 = tongue dorsum touches velum (-ŋ coda)
+      codaPlace: 'none',    // 'none' | 'alveolar' | 'velar'
+
+      // Smooth animation targets
+      targetHeight: 0.90,
+      targetBackness: 0.15,
+      targetRounding: 0.85,
+      targetNasal: 0.0,
+      targetAlveolarClosure: 0.0,
+      targetVelarClosure: 0.0,
+      animating: false,
+
+      // Acoustic parameters (computed from articulators)
+      f0: 145,          // Fundamental frequency (Hz)
+      f1: 310,          // First formant (Hz)
+      f2: 870,          // Second formant (Hz)
+      f3: 2250,         // Third formant (Hz)
+      f4: 3300,         // Fourth formant (head/larynx resonance)
+      f5: 3850,         // Fifth formant
+      selectedTone: '55',
+
+      // Audio state
+      autoSoundOnDrag: true,
+      isDragSounding: false,
+      isAudioPlaying: false,
+      isBurstPlaying: false,
+      burstStartTime: 0,
+      burstDuration: 0.75,
+
+      // Interaction dragging state
+      draggingHandle: null, // 'tongue' | 'velum' | 'lips'
+      activeIpaTab: 'oral',
+      particles: [],
+      specHistory: [],
+      experimentTimer: null
+    };
+
+    // Clickable IPA Presets organized by Phonetic Category (verified cross-linguistic mappings)
+    const IPA_BUTTON_LIBRARY = {
+      oral: [
+        { label: 'i', sub: 'ㄧ/台i', h: 0.92, b: 0.92, r: 0.05, n: 0.0, alv: 0, vel: 0 },
+        { label: 'y', sub: 'ㄩ/法u', h: 0.92, b: 0.90, r: 0.88, n: 0.0, alv: 0, vel: 0 },
+        { label: 'u', sub: '烏/台ū', h: 0.90, b: 0.15, r: 0.88, n: 0.0, alv: 0, vel: 0 },
+        { label: 'ɯ', sub: '越ư', h: 0.90, b: 0.15, r: 0.02, n: 0.0, alv: 0, vel: 0, accent: 'sky' },
+        { label: 'ɨ', sub: '泉ir', h: 0.90, b: 0.50, r: 0.05, n: 0.0, alv: 0, vel: 0 },
+        { label: 'e', sub: '台禮/ê', h: 0.62, b: 0.82, r: 0.05, n: 0.0, alv: 0, vel: 0 },
+        { label: 'o', sub: '越ô', h: 0.58, b: 0.18, r: 0.85, n: 0.0, alv: 0, vel: 0 },
+        { label: 'ɤ', sub: '越ơ/蚵', h: 0.56, b: 0.24, r: 0.04, n: 0.0, alv: 0, vel: 0, accent: 'emerald' },
+        { label: 'ə', sub: '越â', h: 0.50, b: 0.50, r: 0.05, n: 0.0, alv: 0, vel: 0 },
+        { label: 'ɛ', sub: '越e/英e', h: 0.35, b: 0.78, r: 0.05, n: 0.0, alv: 0, vel: 0 },
+        { label: 'ɔ', sub: '台烏o͘', h: 0.34, b: 0.20, r: 0.78, n: 0.0, alv: 0, vel: 0 },
+        { label: 'a', sub: 'ㄚ/台a', h: 0.12, b: 0.48, r: 0.05, n: 0.0, alv: 0, vel: 0 }
+      ],
+      nasal: [
+        { label: 'ĩ', sub: '台天iⁿ', h: 0.90, b: 0.88, r: 0.05, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'ũ', sub: '鼻烏', h: 0.88, b: 0.16, r: 0.85, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'ẽ', sub: '台生eⁿ', h: 0.60, b: 0.80, r: 0.05, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'õ', sub: '鼻ô', h: 0.55, b: 0.20, r: 0.80, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'ə̃', sub: '弱化ㄣ', h: 0.50, b: 0.50, r: 0.05, n: 0.88, alv: 0.05, vel: 0, accent: 'amber' },
+        { label: 'ɛ̃', sub: '法vin', h: 0.35, b: 0.76, r: 0.05, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'ɔ̃', sub: '台惡oⁿ', h: 0.34, b: 0.22, r: 0.78, n: 0.85, alv: 0, vel: 0, accent: 'amber' },
+        { label: 'ã', sub: '台衫aⁿ', h: 0.14, b: 0.48, r: 0.05, n: 0.90, alv: 0, vel: 0, accent: 'amber' }
+      ],
+      coda: [
+        { label: 'in', sub: '因', h: 0.88, b: 0.86, r: 0.05, n: 0.85, alv: 0.96, vel: 0, accent: 'purple' },
+        { label: 'iŋ', sub: '英', h: 0.88, b: 0.82, r: 0.05, n: 0.85, alv: 0, vel: 0.96, accent: 'purple' },
+        { label: 'ən', sub: '真', h: 0.52, b: 0.52, r: 0.05, n: 0.85, alv: 0.96, vel: 0, accent: 'purple' },
+        { label: 'əŋ', sub: '貞', h: 0.52, b: 0.45, r: 0.05, n: 0.85, alv: 0, vel: 0.96, accent: 'purple' },
+        { label: 'an', sub: '安', h: 0.18, b: 0.52, r: 0.05, n: 0.85, alv: 0.96, vel: 0, accent: 'purple' },
+        { label: 'aŋ', sub: '骯', h: 0.18, b: 0.35, r: 0.05, n: 0.85, alv: 0, vel: 0.96, accent: 'purple' },
+        { label: 'uŋ', sub: '東', h: 0.86, b: 0.18, r: 0.85, n: 0.85, alv: 0, vel: 0.96, accent: 'purple' },
+        { label: 'ĩ(n)', sub: '台弱化', h: 0.88, b: 0.85, r: 0.05, n: 0.90, alv: 0.12, vel: 0, accent: 'amber' }
+      ]
+    };
+
+    // Reference IPA Vowels for Quadrilateral & Nearest-Neighbor Phonetic Classifier
+    const IPA_REFERENCE = [
+      { sym: '/i/', name: '閉前不圓唇元音', h: 0.92, b: 0.92, r: 0.05, desc: '華語「ㄧ」/ 台語 i / 越語 i', tip: '舌尖抵下齒背，舌面極度向前上方抬高，嘴角向兩側平展。' },
+      { sym: '/y/', name: '閉前圓唇元音', h: 0.92, b: 0.90, r: 0.88, desc: '華語「ㄩ」/ 法語 u', tip: '舌位與「ㄧ」完全相同（前高），但雙唇向前撮圓。' },
+      { sym: '/u/', name: '閉後圓唇元音', h: 0.90, b: 0.15, r: 0.88, desc: '華語「烏」/ 台語 ū / 越語 u', tip: '舌根大幅往後縮並抬高靠近軟顎，雙唇明顯嘟圓。' },
+      { sym: '/ɯ/', name: '閉後不圓唇元音', h: 0.90, b: 0.15, r: 0.02, desc: '越南語 ư (如 tư, thư)', tip: '關鍵訣竅：舌根保持在「烏」的後方高處不動，把圓唇放掉拉平！' },
+      { sym: '/ɨ/', name: '閉央不圓唇元音', h: 0.90, b: 0.50, r: 0.05, desc: '泉州腔台語 ir (魚 hîr)', tip: '舌頭位於口腔正中央最高處，嘴唇自然放鬆不圓唇。' },
+      { sym: '/e/', name: '半閉前不圓唇元音', h: 0.62, b: 0.82, r: 0.05, desc: '台語「禮 lé、茶 tê」/ 越語 ê', tip: '舌位比「ㄧ」稍微放低一格，嘴角微展，保持單元音不滑動。' },
+      { sym: '/o/', name: '半閉後圓唇元音', h: 0.58, b: 0.18, r: 0.85, desc: '越語 ô / 老派泉州腔台語 o', tip: '舌頭在口腔後半部中間偏高位置，雙唇圓突（通行腔台語 o 則較不圓唇）。' },
+      { sym: '/ɤ/', name: '半閉後不圓唇元音', h: 0.56, b: 0.24, r: 0.05, desc: '越南語 ơ (如 phở) / 通行腔台語 o (蚵) / 華語 ㄜ', tip: '舌頭在半高後方，嘴唇放鬆不嘟圓。越語 ơ 與台語「蚵」比華語「ㄜ」更純粹不滑動。' },
+      { sym: '/ə/', name: '央元音 (Schwa)', h: 0.50, b: 0.50, r: 0.05, desc: '越語 â / 英語 about', tip: '全口腔肌肉最放鬆的中性位置，舌頭不前不後、不高不低。' },
+      { sym: '/ɛ/', name: '半開前不圓唇元音', h: 0.35, b: 0.78, r: 0.05, desc: '越語 e / 英語 bed / 漳州腔台語 e', tip: '口腔開度比 /e/ 更大，舌前部微抬，嘴唇自然張開。' },
+      { sym: '/ɔ/', name: '半開後圓唇元音', h: 0.34, b: 0.20, r: 0.78, desc: '台語「烏 o͘、好 hó(部分)」/ 越語 o', tip: '下巴微降打開口腔，舌根在後方，嘴唇呈大圓形。' },
+      { sym: '/a/', name: '開央不圓唇元音', h: 0.12, b: 0.48, r: 0.05, desc: '華語「ㄚ」/ 台語 a / 越語 a', tip: '下巴自然張大，舌頭平放於口腔底部。打開軟顎即變台語鼻化音 aⁿ (衫 saⁿ)。' }
+    ];
+
+    /**
+     * ============================================================================
+     * 2. ACOUSTIC MAPPING & WEB AUDIO API FORMANT SYNTHESIZER
+     * ============================================================================
+     */
+    let audioCtx = null;
+    let glottalOsc = null;
+    let subOsc = null;
+    let vibratoOsc = null;
+    let breathNoise = null;
+    let f1Filter = null, f2Filter = null, f3Filter = null, f4Filter = null, f5Filter = null;
+    let f1Gain = null, f2Gain = null, f3Gain = null, f4Gain = null, f5Gain = null;
+    let nasalFormantFilter = null, nasalNotchFilter = null, nasalGain = null;
+    let oralGain = null;
+    let masterGain = null;
+    let analyserNode = null;
+    let fftDataArray = null;
+
+    function updateAcousticsFromArticulators() {
+      const h = state.height;
+      const b = state.backness;
+      const r = state.rounding;
+      const n = state.nasal;
+      const alv = state.alveolarClosure;
+      const vel = state.velarClosure;
+      const maxClosure = Math.max(alv, vel);
+
+      // 1. F1 inversely correlates with tongue height (Open mouth -> High F1)
+      let baseF1 = 820 - h * 540; // ~280Hz (high) to ~820Hz (low)
+      // 2. F2 correlates with tongue frontness (Front tongue -> High F2)
+      let baseF2 = 750 + b * 1650 - (1 - h) * 180; // ~750Hz (back) to ~2400Hz (front)
+      // 3. F3, F4, F5 adjustments
+      let baseF3 = 2350 + b * 450 - r * 220;
+      let baseF4 = 3350 - r * 150;
+      let baseF5 = 3880 - r * 140;
+
+      // 4. Lip rounding elongates the vocal tract, lowering all formants (~12-15% drop)
+      const roundingFactor = 1.0 - r * 0.14;
+      // Oral closure dampens oral radiation; alveolar pulls F2 to ~1750Hz, velar pinches F2/F3 around ~1300-2100Hz
+      const closureOralAtten = 1.0 - maxClosure * 0.80;
+      let targetF2 = baseF2;
+      if (alv > 0.01) {
+        targetF2 = baseF2 * (1 - alv * 0.45) + 1750 * (alv * 0.45);
+      } else if (vel > 0.01) {
+        targetF2 = baseF2 * (1 - vel * 0.45) + 1280 * (vel * 0.45);
+      }
+
+      state.f1 = Math.round(baseF1 * roundingFactor);
+      state.f2 = Math.round(targetF2 * roundingFactor);
+      state.f3 = Math.round(baseF3 * roundingFactor);
+      state.f4 = Math.round(baseF4);
+      state.f5 = Math.round(baseF5);
+
+      // Update UI Readouts
+      document.getElementById('f1Readout').textContent = `F1: ${state.f1}Hz`;
+      document.getElementById('f2Readout').textContent = `F2: ${state.f2}Hz`;
+      const fnEl = document.getElementById('fnReadout');
+      if (n > 0.12 || maxClosure > 0.2) {
+        fnEl.classList.remove('hidden');
+        fnEl.textContent = `Fn: 280Hz (${Math.round(Math.max(n, maxClosure) * 100)}%)`;
+      } else {
+        fnEl.classList.add('hidden');
+      }
+
+      // Apply to live Web Audio nodes if active
+      if (audioCtx && f1Filter) {
+        const now = audioCtx.currentTime;
+        f1Filter.frequency.setTargetAtTime(state.f1, now, 0.025);
+        f2Filter.frequency.setTargetAtTime(state.f2, now, 0.025);
+        f3Filter.frequency.setTargetAtTime(state.f3, now, 0.025);
+        f4Filter.frequency.setTargetAtTime(state.f4, now, 0.025);
+        f5Filter.frequency.setTargetAtTime(state.f5, now, 0.025);
+
+        // Nasal coupling: opens 280Hz nasal murmur + deepens anti-resonance notch around 560Hz
+        const effectiveNasal = Math.min(1, n + maxClosure * 0.65);
+        nasalGain.gain.setTargetAtTime(effectiveNasal * 0.82, now, 0.025);
+        oralGain.gain.setTargetAtTime((1 - effectiveNasal * 0.35) * closureOralAtten, now, 0.025);
+        nasalNotchFilter.gain.setTargetAtTime(-effectiveNasal * 18, now, 0.025);
+      }
+    }
+
+    function initAudioEngine() {
+      if (audioCtx) return;
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContextClass();
+
+      // Glottal Pulse Source (Sawtooth + Sub-harmonic + Natural Vocal Vibrato)
+      glottalOsc = audioCtx.createOscillator();
+      glottalOsc.type = 'sawtooth';
+      glottalOsc.frequency.value = state.f0;
+
+      subOsc = audioCtx.createOscillator();
+      subOsc.type = 'triangle';
+      subOsc.frequency.value = state.f0;
+
+      // Subtle natural vocal cord pitch vibrato (~5.2 Hz, +/- 1.8 Hz)
+      vibratoOsc = audioCtx.createOscillator();
+      vibratoOsc.type = 'sine';
+      vibratoOsc.frequency.value = 5.2;
+      const vibratoGain = audioCtx.createGain();
+      vibratoGain.gain.value = 1.8;
+      vibratoOsc.connect(vibratoGain);
+      vibratoGain.connect(glottalOsc.frequency);
+      vibratoGain.connect(subOsc.frequency);
+
+      const subGain = audioCtx.createGain();
+      subGain.gain.value = 0.38;
+
+      // Soft aspiration breath noise
+      const bufferSize = audioCtx.sampleRate * 2;
+      const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        output[i] = (Math.random() * 2 - 1) * 0.035;
+      }
+      breathNoise = audioCtx.createBufferSource();
+      breathNoise.buffer = noiseBuffer;
+      breathNoise.loop = true;
+
+      // Glottal spectral tilt lowpass (-12dB/oct natural voice roll-off)
+      const glottalTilt = audioCtx.createBiquadFilter();
+      glottalTilt.type = 'lowpass';
+      glottalTilt.frequency.value = 1350;
+      glottalTilt.Q.value = 0.65;
+
+      glottalOsc.connect(glottalTilt);
+      subOsc.connect(subGain);
+      subGain.connect(glottalTilt);
+      breathNoise.connect(glottalTilt);
+
+      // Parallel Formant Resonators (F1, F2, F3, F4, F5 for natural human timbre)
+      f1Filter = audioCtx.createBiquadFilter();
+      f1Filter.type = 'bandpass';
+      f1Filter.frequency.value = state.f1;
+      f1Filter.Q.value = 5.2;
+
+      f2Filter = audioCtx.createBiquadFilter();
+      f2Filter.type = 'bandpass';
+      f2Filter.frequency.value = state.f2;
+      f2Filter.Q.value = 7.2;
+
+      f3Filter = audioCtx.createBiquadFilter();
+      f3Filter.type = 'bandpass';
+      f3Filter.frequency.value = state.f3;
+      f3Filter.Q.value = 9.0;
+
+      f4Filter = audioCtx.createBiquadFilter();
+      f4Filter.type = 'bandpass';
+      f4Filter.frequency.value = state.f4;
+      f4Filter.Q.value = 11.0;
+
+      f5Filter = audioCtx.createBiquadFilter();
+      f5Filter.type = 'bandpass';
+      f5Filter.frequency.value = state.f5;
+      f5Filter.Q.value = 12.0;
+
+      f1Gain = audioCtx.createGain(); f1Gain.gain.value = 1.65;
+      f2Gain = audioCtx.createGain(); f2Gain.gain.value = 1.15;
+      f3Gain = audioCtx.createGain(); f3Gain.gain.value = 0.60;
+      f4Gain = audioCtx.createGain(); f4Gain.gain.value = 0.32;
+      f5Gain = audioCtx.createGain(); f5Gain.gain.value = 0.18;
+
+      // Anti-resonance Notch Filter (simulates nasal side-branch acoustic zero)
+      nasalNotchFilter = audioCtx.createBiquadFilter();
+      nasalNotchFilter.type = 'peaking';
+      nasalNotchFilter.frequency.value = 560;
+      nasalNotchFilter.Q.value = 3.0;
+      nasalNotchFilter.gain.value = 0;
+
+      oralGain = audioCtx.createGain();
+      oralGain.gain.value = 1.0;
+
+      [
+        [f1Filter, f1Gain],
+        [f2Filter, f2Gain],
+        [f3Filter, f3Gain],
+        [f4Filter, f4Gain],
+        [f5Filter, f5Gain]
+      ].forEach(([flt, gn]) => {
+        glottalTilt.connect(flt);
+        flt.connect(gn);
+        gn.connect(nasalNotchFilter);
+      });
+      nasalNotchFilter.connect(oralGain);
+
+      // Nasal Cavity Branch (Low-frequency nasal murmur Fn ~ 280Hz)
+      nasalFormantFilter = audioCtx.createBiquadFilter();
+      nasalFormantFilter.type = 'bandpass';
+      nasalFormantFilter.frequency.value = 280;
+      nasalFormantFilter.Q.value = 4.5;
+
+      nasalGain = audioCtx.createGain();
+      nasalGain.gain.value = 0.0;
+
+      glottalTilt.connect(nasalFormantFilter);
+      nasalFormantFilter.connect(nasalGain);
+
+      // Master Output & Real-Time FFT Analyser
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.0;
+
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = 2048;
+      analyserNode.smoothingTimeConstant = 0.45;
+      fftDataArray = new Uint8Array(analyserNode.frequencyBinCount);
+
+      oralGain.connect(masterGain);
+      nasalGain.connect(masterGain);
+      masterGain.connect(analyserNode);
+      analyserNode.connect(audioCtx.destination);
+
+      glottalOsc.start();
+      subOsc.start();
+      vibratoOsc.start();
+      breathNoise.start();
+      updateAcousticsFromArticulators();
+    }
+
+    function toggleAutoSound() {
+      state.autoSoundOnDrag = !state.autoSoundOnDrag;
+      const deskBtn = document.getElementById('autoSoundBtn');
+      const mobBtn = document.getElementById('autoSoundBtnMobile');
+      if (state.autoSoundOnDrag) {
+        if (deskBtn) {
+          deskBtn.textContent = '✨ 拖曳自動發聲：開';
+          deskBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30 transition active:scale-95';
+        }
+        if (mobBtn) {
+          mobBtn.className = 'px-2 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 transition active:scale-95';
+        }
+      } else {
+        if (deskBtn) {
+          deskBtn.textContent = '🔇 拖曳自動發聲：關';
+          deskBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 border border-slate-700 text-slate-400 hover:bg-slate-700 transition active:scale-95';
+        }
+        if (mobBtn) {
+          mobBtn.className = 'px-2 py-1.5 rounded-xl text-xs font-medium bg-slate-800 border border-slate-700 text-slate-400 transition active:scale-95';
+        }
+      }
+    }
+
+    function startDragSound() {
+      if (!state.autoSoundOnDrag || state.isAudioPlaying) return;
+      initAudioEngine();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      state.isDragSounding = true;
+      const now = audioCtx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setTargetAtTime(0.45, now, 0.03);
+    }
+
+    function stopDragSound() {
+      if (!state.isDragSounding) return;
+      state.isDragSounding = false;
+      if (!state.isAudioPlaying && !state.isBurstPlaying && audioCtx && masterGain) {
+        const now = audioCtx.currentTime;
+        masterGain.gain.cancelScheduledValues(now);
+        masterGain.gain.setTargetAtTime(0.0, now, 0.06);
+      }
+    }
+
+    function toggleAudio() {
+      initAudioEngine();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      state.isAudioPlaying = !state.isAudioPlaying;
+
+      const btns = [
+        { btn: document.getElementById('audioToggleBtn'), icon: document.getElementById('audioIcon'), label: document.getElementById('audioLabel'), onText: '停止發聲', offText: '啟動持續發聲' },
+        { btn: document.getElementById('audioToggleBtnMobile'), icon: document.getElementById('audioIconMobile'), label: document.getElementById('audioLabelMobile'), onText: '停止', offText: '發聲' }
+      ];
+
+      const now = audioCtx.currentTime;
+      if (state.isAudioPlaying) {
+        applyTonePitchEnvelope(now, 0.25, true);
+        masterGain.gain.setTargetAtTime(0.45, now, 0.05);
+        btns.forEach(item => {
+          if (!item.btn) return;
+          item.btn.classList.remove('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+          item.btn.classList.add('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+          item.icon.textContent = '⏹';
+          item.label.textContent = item.onText;
+        });
+      } else {
+        masterGain.gain.setTargetAtTime(0.0, now, 0.05);
+        btns.forEach(item => {
+          if (!item.btn) return;
+          item.btn.classList.remove('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+          item.btn.classList.add('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+          item.icon.textContent = '🔊';
+          item.label.textContent = item.offText;
+        });
+      }
+    }
+
+    function triggerToneBurst() {
+      initAudioEngine();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      if (state.isAudioPlaying) {
+        // Re-trigger tone contour on sustained sound
+        applyTonePitchEnvelope(audioCtx.currentTime, 0.7, false);
+        return;
+      }
+
+      const now = audioCtx.currentTime;
+      const dur = 0.72;
+      state.isBurstPlaying = true;
+      state.burstStartTime = performance.now();
+
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setValueAtTime(0.001, now);
+      masterGain.gain.linearRampToValueAtTime(0.48, now + 0.05);
+      masterGain.gain.setValueAtTime(0.45, now + dur - 0.12);
+      masterGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      applyTonePitchEnvelope(now, dur, false);
+
+      setTimeout(() => {
+        if (!state.isAudioPlaying) {
+          state.isBurstPlaying = false;
+        }
+      }, dur * 1000 + 40);
+    }
+
+    function applyTonePitchEnvelope(startTime, dur, isSustained) {
+      if (!audioCtx || !glottalOsc) return;
+      // Map Chao 5-level tone digits (1..5) to Hz (115Hz .. 195Hz)
+      const levelToHz = (lvl) => 105 + lvl * 18;
+      const tone = state.selectedTone;
+
+      glottalOsc.frequency.cancelScheduledValues(startTime);
+      subOsc.frequency.cancelScheduledValues(startTime);
+
+      const scheduleCurve = (points) => {
+        glottalOsc.frequency.setValueAtTime(points[0][1], startTime);
+        subOsc.frequency.setValueAtTime(points[0][1], startTime);
+        for (let i = 1; i < points.length; i++) {
+          const t = startTime + points[i][0] * dur;
+          glottalOsc.frequency.linearRampToValueAtTime(points[i][1], t);
+          subOsc.frequency.linearRampToValueAtTime(points[i][1], t);
+        }
+      };
+
+      if (tone === '55') {
+        scheduleCurve([[0, levelToHz(5)], [1, levelToHz(5)]]);
+      } else if (tone === '35') {
+        scheduleCurve([[0, levelToHz(3)], [0.3, levelToHz(3.2)], [1, levelToHz(5)]]);
+      } else if (tone === '21') {
+        // Taiwanese Mandarin Half-3rd Tone (low dipping without rising tail)
+        scheduleCurve([[0, levelToHz(2.3)], [0.6, levelToHz(1.4)], [1, levelToHz(1.2)]]);
+      } else if (tone === '214') {
+        // Full Citation 3rd Tone
+        scheduleCurve([[0, levelToHz(2.3)], [0.45, levelToHz(1.1)], [1, levelToHz(4.2)]]);
+      } else if (tone === '51') {
+        scheduleCurve([[0, levelToHz(5)], [0.2, levelToHz(4.8)], [1, levelToHz(1.1)]]);
+      }
+    }
+
+    function selectTone(toneCode) {
+      state.selectedTone = toneCode;
+      document.querySelectorAll('.tone-btn').forEach(btn => {
+        btn.classList.remove('bg-sky-500/20', 'text-sky-300', 'border-sky-500/50');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-700');
+      });
+      const activeBtn = document.getElementById(`tone-${toneCode}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-700');
+        activeBtn.classList.add('bg-sky-500/20', 'text-sky-300', 'border-sky-500/50');
+      }
+      triggerToneBurst();
+    }
+
+    /**
+     * ============================================================================
+     * 3. UI SYNC & PHONETIC CLASSIFIER
+     * ============================================================================
+     */
+    function syncUIControls() {
+      document.getElementById('sliderHeight').value = state.height;
+      document.getElementById('sliderBackness').value = state.backness;
+      document.getElementById('sliderRounding').value = state.rounding;
+      document.getElementById('sliderNasal').value = state.nasal;
+
+      const hLabel = state.height > 0.72 ? '高 (閉口)' : state.height > 0.38 ? '中 (半閉)' : '低 (開口)';
+      const bLabel = state.backness > 0.68 ? '前舌位' : state.backness > 0.35 ? '央舌位' : '後舌位';
+      document.getElementById('valHeight').textContent = `${hLabel} ${Math.round(state.height * 100)}%`;
+      document.getElementById('valBackness').textContent = `${bLabel} ${Math.round(state.backness * 100)}%`;
+      document.getElementById('valRounding').textContent = state.rounding > 0.45
+        ? `圓唇 ${Math.round(state.rounding * 100)}%`
+        : `平唇 ${Math.round(state.rounding * 100)}%`;
+      document.getElementById('valNasal').textContent = state.nasal > 0.15
+        ? `鼻化開啟 ${Math.round(state.nasal * 100)}%`
+        : `純口音 ${Math.round(state.nasal * 100)}%`;
+
+      // Find nearest IPA reference vowel
+      let best = IPA_REFERENCE[0];
+      let minDist = Infinity;
+      for (const v of IPA_REFERENCE) {
+        const dist = Math.hypot((v.h - state.height) * 1.1, (v.b - state.backness) * 1.1, (v.r - state.rounding) * 1.3);
+        if (dist < minDist) {
+          minDist = dist;
+          best = v;
+        }
+      }
+
+      const isNasalized = state.nasal >= 0.35;
+      const nasalBadge = document.getElementById('nasalBadge');
+      const baseChar = best.sym[1];
+      let displaySym = best.sym;
+      if (isNasalized) {
+        // Add IPA combining tilde (U+0303) to vowel character
+        displaySym = '/' + baseChar + '\u0303/';
+        nasalBadge.classList.remove('hidden');
+      } else {
+        nasalBadge.classList.add('hidden');
+      }
+
+      if (state.alveolarClosure > 0.6) {
+        displaySym = isNasalized ? `/${baseChar}\u0303n/` : `/${baseChar}n/`;
+      } else if (state.velarClosure > 0.6) {
+        displaySym = isNasalized ? `/${baseChar}\u0303ŋ/` : `/${baseChar}ŋ/`;
+      }
+
+      document.getElementById('ipaSymbol').textContent = displaySym;
+      document.getElementById('ipaName').textContent = state.velarClosure > 0.6
+        ? '軟顎鼻音韻尾 -ŋ (舌根閉塞)'
+        : state.alveolarClosure > 0.6
+          ? '齒齦鼻音韻尾 -n (舌尖閉塞)'
+          : isNasalized ? `鼻化 ${best.name}` : best.name;
+
+      document.getElementById('crossLangMatch').textContent = state.velarClosure > 0.6
+        ? `韻尾對照：標準「英 /iŋ/、骯 /aŋ/、東 /uŋ/」（舌根抵軟顎完全阻斷口腔）`
+        : state.alveolarClosure > 0.6
+          ? `韻尾對照：標準「因 /in/、真 /ən/、安 /an/」（舌尖頂上齒齦完全阻斷）`
+          : isNasalized
+            ? `鼻化對照：台語鼻化韻 (如 衫 saⁿ、天 thiⁿ) / 台灣華語弱化 CṼ`
+            : `跨語言對照：${best.desc}`;
+
+      document.getElementById('articulationTip').textContent = state.velarClosure > 0.6
+        ? `舌背大幅拱起抵住軟顎，口腔通道後方完全封閉，氣流全數改道經鼻腔共鳴。`
+        : state.alveolarClosure > 0.6
+          ? `舌尖向上頂住上齒齦脊，阻斷口腔前部出口，迫使氣流從鼻腔流出。`
+          : isNasalized
+            ? `軟顎下垂打開鼻腔通道，氣流同時從鼻孔與口腔逸出，低頻出現鼻音峰並削弱 F1 能量。`
+            : best.tip;
+
+      // Update Front Lip Label & Coda Place Label
+      const lipLabel = document.getElementById('lipFrontLabel');
+      if (lipLabel) {
+        lipLabel.textContent = state.rounding > 0.65 ? 'O型圓唇' : state.rounding > 0.3 ? '微圓自然' : '平展不圓唇';
+      }
+      const codaLabel = document.getElementById('valCodaPlace');
+      if (codaLabel) {
+        codaLabel.textContent = state.velarClosure > 0.5 ? '舌根 -ŋ' : state.alveolarClosure > 0.5 ? '舌尖 -n' : '無閉塞';
+      }
+    }
+
+    function setCodaPlace(place) {
+      if (state.experimentTimer) {
+        clearInterval(state.experimentTimer);
+        state.experimentTimer = null;
+      }
+      state.codaPlace = place;
+      document.querySelectorAll('.coda-btn').forEach(btn => {
+        btn.classList.remove('bg-purple-500/20', 'text-purple-300', 'border-purple-500/50');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-700');
+      });
+      const active = document.getElementById(`coda-${place}`);
+      if (active) {
+        active.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-700');
+        active.classList.add('bg-purple-500/20', 'text-purple-300', 'border-purple-500/50');
+      }
+
+      if (place === 'none') {
+        state.targetAlveolarClosure = 0.0;
+        state.targetVelarClosure = 0.0;
+      } else if (place === 'alveolar') {
+        state.targetAlveolarClosure = 0.96;
+        state.targetVelarClosure = 0.0;
+        state.targetNasal = Math.max(state.nasal, 0.85);
+      } else if (place === 'velar') {
+        state.targetAlveolarClosure = 0.0;
+        state.targetVelarClosure = 0.96;
+        state.targetNasal = Math.max(state.nasal, 0.85);
+      }
+      state.animating = true;
+      triggerToneBurst();
+    }
+
+    function setTargetVowel(h, b, r, n, closure = 0) {
+      if (state.experimentTimer) {
+        clearInterval(state.experimentTimer);
+        state.experimentTimer = null;
+      }
+      state.targetHeight = h;
+      state.targetBackness = b;
+      state.targetRounding = r;
+      state.targetNasal = n;
+      state.targetAlveolarClosure = closure;
+      state.targetVelarClosure = 0;
+      state.animating = true;
+      triggerToneBurst();
+    }
+
+    function applyIpaPreset(item) {
+      if (state.experimentTimer) {
+        clearInterval(state.experimentTimer);
+        state.experimentTimer = null;
+      }
+      state.targetHeight = item.h;
+      state.targetBackness = item.b;
+      state.targetRounding = item.r;
+      state.targetNasal = item.n;
+      state.targetAlveolarClosure = item.alv;
+      state.targetVelarClosure = item.vel;
+      state.animating = true;
+
+      // Sync coda place button highlight
+      const place = item.vel > 0.5 ? 'velar' : item.alv > 0.5 ? 'alveolar' : 'none';
+      document.querySelectorAll('.coda-btn').forEach(btn => {
+        btn.classList.remove('bg-purple-500/20', 'text-purple-300', 'border-purple-500/50');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-700');
+      });
+      const activeCoda = document.getElementById(`coda-${place}`);
+      if (activeCoda) {
+        activeCoda.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-700');
+        activeCoda.classList.add('bg-purple-500/20', 'text-purple-300', 'border-purple-500/50');
+      }
+
+      triggerToneBurst();
+    }
+
+    function switchIpaTab(tabName) {
+      state.activeIpaTab = tabName;
+      document.querySelectorAll('.ipa-tab').forEach(btn => {
+        btn.className = 'ipa-tab py-1 rounded text-[10px] font-medium text-slate-400 hover:text-slate-200 transition';
+      });
+      const activeBtn = document.getElementById(`tab-${tabName}`);
+      if (activeBtn) {
+        activeBtn.className = 'ipa-tab py-1 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition';
+      }
+
+      const grid = document.getElementById('ipaButtonGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      const list = IPA_BUTTON_LIBRARY[tabName] || [];
+      list.forEach(item => {
+        const btn = document.createElement('button');
+        let colorClasses = 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700';
+        if (item.accent === 'sky') colorClasses = 'bg-sky-900/50 hover:bg-sky-800/70 text-sky-300 border-sky-700/60';
+        else if (item.accent === 'emerald') colorClasses = 'bg-emerald-900/50 hover:bg-emerald-800/70 text-emerald-300 border-emerald-700/60';
+        else if (item.accent === 'amber') colorClasses = 'bg-amber-900/40 hover:bg-amber-800/60 text-amber-300 border-amber-700/60';
+        else if (item.accent === 'purple') colorClasses = 'bg-purple-900/40 hover:bg-purple-800/60 text-purple-300 border-purple-700/60';
+
+        btn.className = `py-1 px-1 rounded-lg border text-center transition active:scale-95 flex flex-col items-center justify-center leading-tight ${colorClasses}`;
+        btn.innerHTML = `<span class="text-xs font-mono font-bold">${item.label}</span><span class="text-[9px] opacity-75">${item.sub}</span>`;
+        btn.onclick = () => applyIpaPreset(item);
+        grid.appendChild(btn);
+      });
+    }
+
+    // Guided Interactive Pedagogical Experiments
+    function applyExperiment(type) {
+      if (state.experimentTimer) {
+        clearInterval(state.experimentTimer);
+        state.experimentTimer = null;
+      }
+
+      // Highlight active button
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('ring-2', 'ring-sky-400'));
+      const btn = document.getElementById(`btn-${type}`);
+      if (btn) btn.classList.add('ring-2', 'ring-sky-400');
+
+      let step = 0;
+      const runStep = () => {
+        if (type === 'vn_u_to_uw') {
+          // Toggle between rounded /u/ and unrounded Vietnamese ư /ɯ/ with fixed back-high tongue
+          const isUnrounded = step % 2 === 1;
+          state.targetHeight = 0.90;
+          state.targetBackness = 0.15;
+          state.targetRounding = isUnrounded ? 0.02 : 0.88;
+          state.targetNasal = 0.0;
+          state.targetAlveolarClosure = 0.0;
+          state.animating = true;
+          triggerToneBurst();
+        } else if (type === 'vn_o_to_ow') {
+          // Toggle between rounded /o/ and unrounded Vietnamese ơ /ɤ/
+          const isUnrounded = step % 2 === 1;
+          state.targetHeight = 0.56;
+          state.targetBackness = 0.22;
+          state.targetRounding = isUnrounded ? 0.04 : 0.85;
+          state.targetNasal = 0.0;
+          state.targetAlveolarClosure = 0.0;
+          state.animating = true;
+          triggerToneBurst();
+        } else if (type === 'tw_nasal') {
+          // Toggle between pure oral /a/ and Taiwanese nasalized /ã/ (sa vs saⁿ)
+          const isNasal = step % 2 === 1;
+          state.targetHeight = 0.14;
+          state.targetBackness = 0.48;
+          state.targetRounding = 0.05;
+          state.targetNasal = isNasal ? 0.88 : 0.0;
+          state.targetAlveolarClosure = 0.0;
+          state.animating = true;
+          triggerToneBurst();
+        } else if (type === 'tw_coda_weak') {
+          // 3-stage cycle: Velar -ŋ (英) -> Alveolar -n (因) -> Weakened Nasalized Vowel CṼ (台灣口語弱化)
+          const stage = step % 3;
+          state.targetHeight = 0.88;
+          state.targetBackness = 0.85;
+          state.targetRounding = 0.05;
+          state.targetNasal = 0.88;
+          if (stage === 0) {
+            state.targetVelarClosure = 0.96;
+            state.targetAlveolarClosure = 0.0;
+          } else if (stage === 1) {
+            state.targetVelarClosure = 0.0;
+            state.targetAlveolarClosure = 0.96;
+          } else {
+            state.targetVelarClosure = 0.0;
+            state.targetAlveolarClosure = 0.08;
+          }
+          state.animating = true;
+          triggerToneBurst();
+        }
+        step++;
+      };
+
+      runStep();
+      state.experimentTimer = setInterval(runStep, 1750);
+    }
+
+    // Bind range sliders with Auto-Sound on Drag
+    ['Height', 'Backness', 'Rounding', 'Nasal'].forEach(param => {
+      const el = document.getElementById(`slider${param}`);
+      el.addEventListener('pointerdown', () => startDragSound());
+      el.addEventListener('pointerup', () => stopDragSound());
+      el.addEventListener('pointercancel', () => stopDragSound());
+      el.addEventListener('input', (e) => {
+        if (state.experimentTimer) {
+          clearInterval(state.experimentTimer);
+          state.experimentTimer = null;
+        }
+        state.animating = false;
+        state[param.toLowerCase()] = parseFloat(e.target.value);
+        state.alveolarClosure = 0;
+        state.velarClosure = 0;
+        updateAcousticsFromArticulators();
+        syncUIControls();
+      });
+    });
+
+    /**
+     * ============================================================================
+     * 4. CANVAS RENDERING: MIDSAGITTAL VOCAL TRACT, SPECTROGRAM & QUADRILATERAL
+     * ============================================================================
+     */
+    const tractCanvas = document.getElementById('tractCanvas');
+    const tractCtx = tractCanvas.getContext('2d');
+    const lipCanvas = document.getElementById('lipCanvas');
+    const lipCtx = lipCanvas.getContext('2d');
+    const specCanvas = document.getElementById('specCanvas');
+    const specCtx = specCanvas.getContext('2d');
+    const quadCanvas = document.getElementById('quadCanvas');
+    const quadCtx = quadCanvas.getContext('2d');
+
+    // Interactive Handle Coordinates (updated every draw frame for hit-testing)
+    let handles = {
+      tongue: { x: 0, y: 0, r: 16 },
+      velum: { x: 0, y: 0, r: 14 },
+      lips: { x: 0, y: 0, r: 14 }
+    };
+
+    function resizeAllCanvases() {
+      const containers = [
+        { canvas: tractCanvas, parent: document.getElementById('tractContainer') },
+        { canvas: lipCanvas, parent: lipCanvas.parentElement },
+        { canvas: specCanvas, parent: document.getElementById('specContainer') },
+        { canvas: quadCanvas, parent: quadCanvas.parentElement }
+      ];
+      const dpr = window.devicePixelRatio || 1;
+      for (const item of containers) {
+        if (!item.parent) continue;
+        const rect = item.parent.getBoundingClientRect();
+        item.canvas.width = rect.width * dpr;
+        item.canvas.height = rect.height * dpr;
+        const ctx = item.canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
+
+    // Initialize Airflow Particles
+    for (let i = 0; i < 65; i++) {
+      state.particles.push({
+        progress: Math.random(),
+        branch: i % 3 === 0 ? 'nasal' : 'oral',
+        offset: (Math.random() - 0.5) * 14,
+        speed: 0.008 + Math.random() * 0.006
+      });
+    }
+
+    function drawVocalTract() {
+      const rect = tractCanvas.parentElement.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      tractCtx.clearRect(0, 0, w, h);
+
+      // Subtle background grid
+      tractCtx.strokeStyle = 'rgba(51, 65, 85, 0.25)';
+      tractCtx.lineWidth = 1;
+      const gridStep = 32;
+      for (let gx = 0; gx < w; gx += gridStep) {
+        tractCtx.beginPath(); tractCtx.moveTo(gx, 0); tractCtx.lineTo(gx, h); tractCtx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += gridStep) {
+        tractCtx.beginPath(); tractCtx.moveTo(0, gy); tractCtx.lineTo(w, gy); tractCtx.stroke();
+      }
+
+      // Compute proportional coordinate frame centered in canvas
+      const isMobile = w < 640;
+      const scale = Math.min(w / (isMobile ? 360 : 460), h / (isMobile ? 350 : 400));
+      const cx = w * (isMobile ? 0.52 : 0.54);
+      const cy = h * 0.51;
+
+      const pt = (nx, ny) => ({
+        x: cx + nx * scale,
+        y: cy + ny * scale
+      });
+
+      // Key Anatomical Landmarks (facing LEFT, standard IPA midsagittal orientation)
+      const noseTip = pt(-165, -45);
+      const nostril = pt(-145, -20);
+      const philtrum = pt(-136, 4);
+      const lipProtrude = state.rounding * 34;
+      const jawDrop = (1 - state.height) * 28 + (1 - state.rounding) * 8;
+
+      const upperLipTip = pt(-142 - lipProtrude, 19 - state.rounding * 4);
+      const upperLipInner = pt(-126 - lipProtrude * 0.4, 24 - state.rounding * 2);
+      const lowerLipInner = pt(-124 - lipProtrude * 0.4, 34 + jawDrop - state.rounding * 10);
+      const lowerLipTip = pt(-139 - lipProtrude, 38 + jawDrop - state.rounding * 12);
+      const mentolabial = pt(-127, 54 + jawDrop);
+      const chin = pt(-122, 105 + jawDrop * 0.8);
+
+      const upperTeeth = pt(-120, 23);
+      const alveolarRidge = pt(-102, -5);
+      const hardPalate = pt(-40, -32);
+      const softPalateBase = pt(15, -26);
+
+      // Velum (Soft Palate) Tip moves between closed against pharynx wall (x: 68, y: -18) and open downward (x: 34, y: 12)
+      const velumOpen = state.nasal;
+      const velumTip = pt(
+        66 - velumOpen * 30,
+        -18 + velumOpen * 32
+      );
+
+      const pharynxBackTop = pt(72, -65);
+      const pharynxBackBot = pt(72, 145);
+      const larynxFront = pt(18, 145);
+      const epiglottis = pt(22, 85);
+
+      // 1. Draw Head Silhouette & Cranial / Nasal Cavity Structure
+      tractCtx.save();
+      tractCtx.fillStyle = '#131c31';
+      tractCtx.strokeStyle = '#334155';
+      tractCtx.lineWidth = 2;
+
+      tractCtx.beginPath();
+      const forehead = pt(-110, -155);
+      const crown = pt(20, -170);
+      const backHead = pt(115, -80);
+      tractCtx.moveTo(forehead.x, forehead.y);
+      tractCtx.quadraticCurveTo(crown.x, crown.y, backHead.x, backHead.y);
+      tractCtx.lineTo(pt(115, 155).x, pt(115, 155).y);
+      tractCtx.lineTo(pt(-40, 155).x, pt(-40, 155).y);
+      tractCtx.quadraticCurveTo(chin.x, chin.y + 25, chin.x, chin.y);
+      tractCtx.quadraticCurveTo(pt(-126, 75 + jawDrop * 0.9).x, pt(-126, 75 + jawDrop * 0.9).y, mentolabial.x, mentolabial.y);
+      tractCtx.quadraticCurveTo(pt(-136 - lipProtrude * 0.7, 46 + jawDrop - state.rounding * 8).x, pt(-136 - lipProtrude * 0.7, 46 + jawDrop - state.rounding * 8).y, lowerLipTip.x, lowerLipTip.y);
+      tractCtx.quadraticCurveTo(pt(-132 - lipProtrude * 0.7, 32 + jawDrop - state.rounding * 11).x, pt(-132 - lipProtrude * 0.7, 32 + jawDrop - state.rounding * 11).y, lowerLipInner.x, lowerLipInner.y);
+      tractCtx.lineTo(pt(-114, 38 + jawDrop).x, pt(-114, 38 + jawDrop).y);
+      tractCtx.lineTo(pt(-114, 15).x, pt(-114, 15).y);
+      tractCtx.lineTo(upperLipInner.x, upperLipInner.y);
+      tractCtx.quadraticCurveTo(pt(-134 - lipProtrude * 0.7, 24 - state.rounding * 3).x, pt(-134 - lipProtrude * 0.7, 24 - state.rounding * 3).y, upperLipTip.x, upperLipTip.y);
+      tractCtx.quadraticCurveTo(pt(-138 - lipProtrude * 0.6, 10).x, pt(-138 - lipProtrude * 0.6, 10).y, philtrum.x, philtrum.y);
+      tractCtx.lineTo(nostril.x, nostril.y);
+      tractCtx.lineTo(noseTip.x, noseTip.y);
+      tractCtx.quadraticCurveTo(pt(-135, -95).x, pt(-135, -95).y, forehead.x, forehead.y);
+      tractCtx.fill();
+      tractCtx.stroke();
+
+      // 2. Draw Nasal Cavity & Pharynx Chamber (Darker resonating cavity)
+      tractCtx.fillStyle = '#090d16';
+      tractCtx.beginPath();
+      tractCtx.moveTo(nostril.x + 8 * scale, nostril.y - 4 * scale);
+      tractCtx.quadraticCurveTo(pt(-75, -95).x, pt(-75, -95).y, pt(55, -75).x, pt(55, -75).y);
+      tractCtx.lineTo(pharynxBackTop.x, pharynxBackTop.y);
+      tractCtx.lineTo(pharynxBackBot.x, pharynxBackBot.y);
+      tractCtx.lineTo(larynxFront.x, larynxFront.y);
+      tractCtx.lineTo(epiglottis.x, epiglottis.y);
+      tractCtx.lineTo(pt(-95, 65 + jawDrop).x, pt(-95, 65 + jawDrop).y);
+      tractCtx.lineTo(pt(-122, 35 + jawDrop * 0.5).x, pt(-122, 35 + jawDrop * 0.5).y);
+      tractCtx.lineTo(pt(-122, 14).x, pt(-122, 14).y);
+      tractCtx.lineTo(alveolarRidge.x, alveolarRidge.y);
+      tractCtx.quadraticCurveTo(hardPalate.x, hardPalate.y, softPalateBase.x, softPalateBase.y);
+      tractCtx.quadraticCurveTo(pt(-35, -45).x, pt(-35, -45).y, nostril.x + 8 * scale, nostril.y - 4 * scale);
+      tractCtx.fill();
+
+      // 3. Draw Anatomically Shaded Upper & Lower Lips (Vermilion Tissue)
+      const drawLipFlesh = (pOuterBase, pTip, pInner, ctrlOut, ctrlIn) => {
+        tractCtx.save();
+        tractCtx.beginPath();
+        tractCtx.moveTo(pOuterBase.x, pOuterBase.y);
+        tractCtx.quadraticCurveTo(ctrlOut.x, ctrlOut.y, pTip.x, pTip.y);
+        tractCtx.quadraticCurveTo(ctrlIn.x, ctrlIn.y, pInner.x, pInner.y);
+        tractCtx.quadraticCurveTo((pOuterBase.x + pInner.x) * 0.5, (pOuterBase.y + pInner.y) * 0.5, pOuterBase.x, pOuterBase.y);
+        tractCtx.closePath();
+        tractCtx.fillStyle = '#e11d48';
+        tractCtx.fill();
+        tractCtx.strokeStyle = '#fda4af';
+        tractCtx.lineWidth = 1.4 * scale;
+        tractCtx.stroke();
+        tractCtx.restore();
+      };
+
+      drawLipFlesh(
+        pt(-134, 8),
+        upperLipTip,
+        upperLipInner,
+        pt(-138 - lipProtrude * 0.75, 11 - state.rounding * 2),
+        pt(-133 - lipProtrude * 0.75, 25 - state.rounding * 3)
+      );
+
+      drawLipFlesh(
+        pt(-127, 48 + jawDrop),
+        lowerLipTip,
+        lowerLipInner,
+        pt(-136 - lipProtrude * 0.75, 46 + jawDrop - state.rounding * 9),
+        pt(-131 - lipProtrude * 0.75, 31 + jawDrop - state.rounding * 11)
+      );
+
+      // 4. Draw Upper & Lower Incisor Teeth
+      tractCtx.fillStyle = '#e2e8f0';
+      tractCtx.beginPath();
+      tractCtx.moveTo(upperTeeth.x, upperTeeth.y);
+      tractCtx.lineTo(pt(-113, 23).x, pt(-113, 23).y);
+      tractCtx.lineTo(pt(-113, 6).x, pt(-113, 6).y);
+      tractCtx.lineTo(upperTeeth.x, upperTeeth.y - 14 * scale);
+      tractCtx.closePath();
+      tractCtx.fill();
+
+      const lowerTeeth = pt(-116, 36 + jawDrop);
+      tractCtx.beginPath();
+      tractCtx.moveTo(lowerTeeth.x, lowerTeeth.y);
+      tractCtx.lineTo(pt(-109, 36 + jawDrop).x, pt(-109, 36 + jawDrop).y);
+      tractCtx.lineTo(pt(-109, 50 + jawDrop).x, pt(-109, 50 + jawDrop).y);
+      tractCtx.lineTo(lowerTeeth.x, lowerTeeth.y + 14 * scale);
+      tractCtx.closePath();
+      tractCtx.fill();
+
+      // 4B. Hard Palate Roof & Articulated Velum (Soft Palate + Uvula)
+      tractCtx.strokeStyle = '#94a3b8';
+      tractCtx.lineWidth = 4 * scale;
+      tractCtx.lineCap = 'round';
+      tractCtx.beginPath();
+      tractCtx.moveTo(pt(-114, 6).x, pt(-114, 6).y);
+      tractCtx.lineTo(alveolarRidge.x, alveolarRidge.y);
+      tractCtx.quadraticCurveTo(hardPalate.x, hardPalate.y, softPalateBase.x, softPalateBase.y);
+      tractCtx.stroke();
+
+      // Velum muscular flap + uvula
+      tractCtx.fillStyle = '#f59e0b';
+      tractCtx.strokeStyle = '#fbbf24';
+      tractCtx.lineWidth = 2 * scale;
+      tractCtx.beginPath();
+      tractCtx.moveTo(softPalateBase.x, softPalateBase.y - 4 * scale);
+      tractCtx.quadraticCurveTo(
+        pt(42, -32 + velumOpen * 12).x,
+        pt(42, -32 + velumOpen * 12).y,
+        velumTip.x,
+        velumTip.y
+      );
+      tractCtx.quadraticCurveTo(
+        pt(38, -16 + velumOpen * 16).x,
+        pt(38, -16 + velumOpen * 16).y,
+        softPalateBase.x,
+        softPalateBase.y + 4 * scale
+      );
+      tractCtx.closePath();
+      tractCtx.fill();
+      tractCtx.stroke();
+
+      // 5. Compute & Draw Dynamic Tongue Body + Tongue Tip + Velar Dorsum Closure
+      // Tongue body center moves within oral cavity based on height & backness
+      const baseTongueX = -5 - state.backness * 68; // -5 (back) to -73 (front)
+      const baseTongueY = 58 - state.height * 54 + jawDrop * 0.35; // 58 (low) to 4 (high)
+      // When velarClosure (-ŋ) activates, dorsum arches upward-back to seal against soft palate
+      const tongueCenterX = baseTongueX * (1 - state.velarClosure) + 12 * state.velarClosure;
+      const tongueCenterY = baseTongueY * (1 - state.velarClosure) + (-14) * state.velarClosure;
+      const tCenter = pt(tongueCenterX, tongueCenterY);
+
+      // Tongue tip position: touches alveolar ridge when alveolarClosure -> 1
+      const restTipX = -98 + (1 - state.backness) * 14 + state.velarClosure * 16;
+      const restTipY = 48 + jawDrop * 0.6 - state.height * 16 + state.velarClosure * 14;
+      const tipX = restTipX * (1 - state.alveolarClosure) + (-102) * state.alveolarClosure;
+      const tipY = restTipY * (1 - state.alveolarClosure) + (-1) * state.alveolarClosure;
+      const tTip = pt(tipX, tipY);
+
+      const tRoot = pt(26 - state.backness * 14, 92);
+      const tBaseFront = pt(-95, 72 + jawDrop * 0.7);
+
+      // Fill Tongue Muscle Mass
+      const tongueGrad = tractCtx.createLinearGradient(tCenter.x, tCenter.y - 20 * scale, tRoot.x, tRoot.y + 30 * scale);
+      tongueGrad.addColorStop(0, '#fb7185');
+      tongueGrad.addColorStop(1, '#be123c');
+      tractCtx.fillStyle = tongueGrad;
+
+      tractCtx.beginPath();
+      tractCtx.moveTo(tBaseFront.x, tBaseFront.y);
+      tractCtx.quadraticCurveTo(pt(-108, 58 + jawDrop * 0.6).x, pt(-108, 58 + jawDrop * 0.6).y, tTip.x, tTip.y);
+      // Dorsum arch passing through tongue body control point (seals against soft palate when velarClosure -> 1)
+      const dorsumBackX = tCenter.x + (15 + state.velarClosure * 14) * scale;
+      const dorsumBackY = tCenter.y - (10 + state.velarClosure * 8) * scale;
+      tractCtx.quadraticCurveTo(tCenter.x - 15 * scale, tCenter.y - 16 * scale, dorsumBackX, dorsumBackY);
+      tractCtx.quadraticCurveTo(pt(35, 35).x, pt(35, 35).y, tRoot.x, tRoot.y);
+      tractCtx.lineTo(pt(15, 135).x, pt(15, 135).y);
+      tractCtx.lineTo(tBaseFront.x, tBaseFront.y);
+      tractCtx.closePath();
+      tractCtx.fill();
+
+      tractCtx.strokeStyle = '#fda4af';
+      tractCtx.lineWidth = 2.5 * scale;
+      tractCtx.stroke();
+
+      // Highlight closure contact point when -n or -ŋ seals the oral tract
+      if (state.alveolarClosure > 0.7 || state.velarClosure > 0.7) {
+        const sealPt = state.alveolarClosure > 0.7 ? alveolarRidge : pt(16, -22);
+        tractCtx.save();
+        tractCtx.beginPath();
+        tractCtx.arc(sealPt.x, sealPt.y, 8 * scale, 0, Math.PI * 2);
+        tractCtx.fillStyle = 'rgba(192, 132, 252, 0.35)';
+        tractCtx.fill();
+        tractCtx.strokeStyle = '#c084fc';
+        tractCtx.lineWidth = 2;
+        tractCtx.stroke();
+        tractCtx.restore();
+      }
+
+      // 6. Draw Vocal Folds (Glottis Vibration Indicator)
+      const isSounding = state.isAudioPlaying || state.isBurstPlaying || state.isDragSounding;
+      const glottisLeft = pt(24, 132);
+      const glottisRight = pt(64, 132);
+      tractCtx.strokeStyle = isSounding ? '#38bdf8' : '#475569';
+      tractCtx.lineWidth = 3 * scale;
+      tractCtx.beginPath();
+      const vib = isSounding ? Math.sin(performance.now() * 0.08) * 4 * scale : 0;
+      tractCtx.moveTo(glottisLeft.x, glottisLeft.y);
+      tractCtx.quadraticCurveTo((glottisLeft.x + glottisRight.x) / 2, glottisLeft.y + vib, glottisRight.x, glottisRight.y);
+      tractCtx.stroke();
+
+      // 7. Animate Acoustic Airflow Particles (Oral vs. Nasal Branching)
+      const maxClosure = Math.max(state.alveolarClosure, state.velarClosure);
+      if (isSounding) {
+        for (const p of state.particles) {
+          p.progress += p.speed;
+          if (p.progress > 1) {
+            p.progress = 0;
+            // Assign branch probability based on velum opening & oral closure
+            const nasalProb = Math.min(0.92, state.nasal * 0.75 + maxClosure * 0.80);
+            p.branch = Math.random() < nasalProb ? 'nasal' : 'oral';
+          }
+
+          let pos;
+          if (p.branch === 'nasal' && (state.nasal > 0.08 || maxClosure > 0.2)) {
+            // Pharynx -> Past open velum -> Nasal cavity -> Nostril exit
+            if (p.progress < 0.45) {
+              const t = p.progress / 0.45;
+              pos = pt(46 + p.offset * 0.3, 130 - t * 175);
+            } else {
+              const t = (p.progress - 0.45) / 0.55;
+              pos = pt(46 - t * 215, -45 + Math.sin(t * Math.PI) * -22 + t * 25 + p.offset * 0.3);
+            }
+            tractCtx.fillStyle = `rgba(251, 191, 36, ${0.85 * (1 - p.progress * 0.4)})`;
+          } else {
+            // Oral branch: blocked at velum (-ŋ) or alveolar ridge (-n)
+            if ((state.velarClosure > 0.7 && p.progress > 0.38) || (state.alveolarClosure > 0.7 && p.progress > 0.78)) {
+              p.progress = 0;
+              continue;
+            }
+            // Dynamic Oral Airway Centerline: Pharynx -> Over Tongue Surface (Below Palate) -> Between Upper & Lower Lips
+            const mouthExitX = ((upperLipTip.x + lowerLipTip.x) * 0.5) - 24 * scale;
+            const mouthExitY = (upperLipTip.y + lowerLipTip.y) * 0.5;
+            const pharynxX = pt(46, 0).x;
+            const throatTurnX = pt(34, 0).x;
+            const velarMidX = pt(10, 0).x;
+            const palatalMidX = pt(-45, 0).x;
+            const dentalMidX = pt(-112, 0).x;
+
+            // Compute safe airway Y right between the palate roof and tongue dorsum
+            const velarCeilingY = Math.max(softPalateBase.y + 6 * scale, velumTip.y - 6 * scale);
+            const velarFloorY = Math.max(velarCeilingY + 8 * scale, tCenter.y - 8 * scale);
+            const velarChannelY = (velarCeilingY + velarFloorY) * 0.5;
+
+            const palatalCeilingY = hardPalate.y + 7 * scale;
+            const palatalFloorY = Math.max(palatalCeilingY + 8 * scale, tCenter.y - 11 * scale);
+            const palatalChannelY = (palatalCeilingY + palatalFloorY) * 0.5;
+
+            const dentalChannelY = (upperTeeth.y + Math.max(upperTeeth.y + 8 * scale, tTip.y - 5 * scale)) * 0.5;
+
+            let baseX, baseY;
+            if (p.progress < 0.32) {
+              // Rising up pharynx behind tongue root
+              const t = p.progress / 0.32;
+              baseX = pharynxX * (1 - t) + throatTurnX * t;
+              baseY = pt(0, 128).y * (1 - t) + velarChannelY * t;
+            } else if (p.progress < 0.55) {
+              // Rounding uvula/velar passage
+              const t = (p.progress - 0.32) / 0.23;
+              baseX = throatTurnX * (1 - t) + velarMidX * t;
+              baseY = velarChannelY;
+            } else if (p.progress < 0.80) {
+              // Flowing through oral cavity between hard palate & tongue body
+              const t = (p.progress - 0.55) / 0.25;
+              baseX = velarMidX * (1 - t) + palatalMidX * t;
+              baseY = velarChannelY * (1 - t) + palatalChannelY * t;
+            } else if (p.progress < 0.92) {
+              // Passing alveolar ridge & teeth
+              const t = (p.progress - 0.80) / 0.12;
+              baseX = palatalMidX * (1 - t) + dentalMidX * t;
+              baseY = palatalChannelY * (1 - t) + dentalChannelY * t;
+            } else {
+              // Exiting cleanly between upper and lower lips
+              const t = (p.progress - 0.92) / 0.08;
+              baseX = dentalMidX * (1 - t) + mouthExitX * t;
+              baseY = dentalChannelY * (1 - t) + mouthExitY * t;
+            }
+
+            const spread = (p.progress > 0.85 ? 0.15 : 0.28) * scale;
+            pos = { x: baseX + p.offset * spread * 0.5, y: baseY + p.offset * spread };
+            tractCtx.fillStyle = `rgba(56, 189, 248, ${0.88 * (1 - p.progress * 0.35)})`;
+          }
+
+          tractCtx.beginPath();
+          tractCtx.arc(pos.x, pos.y, 2.6 * scale, 0, Math.PI * 2);
+          tractCtx.fill();
+        }
+      }
+
+      // 8. Draw Anatomical Labels & Interactive Draggable Control Handles
+      tractCtx.font = `500 ${Math.max(10, Math.round(11 * scale))}px "Noto Sans TC", sans-serif`;
+      tractCtx.fillStyle = '#94a3b8';
+      tractCtx.fillText('硬顎', hardPalate.x - 10 * scale, hardPalate.y - 10 * scale);
+      tractCtx.fillText('軟顎', velumTip.x - 6 * scale, velumTip.y - 12 * scale);
+      tractCtx.fillText('鼻腔', pt(-55, -72).x, pt(-55, -72).y);
+      tractCtx.fillText('聲帶', pt(32, 124).x, pt(32, 124).y);
+
+      // Update handle coordinates for pointer dragging
+      handles.tongue = { x: tCenter.x, y: tCenter.y + 6 * scale, r: 15 * scale };
+      handles.velum = { x: velumTip.x, y: velumTip.y, r: 13 * scale };
+      handles.lips = { x: (upperLipTip.x + lowerLipTip.x) * 0.5, y: (upperLipTip.y + lowerLipTip.y) * 0.5, r: 13 * scale };
+
+      // Draw Handle Rings
+      const drawHandle = (hObj, color, active) => {
+        tractCtx.save();
+        tractCtx.beginPath();
+        tractCtx.arc(hObj.x, hObj.y, hObj.r + (active ? 4 : 0), 0, Math.PI * 2);
+        tractCtx.fillStyle = color + '33';
+        tractCtx.fill();
+        tractCtx.lineWidth = 2.5;
+        tractCtx.strokeStyle = color;
+        tractCtx.stroke();
+
+        tractCtx.beginPath();
+        tractCtx.arc(hObj.x, hObj.y, 4.5 * scale, 0, Math.PI * 2);
+        tractCtx.fillStyle = '#ffffff';
+        tractCtx.fill();
+        tractCtx.restore();
+      };
+
+      drawHandle(handles.tongue, '#fb7185', state.draggingHandle === 'tongue');
+      drawHandle(handles.velum, '#fbbf24', state.draggingHandle === 'velum');
+      drawHandle(handles.lips, '#38bdf8', state.draggingHandle === 'lips');
+
+      tractCtx.restore();
+    }
+
+    /**
+     * ============================================================================
+     * 4B. SYNCHRONIZED FRONT LIP VIEW (SPREAD VS. ROUNDED)
+     * ============================================================================
+     */
+    function drawFrontLips() {
+      if (!lipCanvas || !lipCanvas.parentElement) return;
+      const rect = lipCanvas.parentElement.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      lipCtx.clearRect(0, 0, w, h);
+
+      const cx = w * 0.5;
+      const cy = h * 0.52;
+      const r = state.rounding; // 0 = wide flat spread (ư / ơ), 1 = tight puckered circle (u / ô)
+      const open = (1 - state.height) * 0.75 + 0.25; // jaw opening
+
+      // Outer lip width & height
+      const outerRx = (32 - r * 16) * (w / 95);
+      const outerRy = (9 + open * 8 + r * 4) * (h / 50);
+
+      // Inner mouth opening width & height
+      const innerRx = Math.max(4, outerRx * (0.72 - r * 0.35));
+      const innerRy = Math.max(2.5, outerRy * (0.35 + open * 0.32));
+
+      // Draw Outer Lips
+      lipCtx.save();
+      lipCtx.beginPath();
+      // Upper Cupid's bow curve
+      lipCtx.moveTo(cx - outerRx, cy);
+      lipCtx.bezierCurveTo(
+        cx - outerRx * 0.45, cy - outerRy * 1.15,
+        cx + outerRx * 0.45, cy - outerRy * 1.15,
+        cx + outerRx, cy
+      );
+      // Lower lip curve
+      lipCtx.bezierCurveTo(
+        cx + outerRx * 0.55, cy + outerRy * 1.25,
+        cx - outerRx * 0.55, cy + outerRy * 1.25,
+        cx - outerRx, cy
+      );
+      lipCtx.closePath();
+      lipCtx.fillStyle = '#e11d48';
+      lipCtx.fill();
+      lipCtx.strokeStyle = '#fda4af';
+      lipCtx.lineWidth = 1.5;
+      lipCtx.stroke();
+
+      // Draw Dark Oral Aperture
+      lipCtx.beginPath();
+      lipCtx.ellipse(cx, cy + 1, innerRx, innerRy, 0, 0, Math.PI * 2);
+      lipCtx.fillStyle = '#090d16';
+      lipCtx.fill();
+
+      // Subtle upper teeth hint when spread & open
+      if (r < 0.4 && open > 0.45) {
+        lipCtx.beginPath();
+        lipCtx.ellipse(cx, cy - innerRy * 0.45, innerRx * 0.75, innerRy * 0.35, 0, 0, Math.PI);
+        lipCtx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+        lipCtx.fill();
+      }
+      lipCtx.restore();
+    }
+
+    /**
+     * ============================================================================
+     * 5. REAL-TIME FFT + FORMANT SCROLLING SPECTROGRAM
+     * ============================================================================
+     */
+    function drawSpectrogram() {
+      const rect = specCanvas.parentElement.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      const maxFreq = 4000;
+
+      // Sample real-time FFT spectrum from Web Audio AnalyserNode when sounding
+      let fftSlice = null;
+      const isSounding = state.isAudioPlaying || state.isBurstPlaying || state.isDragSounding;
+      if (isSounding && analyserNode && fftDataArray && audioCtx) {
+        analyserNode.getByteFrequencyData(fftDataArray);
+        const nyquist = audioCtx.sampleRate / 2;
+        const maxBin = Math.min(fftDataArray.length - 1, Math.ceil((maxFreq / nyquist) * fftDataArray.length));
+        fftSlice = new Uint8Array(maxBin);
+        for (let b = 0; b < maxBin; b++) {
+          fftSlice[b] = fftDataArray[b];
+        }
+      }
+
+      // Push current acoustic frame into scrolling buffer
+      state.specHistory.push({
+        f1: state.f1,
+        f2: state.f2,
+        f3: state.f3,
+        nasal: Math.min(1, state.nasal + Math.max(state.alveolarClosure, state.velarClosure) * 0.65),
+        active: isSounding,
+        fft: fftSlice
+      });
+
+      const maxCols = Math.max(80, Math.floor(w / 2.5));
+      while (state.specHistory.length > maxCols) {
+        state.specHistory.shift();
+      }
+
+      specCtx.fillStyle = '#060913';
+      specCtx.fillRect(0, 0, w, h);
+
+      // Render Spectrogram Energy Columns (True FFT Harmonics when active + Formant glow)
+      const colW = w / maxCols;
+      for (let i = 0; i < state.specHistory.length; i++) {
+        const col = state.specHistory[i];
+        const x = i * colW;
+
+        if (col.active && col.fft && col.fft.length > 0) {
+          // Draw true FFT harmonic striations (shows F0 pitch contour & formants)
+          const bins = col.fft.length;
+          const binH = h / bins;
+          for (let b = 0; b < bins; b++) {
+            const val = col.fft[b] / 255;
+            if (val < 0.06) continue;
+            const y = h - (b + 1) * binH;
+            // Inferno-style acoustic heatmap color ramp
+            let rCol, gCol, bCol;
+            if (val < 0.35) {
+              const t = val / 0.35;
+              rCol = Math.round(15 + t * 55);
+              gCol = Math.round(25 + t * 110);
+              bCol = Math.round(90 + t * 145);
+            } else if (val < 0.7) {
+              const t = (val - 0.35) / 0.35;
+              rCol = Math.round(70 + t * 175);
+              gCol = Math.round(135 - t * 40);
+              bCol = Math.round(235 - t * 130);
+            } else {
+              const t = (val - 0.7) / 0.3;
+              rCol = 250;
+              gCol = Math.round(95 + t * 150);
+              bCol = Math.round(105 - t * 40);
+            }
+            specCtx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
+            specCtx.fillRect(x, y, colW + 0.7, Math.max(1.2, binH + 0.5));
+          }
+        } else {
+          // Subtle idle preview guide bands when silent
+          const drawIdleBand = (freqHz, bandwidthHz, intensity, rgb) => {
+            const yCenter = h - (freqHz / maxFreq) * h;
+            const bandH = (bandwidthHz / maxFreq) * h;
+            const grad = specCtx.createLinearGradient(0, yCenter - bandH, 0, yCenter + bandH);
+            grad.addColorStop(0, `rgba(${rgb}, 0)`);
+            grad.addColorStop(0.5, `rgba(${rgb}, ${intensity * 0.24})`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+            specCtx.fillStyle = grad;
+            specCtx.fillRect(x, yCenter - bandH, colW + 0.8, bandH * 2);
+          };
+          if (col.nasal > 0.08) drawIdleBand(280, 180, col.nasal, '251, 191, 36');
+          drawIdleBand(col.f1, 200, 0.8, '244, 63, 94');
+          drawIdleBand(col.f2, 230, 0.8, '56, 189, 248');
+        }
+      }
+
+      // Draw Frequency Axis Grid Lines (500Hz intervals)
+      specCtx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      specCtx.fillStyle = '#94a3b8';
+      specCtx.font = '10px monospace';
+      specCtx.lineWidth = 1;
+      for (let freq = 500; freq < maxFreq; freq += 500) {
+        const y = h - (freq / maxFreq) * h;
+        specCtx.beginPath();
+        specCtx.moveTo(0, y);
+        specCtx.lineTo(w, y);
+        specCtx.stroke();
+        specCtx.fillText(`${freq}Hz`, 6, y - 3);
+      }
+
+      // Overlay crisp F1 & F2 center-frequency tracking lines
+      if (state.specHistory.length > 1) {
+        const drawTrackLine = (key, color) => {
+          specCtx.strokeStyle = color;
+          specCtx.lineWidth = 2;
+          specCtx.beginPath();
+          for (let i = 0; i < state.specHistory.length; i++) {
+            const x = i * colW + colW * 0.5;
+            const y = h - (state.specHistory[i][key] / maxFreq) * h;
+            if (i === 0) specCtx.moveTo(x, y);
+            else specCtx.lineTo(x, y);
+          }
+          specCtx.stroke();
+        };
+        drawTrackLine('f1', '#fb7185');
+        drawTrackLine('f2', '#38bdf8');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 6. IPA VOWEL QUADRILATERAL RADAR (2D INTERACTIVE MAP)
+     * ============================================================================
+     */
+    function drawVowelQuadrilateral() {
+      const rect = quadCanvas.parentElement.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      quadCtx.clearRect(0, 0, w, h);
+
+      const padX = 24;
+      const padY = 16;
+      const topLeft = { x: padX, y: padY };
+      const topRight = { x: w - padX, y: padY };
+      const botRight = { x: w - padX, y: h - padY };
+      const botLeft = { x: padX + (w - padX * 2) * 0.34, y: h - padY };
+
+      // Helper mapping (height [0..1], backness [0..1]) into IPA Trapezoid
+      const mapToQuad = (vh, vb) => {
+        // vb = 1 is Front (Left in IPA chart), vb = 0 is Back (Right in IPA chart)
+        const frontness = vb;
+        const y = botLeft.y - vh * (botLeft.y - topLeft.y);
+        const leftEdgeX = botLeft.x - vh * (botLeft.x - topLeft.x);
+        const rightEdgeX = topRight.x;
+        const x = rightEdgeX - frontness * (rightEdgeX - leftEdgeX);
+        return { x, y };
+      };
+
+      // Draw Trapezoid Frame
+      quadCtx.strokeStyle = '#334155';
+      quadCtx.lineWidth = 1.5;
+      quadCtx.beginPath();
+      quadCtx.moveTo(topLeft.x, topLeft.y);
+      quadCtx.lineTo(topRight.x, topRight.y);
+      quadCtx.lineTo(botRight.x, botRight.y);
+      quadCtx.lineTo(botLeft.x, botLeft.y);
+      quadCtx.closePath();
+      quadCtx.stroke();
+
+      // Midline
+      const midL = mapToQuad(0.5, 1);
+      const midR = mapToQuad(0.5, 0);
+      quadCtx.strokeStyle = 'rgba(51, 65, 85, 0.5)';
+      quadCtx.beginPath();
+      quadCtx.moveTo(midL.x, midL.y);
+      quadCtx.lineTo(midR.x, midR.y);
+      quadCtx.stroke();
+
+      // Plot Reference Vowels
+      quadCtx.font = '11px monospace';
+      quadCtx.textAlign = 'center';
+      quadCtx.textBaseline = 'middle';
+      for (const v of IPA_REFERENCE) {
+        const p = mapToQuad(v.h, v.b);
+        quadCtx.fillStyle = v.sym === '/ɯ/' || v.sym === '/ɤ/' ? '#38bdf8' : '#64748b';
+        quadCtx.fillText(v.sym.replace(/\//g, ''), p.x, p.y);
+      }
+
+      // Plot Current Active Tongue Position Dot
+      const curP = mapToQuad(state.height, state.backness);
+      quadCtx.beginPath();
+      quadCtx.arc(curP.x, curP.y, 6, 0, Math.PI * 2);
+      quadCtx.fillStyle = '#fb7185';
+      quadCtx.fill();
+      quadCtx.lineWidth = 2;
+      quadCtx.strokeStyle = '#ffffff';
+      quadCtx.stroke();
+    }
+
+    // Allow clicking directly inside Vowel Quadrilateral
+    quadCanvas.addEventListener('pointerdown', (e) => {
+      const rect = quadCanvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const padX = 24, padY = 16;
+      const hNorm = Math.max(0, Math.min(1, 1 - (y - padY) / (rect.height - padY * 2)));
+      const leftEdgeX = (padX + (rect.width - padX * 2) * 0.34) - hNorm * ((rect.width - padX * 2) * 0.34);
+      const rightEdgeX = rect.width - padX;
+      const bNorm = Math.max(0, Math.min(1, (rightEdgeX - x) / (rightEdgeX - leftEdgeX)));
+
+      if (state.experimentTimer) {
+        clearInterval(state.experimentTimer);
+        state.experimentTimer = null;
+      }
+      state.animating = false;
+      state.height = hNorm;
+      state.backness = bNorm;
+      updateAcousticsFromArticulators();
+      syncUIControls();
+      triggerToneBurst();
+    });
+
+    /**
+     * ============================================================================
+     * 7. DIRECT TOUCH & MOUSE DRAGGING ON VOCAL TRACT HANDLES
+     * ============================================================================
+     */
+    function getPointerPos(e) {
+      const rect = tractCanvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        w: rect.width,
+        h: rect.height
+      };
+    }
+
+    tractCanvas.addEventListener('pointerdown', (e) => {
+      const pos = getPointerPos(e);
+      const distTongue = Math.hypot(pos.x - handles.tongue.x, pos.y - handles.tongue.y);
+      const distVelum = Math.hypot(pos.x - handles.velum.x, pos.y - handles.velum.y);
+      const distLips = Math.hypot(pos.x - handles.lips.x, pos.y - handles.lips.y);
+
+      const hitRadius = pos.w < 640 ? 40 : 32;
+      if (distTongue < hitRadius) state.draggingHandle = 'tongue';
+      else if (distVelum < hitRadius) state.draggingHandle = 'velum';
+      else if (distLips < hitRadius) state.draggingHandle = 'lips';
+
+      if (state.draggingHandle) {
+        tractCanvas.setPointerCapture(e.pointerId);
+        if (state.experimentTimer) {
+          clearInterval(state.experimentTimer);
+          state.experimentTimer = null;
+        }
+        state.animating = false;
+        state.alveolarClosure = 0;
+        state.velarClosure = 0;
+        startDragSound();
+      }
+    });
+
+    tractCanvas.addEventListener('pointermove', (e) => {
+      if (!state.draggingHandle) return;
+      const pos = getPointerPos(e);
+      const isMobile = pos.w < 640;
+      const scale = Math.min(pos.w / (isMobile ? 360 : 460), pos.h / (isMobile ? 350 : 400));
+      const cx = pos.w * (isMobile ? 0.52 : 0.54);
+      const cy = pos.h * 0.51;
+      // Offset upward slightly on mobile touch so user's fingertip doesn't obscure tongue/palate contact
+      const touchYOffset = (isMobile && e.pointerType === 'touch') ? -24 : 0;
+
+      if (state.draggingHandle === 'tongue') {
+        // Convert canvas pixel back to normalized backness [0..1] and height [0..1]
+        const nx = (pos.x - cx) / scale;
+        const ny = (pos.y + touchYOffset - cy) / scale;
+        state.backness = Math.max(0, Math.min(1, (-5 - nx) / 68));
+        state.height = Math.max(0, Math.min(1, (64 - ny) / 56));
+      } else if (state.draggingHandle === 'velum') {
+        const nx = (pos.x - cx) / scale;
+        state.nasal = Math.max(0, Math.min(1, (66 - nx) / 32));
+      } else if (state.draggingHandle === 'lips') {
+        const nx = (pos.x - cx) / scale;
+        state.rounding = Math.max(0, Math.min(1, (-138 - nx) / 34));
+      }
+
+      updateAcousticsFromArticulators();
+      syncUIControls();
+    });
+
+    tractCanvas.addEventListener('pointerup', (e) => {
+      if (state.draggingHandle) {
+        tractCanvas.releasePointerCapture(e.pointerId);
+        state.draggingHandle = null;
+        stopDragSound();
+      }
+    });
+
+    tractCanvas.addEventListener('pointercancel', () => {
+      state.draggingHandle = null;
+      stopDragSound();
+    });
+
+    /**
+     * ============================================================================
+     * 8. MAIN ANIMATION LOOP
+     * ============================================================================
+     */
+    function mainLoop() {
+      if (state.animating) {
+        const lerp = 0.14;
+        state.height += (state.targetHeight - state.height) * lerp;
+        state.backness += (state.targetBackness - state.backness) * lerp;
+        state.rounding += (state.targetRounding - state.rounding) * lerp;
+        state.nasal += (state.targetNasal - state.nasal) * lerp;
+        state.alveolarClosure += (state.targetAlveolarClosure - state.alveolarClosure) * lerp;
+        state.velarClosure += (state.targetVelarClosure - state.velarClosure) * lerp;
+
+        if (
+          Math.abs(state.targetHeight - state.height) < 0.004 &&
+          Math.abs(state.targetBackness - state.backness) < 0.004 &&
+          Math.abs(state.targetRounding - state.rounding) < 0.004 &&
+          Math.abs(state.targetNasal - state.nasal) < 0.004 &&
+          Math.abs(state.targetAlveolarClosure - state.alveolarClosure) < 0.004 &&
+          Math.abs(state.targetVelarClosure - state.velarClosure) < 0.004
+        ) {
+          state.height = state.targetHeight;
+          state.backness = state.targetBackness;
+          state.rounding = state.targetRounding;
+          state.nasal = state.targetNasal;
+          state.alveolarClosure = state.targetAlveolarClosure;
+          state.velarClosure = state.targetVelarClosure;
+          state.animating = false;
+        }
+        updateAcousticsFromArticulators();
+        syncUIControls();
+      }
+
+      drawVocalTract();
+      drawFrontLips();
+      drawSpectrogram();
+      drawVowelQuadrilateral();
+
+      requestAnimationFrame(mainLoop);
+    }
+
+    window.addEventListener('resize', resizeAllCanvases);
+    window.onload = function () {
+      switchIpaTab('oral');
+      resizeAllCanvases();
+      updateAcousticsFromArticulators();
+      syncUIControls();
+      mainLoop();
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>小腦視覺擾動相機實驗室</title>
+  <!-- 載入 Tailwind CSS 與 Inter / Noto Sans TC 字體 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* 全域與觸控最佳化設定 */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0f172a;
+      color: #f8fafc;
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* 等寬數字防止數值跳動 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 自訂觸控友善滑桿樣式 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 32px;
+      background: transparent;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 24px;
+      width: 24px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      margin-top: -9px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      transition: transform 0.1s ease;
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.12);
+    }
+
+    /* 抽屜面板收合過渡 */
+    #control-drawer {
+      transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    #control-drawer.collapsed {
+      transform: translateY(calc(100% - 48px));
+    }
+
+    /* 歸零閃光邊框 */
+    #washout-flash {
+      transition: border-color 0.35s ease;
+    }
+
+    /* 神經科學原理解析 Toast 動畫 */
+    #neuro-toast {
+      transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #neuro-toast.toast-hidden {
+      opacity: 0;
+      transform: translateY(-12px) scale(0.98);
+      pointer-events: none;
+    }
+
+    #neuro-toast.toast-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-50">
+  <div id="app-container" class="relative w-screen h-screen flex flex-col justify-between overflow-hidden">
+    <!-- 隱藏的原始視訊流來源 -->
+    <video id="source-video" class="hidden" playsinline muted autoplay></video>
+    
+    <!-- 即時影像處理主畫布 -->
+    <canvas id="main-canvas" class="absolute inset-0 w-full h-full object-contain z-0 bg-black touch-none"></canvas>
+    
+    <!-- 一鍵瞬間歸零時的視覺邊框閃爍提示 -->
+    <div id="washout-flash" class="absolute inset-0 z-10 pointer-events-none border-8 border-transparent"></div>
+
+    <!-- 啟動相機權限覆蓋層 -->
+    <div id="start-overlay" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
+      <div class="max-w-lg w-full bg-slate-900/90 border border-slate-700/70 rounded-2xl p-8 shadow-2xl">
+        <div class="inline-block px-3 py-1 mb-4 text-xs font-semibold tracking-wider text-sky-400 uppercase bg-sky-950/60 border border-sky-800/60 rounded-full">
+          Computational Neuroscience Lab
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-white mb-3 tracking-tight">
+          小腦視覺擾動相機實驗室
+        </h1>
+        <p class="text-sm sm:text-base text-slate-300 leading-relaxed mb-6">
+          透過即時空間旋轉、鏡像反轉、毫秒級時間延遲與頻閃凍結，製造感覺運動預測誤差，親身觀察小腦順向模型的適應與「後效應（After-effect）」。
+        </p>
+        <div class="flex flex-col sm:flex-row gap-3 justify-center">
+          <button type="button" id="btn-start-camera" onclick="window.__labStartCamera && window.__labStartCamera()" class="px-6 py-3.5 bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 font-bold text-base rounded-xl shadow-lg transition cursor-pointer">
+            啟動相機進入實驗
+          </button>
+          <button type="button" id="btn-start-demo" onclick="window.__labStartDemo && window.__labStartDemo()" class="px-6 py-3.5 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 font-semibold text-base rounded-xl border border-slate-600 transition cursor-pointer">
+            無相機模擬模式（預覽測試）
+          </button>
+        </div>
+        <div id="error-msg" class="text-rose-400 text-xs sm:text-sm mt-4 min-h-[20px]"></div>
+      </div>
+    </div>
+
+    <!-- 頂部狀態與快速操作列 -->
+    <header id="top-bar" class="relative z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-gradient-to-b from-slate-950/90 via-slate-950/60 to-transparent pointer-events-none">
+      <div class="pointer-events-auto flex flex-col">
+        <span class="text-base sm:text-lg font-bold tracking-wide text-white">小腦視覺擾動相機實驗室</span>
+        <span id="status-text" class="text-xs sm:text-sm font-medium text-sky-400 tabular-nums h-5 leading-5">
+          狀態：等待啟動
+        </span>
+      </div>
+
+      <div class="pointer-events-auto flex items-center gap-2 sm:gap-3">
+        <button id="btn-finger-test" class="px-3.5 py-2.5 min-h-[42px] bg-emerald-950/90 hover:bg-emerald-900 active:scale-[0.98] text-emerald-300 text-xs sm:text-sm font-semibold rounded-xl border border-emerald-700/80 shadow transition">
+          指尖目標校準：關閉
+        </button>
+        <button id="btn-info-toggle" class="px-3.5 py-2.5 min-h-[42px] bg-sky-950/90 hover:bg-sky-900 active:scale-[0.98] text-sky-300 text-xs sm:text-sm font-semibold rounded-xl border border-sky-700/80 shadow transition">
+          機制說明：開啟
+        </button>
+        <button id="btn-switch-cam" class="px-3.5 py-2.5 min-h-[42px] bg-slate-900/90 hover:bg-slate-800 active:scale-[0.98] text-slate-100 text-xs sm:text-sm font-semibold rounded-xl border border-slate-700/80 shadow transition">
+          切換前/後鏡頭
+        </button>
+        <button id="btn-washout" class="px-4 py-2.5 min-h-[42px] bg-rose-600 hover:bg-rose-500 active:scale-[0.98] text-white text-xs sm:text-sm font-bold rounded-xl border border-rose-400/60 shadow-lg transition">
+          一鍵瞬間歸零（測後效應）
+        </button>
+      </div>
+    </header>
+
+    <!-- 指尖校準任務數據浮動視窗 -->
+    <div id="finger-test-hud" class="hidden fixed top-20 left-4 z-20 bg-slate-900/90 backdrop-blur-md border border-emerald-500/40 rounded-2xl p-3.5 shadow-xl w-72 pointer-events-auto">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-bold text-emerald-400 tracking-wide">指鼻測試 / 視覺運動校準</span>
+        <span id="trial-counter" class="text-xs font-mono text-slate-300 tabular-nums">第 1 次嘗試</span>
+      </div>
+      <p class="text-[11px] text-slate-300 leading-snug mb-2">
+        支援<strong>觸控滑動</strong>或<strong>鏡頭前鮮豔指尖/紅藍筆蓋偵測</strong>：從起點移動至發光目標點，觀察偏移與修正。
+      </p>
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <button type="button" id="btn-cam-track-toggle" class="flex-1 py-1 px-2 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold rounded-lg border border-slate-600">
+          鏡頭色彩追蹤：關閉
+        </button>
+      </div>
+      <div class="flex items-center justify-between text-xs bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800">
+        <span class="text-slate-400">上次落點誤差：</span>
+        <span id="last-error-val" class="font-mono font-bold text-amber-400 tabular-nums">-- px</span>
+      </div>
+    </div>
+
+    <!-- 浮動神經科學生物駭客原理解析 Toast -->
+    <aside id="neuro-toast" class="toast-hidden fixed top-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-[420px] z-30 bg-slate-900/95 backdrop-blur-xl border border-sky-500/40 rounded-2xl p-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 mb-1.5">
+        <div class="flex items-center gap-2">
+          <span id="toast-tag" class="px-2 py-0.5 text-[11px] font-bold tracking-wider uppercase rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/30">
+            生物駭客機制
+          </span>
+          <h3 id="toast-title" class="text-sm sm:text-base font-bold text-white">
+            機制標題
+          </h3>
+        </div>
+        <button id="btn-close-toast" class="px-2 py-0.5 text-xs font-semibold text-slate-400 hover:text-white bg-slate-800/80 rounded-md border border-slate-700">
+          關閉
+        </button>
+      </div>
+      <p id="toast-body" class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-2">
+        原理說明內容...
+      </p>
+      <div class="text-[11px] sm:text-xs text-amber-300/90 bg-amber-950/40 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+        <span class="font-bold">實作挑戰：</span><span id="toast-task">挑戰任務提示...</span>
+      </div>
+    </aside>
+
+    <!-- 底部可收合參數控制面板 -->
+    <section id="control-drawer" class="relative z-20 bg-slate-900/90 backdrop-blur-xl border-t border-slate-700/70 px-4 sm:px-6 pt-3 pb-5 rounded-t-2xl shadow-2xl">
+      <!-- 抽屜標題與收合按鈕 -->
+      <div class="flex items-center justify-between mb-3 h-7">
+        <span class="text-xs font-semibold tracking-wider text-slate-400 uppercase">
+          感覺運動擾動參數控制面板
+        </span>
+        <button id="btn-toggle-drawer" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-600/80 transition">
+          收合面板
+        </button>
+      </div>
+
+      <!-- 四大功能控制網格 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-x-8 sm:gap-y-4">
+        
+        <!-- 1. 空間翻轉與實驗疊層 -->
+        <div class="flex flex-col gap-2 bg-slate-950/50 p-3 rounded-xl border border-slate-800/80">
+          <div class="flex items-center justify-between text-xs sm:text-sm">
+            <span class="font-medium text-slate-200">空間翻轉與實驗疊層</span>
+            <span id="spatial-state-label" class="font-mono font-semibold text-sky-400 tabular-nums">無翻轉</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="btn-mirror-h" class="py-2 px-2 min-h-[40px] bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-lg border border-slate-700 transition">
+              水平鏡像
+            </button>
+            <button id="btn-mirror-v" class="py-2 px-2 min-h-[40px] bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-lg border border-slate-700 transition">
+              垂直翻轉
+            </button>
+            <button id="btn-maze" class="py-2 px-2 min-h-[40px] bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-lg border border-slate-700 transition">
+              虛擬迷宮疊層
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 自由角度旋轉（稜鏡適應） -->
+        <div class="flex flex-col gap-1.5 bg-slate-950/50 p-3 rounded-xl border border-slate-800/80">
+          <div class="flex items-center justify-between text-xs sm:text-sm">
+            <span class="font-medium text-slate-200">視覺座標旋轉（稜鏡效應）</span>
+            <span id="val-rotate" class="font-mono font-semibold text-sky-400 tabular-nums w-16 text-right">0°</span>
+          </div>
+          <input type="range" id="slider-rotate" min="-180" max="180" step="5" value="0" />
+          <div class="grid grid-cols-5 gap-1.5">
+            <button data-rot="0" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">0°</button>
+            <button data-rot="30" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">+30°</button>
+            <button data-rot="-30" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">-30°</button>
+            <button data-rot="90" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">90°</button>
+            <button data-rot="180" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">180°</button>
+          </div>
+        </div>
+
+        <!-- 3. 時間延遲（順向模型干擾） -->
+        <div class="flex flex-col gap-1.5 bg-slate-950/50 p-3 rounded-xl border border-slate-800/80">
+          <div class="flex items-center justify-between text-xs sm:text-sm">
+            <span class="font-medium text-slate-200">視覺回饋時間延遲</span>
+            <span id="val-delay" class="font-mono font-semibold text-sky-400 tabular-nums w-20 text-right">0 ms</span>
+          </div>
+          <input type="range" id="slider-delay" min="0" max="1500" step="50" value="0" />
+          <div class="grid grid-cols-4 gap-1.5">
+            <button data-delay="0" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">0 ms</button>
+            <button data-delay="250" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">250 ms</button>
+            <button data-delay="500" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">500 ms</button>
+            <button data-delay="1000" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">1000 ms</button>
+          </div>
+        </div>
+
+        <!-- 4. 頻閃凍結模式 -->
+        <div class="flex flex-col gap-1.5 bg-slate-950/50 p-3 rounded-xl border border-slate-800/80">
+          <div class="flex items-center justify-between text-xs sm:text-sm">
+            <span class="font-medium text-slate-200">頻閃凍結間隔（間歇取樣）</span>
+            <span id="val-strobe" class="font-mono font-semibold text-sky-400 tabular-nums w-20 text-right">連續畫面</span>
+          </div>
+          <input type="range" id="slider-strobe" min="0" max="1000" step="100" value="0" />
+          <div class="grid grid-cols-4 gap-1.5">
+            <button data-strobe="0" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">連續</button>
+            <button data-strobe="300" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">300 ms</button>
+            <button data-strobe="600" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">600 ms</button>
+            <button data-strobe="1000" class="py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700">1000 ms</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      // DOM 元素參照
+      const video = document.getElementById('source-video');
+      const canvas = document.getElementById('main-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const startOverlay = document.getElementById('start-overlay');
+      const btnStart = document.getElementById('btn-start-camera');
+      const btnStartDemo = document.getElementById('btn-start-demo');
+      const errorMsg = document.getElementById('error-msg');
+
+      const btnSwitchCam = document.getElementById('btn-switch-cam');
+      const btnWashout = document.getElementById('btn-washout');
+      const washoutFlash = document.getElementById('washout-flash');
+      const statusText = document.getElementById('status-text');
+
+      // 指尖目標校準 DOM
+      const btnFingerTest = document.getElementById('btn-finger-test');
+      const fingerTestHud = document.getElementById('finger-test-hud');
+      const btnCamTrackToggle = document.getElementById('btn-cam-track-toggle');
+      const trialCounterEl = document.getElementById('trial-counter');
+      const lastErrorValEl = document.getElementById('last-error-val');
+
+      // Toast 通知元件參照
+      const btnInfoToggle = document.getElementById('btn-info-toggle');
+      const neuroToast = document.getElementById('neuro-toast');
+      const toastTag = document.getElementById('toast-tag');
+      const toastTitle = document.getElementById('toast-title');
+      const toastBody = document.getElementById('toast-body');
+      const toastTask = document.getElementById('toast-task');
+      const btnCloseToast = document.getElementById('btn-close-toast');
+      let toastTimer = null;
+
+      const drawer = document.getElementById('control-drawer');
+      const btnToggleDrawer = document.getElementById('btn-toggle-drawer');
+
+      const btnMirrorH = document.getElementById('btn-mirror-h');
+      const btnMirrorV = document.getElementById('btn-mirror-v');
+      const btnMaze = document.getElementById('btn-maze');
+      const spatialStateLabel = document.getElementById('spatial-state-label');
+
+      const sliderRotate = document.getElementById('slider-rotate');
+      const valRotate = document.getElementById('val-rotate');
+
+      const sliderDelay = document.getElementById('slider-delay');
+      const valDelay = document.getElementById('val-delay');
+
+      const sliderStrobe = document.getElementById('slider-strobe');
+      const valStrobe = document.getElementById('val-strobe');
+
+      // 實驗參數狀態
+      const state = {
+        facingMode: 'environment',
+        stream: null,
+        isDemoMode: false,
+        mirrorH: false,
+        mirrorV: false,
+        rotationDeg: 0,
+        delayMs: 0,
+        strobeIntervalMs: 0,
+        showMaze: false,
+        lastStrobeCaptureTime: 0,
+        strobeFrameCanvas: null,
+        isRunning: false,
+        showToastHints: true,
+        fingerTestActive: false,
+        camColorTracking: false
+      };
+
+      // 指尖目標校準任務狀態 (模擬臨床 Finger-to-Nose Test 的視覺運動適應)
+      const fingerTest = {
+        trialCount: 1,
+        targetAngleIdx: 0,
+        // 預設 5 個目標方位（相對於起點上方扇形分佈）
+        targetAngles: [-35, -18, 0, 18, 35],
+        isDragging: false,
+        rawTrail: [],       // 真實手指軌跡 [{x, y}]
+        perturbedTrail: [], // 加上空間旋轉與延遲後的虛擬游標軌跡 [{x, y}]
+        cursorHistory: [],  // 用於處理時間延遲的歷史座標 [{time, x, y}]
+        lastCompletedTrail: null,
+        hitFlashTime: 0,
+        detectedRawPos: null
+      };
+
+      // 小腦生物駭客原理解析資料庫
+      const NEURO_EXPLANATIONS = {
+        fingerTest: {
+          tag: '臨床指鼻測試變體',
+          title: '指尖目標校準：視覺運動適應',
+          body: '臨床上用「指鼻測試」評估小腦辨距能力。此模式刻意將您的指尖游標加上空間旋轉（如 +30°）或時間延遲。前幾次嘗試會明顯偏離目標，但小腦會在 5~10 次嘗試內自動建立新的「座標轉換向量」，讓彎曲的軌跡重新拉直命中目標。',
+          task: '設定旋轉 +30° 並完成 6 次觸碰目標後，按「一鍵瞬間歸零」，觀察第 7 次動作如何往反方向暴衝！'
+        },
+        mirrorH: {
+          tag: '空間映射重寫',
+          title: '水平鏡像：左右反向座標轉換',
+          body: '大腦皮質習慣「手往右移＝影像往右移」。水平鏡像強迫視覺與本體感覺產生 180° 水平衝突。初試時前額葉會慢速計算方向，反覆練習後小腦透過長期抑制（LTD）改寫浦金埃氏細胞權重，建立新的自動化鏡像函數。',
+          task: '開啟「虛擬迷宮疊層」並僅看著螢幕，嘗試從起點沿著虛線走到終點。'
+        },
+        mirrorV: {
+          tag: '上下倒置適應',
+          title: '垂直翻轉：倒立視覺世界模擬',
+          body: '重現心理學經典的「倒立眼鏡實驗（Stratton Experiment）」。小腦必須重新校準重力方向與手部伸展的對應關係，修正上下相反引起的動作誤差。',
+          task: '看著顛倒的畫面，嘗試在鏡頭前寫出自己的名字或畫一個三角形。'
+        },
+        maze: {
+          tag: '軌跡誤差訊號',
+          title: '虛擬迷宮疊層：放大運動預測誤差',
+          body: '通道中心虛線為預期目標，一旦筆尖偏離，視覺誤差訊號會經由「下橄欖核 → 爬行纖維」傳入小腦，強迫神經迴路在每一次轉彎處微調肌肉輸出。',
+          task: '搭配「旋轉 +30°」走完一趟迷宮，適應後立刻按右上角紅色歸零按鈕！'
+        },
+        rotate: {
+          tag: '稜鏡適應實驗',
+          title: '視覺座標旋轉：Prism Adaptation',
+          body: '當視野被旋轉固定角度（如 +30°），小腦的順向模型（Forward Model）會發現預期落點與實際落點有固定夾角誤差，進而在數次嘗試內自動建立旋轉補償向量。',
+          task: '保持在 +30° 狀態下反覆指點目標 10 次直到變順，接著按下「一鍵瞬間歸零」見證反向偏離！'
+        },
+        delay: {
+          tag: '時間預測崩潰',
+          title: '視覺回饋延遲：誘發意向性震顫',
+          body: '小腦順向模型依賴「動作發出後約 50~100ms 內收到視覺回饋」。當回饋被刻意延遲 300ms 以上，小腦誤以為手還沒到達目標而持續追加力道，產生類似小腦受損的「過度修正與震顫」。',
+          task: '將延遲調至 500ms，嘗試快速用手指點中螢幕上的目標點，感受動作失控的卡頓感。'
+        },
+        strobe: {
+          tag: '純內部模擬推演',
+          title: '頻閃凍結：測試前向模型純度',
+          body: '在畫面凍結的空窗期（無即時視覺回饋），大腦被迫完全依賴小腦內部的「順向模擬器」推算肢體現在的位置；畫面更新瞬間即可檢驗內部預測的準確度。',
+          task: '設定 600ms 頻閃間隔，嘗試在畫面凍結期間精準停在迷宮轉角處。'
+        },
+        washout: {
+          tag: '神經可塑性鐵證',
+          title: '後效應（After-effect）：新函數尚未歸零',
+          body: '剛才小腦為了適應擾動而改寫的「偏差修正函數」還掛在記憶體裡！當環境瞬間恢復正常，這套多餘的修正向量會直接把您的動作推向「反方向」，這就是小腦完成學習的直接證據。',
+          task: '歸零後的第一個動作別猶豫、直接出手，觀察手部是否明顯往反方向歪掉！'
+        }
+      };
+
+      function showNeuroToast(key, customTitle) {
+        if (!state.showToastHints) return;
+        const info = NEURO_EXPLANATIONS[key];
+        if (!info) return;
+
+        toastTag.textContent = info.tag;
+        toastTitle.textContent = customTitle || info.title;
+        toastBody.textContent = info.body;
+        toastTask.textContent = info.task;
+
+        neuroToast.classList.remove('toast-hidden');
+        neuroToast.classList.add('toast-visible');
+
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          hideNeuroToast();
+        }, 9500);
+      }
+
+      function hideNeuroToast() {
+        neuroToast.classList.remove('toast-visible');
+        neuroToast.classList.add('toast-hidden');
+      }
+
+      // 環形影格緩衝區 (儲存 { timestamp, canvas })
+      const MAX_BUFFER_SIZE = 120;
+      const frameBuffer = [];
+      let bufferPool = [];
+
+      // 模擬模式專用離屏畫布與狀態
+      let demoCanvas = null;
+      let demoCtx = null;
+
+      // 離屏低解析度畫布，用於偵測鏡頭前鮮豔指尖標記（高飽和紅色/藍色物體）
+      const trackerCanvas = document.createElement('canvas');
+      trackerCanvas.width = 160;
+      trackerCanvas.height = 120;
+      const trackerCtx = trackerCanvas.getContext('2d', { willReadFrequently: true });
+
+      function getPooledCanvas(w, h) {
+        let c = bufferPool.pop();
+        if (!c) {
+          c = document.createElement('canvas');
+        }
+        if (c.width !== w || c.height !== h) {
+          c.width = w;
+          c.height = h;
+        }
+        return c;
+      }
+
+      function releasePooledCanvas(c) {
+        if (c && bufferPool.length < MAX_BUFFER_SIZE + 5) {
+          bufferPool.push(c);
+        }
+      }
+
+      function clearFrameBuffer() {
+        while (frameBuffer.length > 0) {
+          const item = frameBuffer.pop();
+          releasePooledCanvas(item.canvas);
+        }
+        state.strobeFrameCanvas = null;
+        fingerTest.cursorHistory = [];
+      }
+
+      // 從影像源偵測高飽和度鮮豔標記物（例如貼在指尖的紅色膠帶或鮮豔筆蓋）回傳正規化座標 [0..1]
+      function detectVividMarker(sourceEl) {
+        try {
+          trackerCtx.drawImage(sourceEl, 0, 0, trackerCanvas.width, trackerCanvas.height);
+          const imgData = trackerCtx.getImageData(0, 0, trackerCanvas.width, trackerCanvas.height).data;
+          let sumX = 0;
+          let sumY = 0;
+          let count = 0;
+
+          for (let y = 0; y < trackerCanvas.height; y++) {
+            for (let x = 0; x < trackerCanvas.width; x++) {
+              const idx = (y * trackerCanvas.width + x) * 4;
+              const r = imgData[idx];
+              const g = imgData[idx + 1];
+              const b = imgData[idx + 2];
+              // 偵測高飽和紅色標記（紅筆蓋/紅色貼紙）
+              if (r > 150 && r > g * 1.65 && r > b * 1.65) {
+                sumX += x;
+                sumY += y;
+                count++;
+              }
+            }
+          }
+
+          if (count >= 6) {
+            return {
+              nx: (sumX / count) / trackerCanvas.width,
+              ny: (sumY / count) / trackerCanvas.height
+            };
+          }
+        } catch (e) {
+          // 忽略偶發讀取錯誤
+        }
+        return null;
+      }
+
+      let strobeHoldCanvas = null;
+      let strobeHoldCtx = null;
+
+      function stopCurrentStream() {
+        if (state.stream) {
+          state.stream.getTracks().forEach(t => t.stop());
+          state.stream = null;
+        }
+      }
+
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(1, Math.floor(rect.width || window.innerWidth));
+        const h = Math.max(1, Math.floor(rect.height || window.innerHeight));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+      }
+
+      async function startCamera() {
+        errorMsg.textContent = '';
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          errorMsg.textContent = '此瀏覽器或環境不支援相機存取（需 HTTPS 或 localhost），請改用「無相機模擬模式」。';
+          return;
+        }
+        try {
+          stopCurrentStream();
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: state.facingMode,
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          });
+          state.stream = stream;
+          state.isDemoMode = false;
+          video.srcObject = stream;
+          await video.play();
+          clearFrameBuffer();
+          startOverlay.classList.add('hidden');
+          updateStatusDisplay();
+          if (!state.isRunning) {
+            state.isRunning = true;
+            requestAnimationFrame(renderLoop);
+          }
+        } catch (err) {
+          errorMsg.textContent = '無法啟動相機（' + (err.message || err.name) + '），可改用「無相機模擬模式」進行實驗。';
+        }
+      }
+
+      function startDemoMode() {
+        errorMsg.textContent = '';
+        stopCurrentStream();
+        state.isDemoMode = true;
+        if (!demoCanvas) {
+          demoCanvas = document.createElement('canvas');
+          demoCanvas.width = 960;
+          demoCanvas.height = 540;
+          demoCtx = demoCanvas.getContext('2d');
+        }
+        clearFrameBuffer();
+        startOverlay.classList.add('hidden');
+        updateStatusDisplay();
+        if (!state.isRunning) {
+          state.isRunning = true;
+          requestAnimationFrame(renderLoop);
+        }
+      }
+
+      function drawDemoFrame(dCtx, w, h, now) {
+        dCtx.fillStyle = '#0f172a';
+        dCtx.fillRect(0, 0, w, h);
+
+        // 背景參考網格
+        dCtx.strokeStyle = 'rgba(51, 65, 85, 0.5)';
+        dCtx.lineWidth = 1;
+        const step = 48;
+        for (let x = 0; x < w; x += step) {
+          dCtx.beginPath();
+          dCtx.moveTo(x, 0);
+          dCtx.lineTo(x, h);
+          dCtx.stroke();
+        }
+        for (let y = 0; y < h; y += step) {
+          dCtx.beginPath();
+          dCtx.moveTo(0, y);
+          dCtx.lineTo(w, y);
+          dCtx.stroke();
+        }
+
+        // 方向方位標示（方便觀察鏡像與旋轉）
+        dCtx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+        dCtx.font = 'bold 20px Inter, sans-serif';
+        dCtx.textAlign = 'center';
+        dCtx.fillText('▲ TOP', w / 2, 38);
+        dCtx.fillText('▼ BOTTOM', w / 2, h - 22);
+        dCtx.textAlign = 'left';
+        dCtx.fillText('◀ LEFT', 24, h / 2);
+        dCtx.textAlign = 'right';
+        dCtx.fillText('RIGHT ▶', w - 24, h / 2);
+
+        // 動態時鐘掃描線與擺動紅點（供時間延遲、頻閃與色彩追蹤測試）
+        const t = now * 0.001;
+        const cx = w / 2;
+        const cy = h / 2 - 20;
+        const orbitR = 120;
+        const mx = cx + Math.cos(t * 1.8) * orbitR;
+        const my = cy + Math.sin(t * 1.8) * (orbitR * 0.65);
+
+        // 軌跡圓環
+        dCtx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        dCtx.lineWidth = 2;
+        dCtx.beginPath();
+        dCtx.ellipse(cx, cy, orbitR, orbitR * 0.65, 0, 0, Math.PI * 2);
+        dCtx.stroke();
+
+        // 指針連線
+        dCtx.strokeStyle = '#38bdf8';
+        dCtx.lineWidth = 3;
+        dCtx.beginPath();
+        dCtx.moveTo(cx, cy);
+        dCtx.lineTo(mx, my);
+        dCtx.stroke();
+
+        // 高飽和紅色標記球（可被 detectVividMarker 偵測）
+        dCtx.fillStyle = '#ef4444';
+        dCtx.beginPath();
+        dCtx.arc(mx, my, 20, 0, Math.PI * 2);
+        dCtx.fill();
+        dCtx.strokeStyle = '#ffffff';
+        dCtx.lineWidth = 3;
+        dCtx.stroke();
+
+        // 毫秒時間戳記（視覺化時間延遲與頻閃凍結）
+        dCtx.fillStyle = '#e2e8f0';
+        dCtx.font = 'bold 28px monospace';
+        dCtx.textAlign = 'center';
+        dCtx.fillText('T = ' + (now / 1000).toFixed(2) + ' s', cx, cy + orbitR * 0.65 + 56);
+      }
+
+      function getFingerTestGeometry(cw, ch) {
+        const startX = cw * 0.5;
+        const startY = ch * 0.62;
+        const dist = Math.min(cw, ch) * 0.30;
+        const angleDeg = fingerTest.targetAngles[fingerTest.targetAngleIdx];
+        const rad = ((angleDeg - 90) * Math.PI) / 180;
+        return {
+          startX,
+          startY,
+          targetX: startX + Math.cos(rad) * dist,
+          targetY: startY + Math.sin(rad) * dist,
+          targetRadius: 26
+        };
+      }
+
+      function computePerturbedCursor(rawX, rawY, now, cw, ch) {
+        fingerTest.cursorHistory.push({ time: now, x: rawX, y: rawY });
+        while (fingerTest.cursorHistory.length > 0 && now - fingerTest.cursorHistory[0].time > 2000) {
+          fingerTest.cursorHistory.shift();
+        }
+
+        let srcX = rawX;
+        let srcY = rawY;
+        if (state.delayMs > 0 && fingerTest.cursorHistory.length > 0) {
+          const targetTime = now - state.delayMs;
+          let chosen = fingerTest.cursorHistory[0];
+          for (let i = 0; i < fingerTest.cursorHistory.length; i++) {
+            if (fingerTest.cursorHistory[i].time <= targetTime) {
+              chosen = fingerTest.cursorHistory[i];
+            } else {
+              break;
+            }
+          }
+          srcX = chosen.x;
+          srcY = chosen.y;
+        }
+
+        const { startX, startY } = getFingerTestGeometry(cw, ch);
+        let dx = srcX - startX;
+        let dy = srcY - startY;
+
+        if (state.mirrorH) dx = -dx;
+        if (state.mirrorV) dy = -dy;
+
+        const rad = (state.rotationDeg * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        return {
+          x: startX + dx * cos - dy * sin,
+          y: startY + dx * sin + dy * cos
+        };
+      }
+
+      function completeFingerTrial(errorPx) {
+        fingerTest.trialCount += 1;
+        fingerTest.targetAngleIdx = (fingerTest.targetAngleIdx + 1) % fingerTest.targetAngles.length;
+        fingerTest.hitFlashTime = performance.now();
+        fingerTest.lastCompletedTrail = fingerTest.perturbedTrail.slice();
+        fingerTest.rawTrail = [];
+        fingerTest.perturbedTrail = [];
+        fingerTest.isDragging = false;
+        trialCounterEl.textContent = '第 ' + fingerTest.trialCount + ' 次嘗試';
+        lastErrorValEl.textContent = Math.round(errorPx) + ' px';
+      }
+
+      function drawMazeOverlay(c, cw, ch) {
+        c.save();
+        const topY = ch * 0.18;
+        const midY = ch * 0.40;
+        const botY = ch * 0.62;
+        const leftX = cw * 0.22;
+        const rightX = cw * 0.78;
+        const centerX = cw * 0.50;
+
+        const pts = [
+          { x: leftX, y: botY },
+          { x: leftX, y: midY },
+          { x: centerX, y: midY },
+          { x: centerX, y: topY },
+          { x: rightX, y: topY },
+          { x: rightX, y: botY }
+        ];
+
+        // 半透明迷宮通道牆
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+        c.lineWidth = 56;
+        c.beginPath();
+        pts.forEach((p, i) => (i === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)));
+        c.stroke();
+
+        // 通道外框線
+        c.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        c.lineWidth = 48;
+        c.stroke();
+
+        c.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+        c.lineWidth = 42;
+        c.stroke();
+
+        // 預期中心虛線
+        c.setLineDash([10, 10]);
+        c.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+        c.lineWidth = 3;
+        c.stroke();
+        c.setLineDash([]);
+
+        // 起點與終點標記
+        c.fillStyle = '#10b981';
+        c.beginPath();
+        c.arc(pts[0].x, pts[0].y, 16, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffffff';
+        c.font = 'bold 12px Inter, sans-serif';
+        c.textAlign = 'center';
+        c.fillText('起點', pts[0].x, pts[0].y + 32);
+
+        const endPt = pts[pts.length - 1];
+        c.fillStyle = '#f43f5e';
+        c.beginPath();
+        c.arc(endPt.x, endPt.y, 16, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffffff';
+        c.fillText('終點', endPt.x, endPt.y + 32);
+        c.restore();
+      }
+
+      function drawFingerTestOverlay(c, cw, ch, now) {
+        c.save();
+        const { startX, startY, targetX, targetY, targetRadius } = getFingerTestGeometry(cw, ch);
+
+        // 參考直線
+        c.setLineDash([6, 6]);
+        c.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(startX, startY);
+        c.lineTo(targetX, targetY);
+        c.stroke();
+        c.setLineDash([]);
+
+        // 起點圓圈
+        c.fillStyle = 'rgba(16, 185, 129, 0.25)';
+        c.strokeStyle = '#10b981';
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.arc(startX, startY, 20, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#a7f3d0';
+        c.font = 'bold 12px Inter, sans-serif';
+        c.textAlign = 'center';
+        c.fillText('起點', startX, startY + 34);
+
+        // 發光目標點
+        const pulse = 1 + Math.sin(now * 0.006) * 0.12;
+        c.fillStyle = 'rgba(245, 158, 11, 0.22)';
+        c.beginPath();
+        c.arc(targetX, targetY, targetRadius * 1.35 * pulse, 0, Math.PI * 2);
+        c.fill();
+
+        c.fillStyle = 'rgba(245, 158, 11, 0.45)';
+        c.strokeStyle = '#fbbf24';
+        c.lineWidth = 3;
+        c.beginPath();
+        c.arc(targetX, targetY, targetRadius, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        c.fillStyle = '#fef3c7';
+        c.fillText('目標', targetX, targetY - targetRadius - 10);
+
+        // 上一次完成軌跡（淡色參考）
+        if (fingerTest.lastCompletedTrail && fingerTest.lastCompletedTrail.length > 1) {
+          c.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+          c.lineWidth = 2;
+          c.beginPath();
+          fingerTest.lastCompletedTrail.forEach((p, i) => (i === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)));
+          c.stroke();
+        }
+
+        // 命中閃光效果
+        if (fingerTest.hitFlashTime && now - fingerTest.hitFlashTime < 450) {
+          const alpha = 1 - (now - fingerTest.hitFlashTime) / 450;
+          c.strokeStyle = `rgba(52, 211, 153, ${alpha.toFixed(2)})`;
+          c.lineWidth = 5;
+          c.beginPath();
+          c.arc(startX, startY, 24 + (1 - alpha) * 40, 0, Math.PI * 2);
+          c.stroke();
+        }
+
+        // 當前擾動後的虛擬軌跡與游標
+        if (fingerTest.perturbedTrail.length > 1) {
+          c.strokeStyle = '#38bdf8';
+          c.lineWidth = 4;
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.beginPath();
+          fingerTest.perturbedTrail.forEach((p, i) => (i === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)));
+          c.stroke();
+        }
+
+        if (fingerTest.perturbedTrail.length > 0) {
+          const cur = fingerTest.perturbedTrail[fingerTest.perturbedTrail.length - 1];
+          c.fillStyle = '#38bdf8';
+          c.strokeStyle = '#ffffff';
+          c.lineWidth = 2.5;
+          c.beginPath();
+          c.arc(cur.x, cur.y, 10, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+        }
+
+        c.restore();
+      }
+
+      function renderLoop(now) {
+        if (!state.isRunning) return;
+        resizeCanvas();
+        const cw = canvas.width;
+        const ch = canvas.height;
+
+        let currentSourceElement = null;
+        let srcW = 0;
+        let srcH = 0;
+
+        if (state.isDemoMode && demoCanvas) {
+          drawDemoFrame(demoCtx, demoCanvas.width, demoCanvas.height, now);
+          currentSourceElement = demoCanvas;
+          srcW = demoCanvas.width;
+          srcH = demoCanvas.height;
+        } else if (video.readyState >= 2 && video.videoWidth > 0) {
+          currentSourceElement = video;
+          srcW = video.videoWidth;
+          srcH = video.videoHeight;
+        }
+
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, cw, ch);
+
+        if (currentSourceElement && srcW > 0 && srcH > 0) {
+          // 限制緩衝影格最大解析度以維持流暢效能
+          const maxDim = 960;
+          const downScale = Math.min(1, maxDim / Math.max(srcW, srcH));
+          const bufW = Math.max(1, Math.round(srcW * downScale));
+          const bufH = Math.max(1, Math.round(srcH * downScale));
+
+          const bufCanvas = getPooledCanvas(bufW, bufH);
+          const bufCtx = bufCanvas.getContext('2d', { alpha: false });
+          bufCtx.drawImage(currentSourceElement, 0, 0, bufW, bufH);
+          frameBuffer.push({ timestamp: now, canvas: bufCanvas });
+
+          if (frameBuffer.length > MAX_BUFFER_SIZE) {
+            const oldest = frameBuffer.shift();
+            releasePooledCanvas(oldest.canvas);
+          }
+
+          // 取得延遲影格
+          let selectedItem = frameBuffer[frameBuffer.length - 1];
+          if (state.delayMs > 0) {
+            const targetTime = now - state.delayMs;
+            selectedItem = frameBuffer[0];
+            for (let i = 0; i < frameBuffer.length; i++) {
+              if (frameBuffer[i].timestamp <= targetTime) {
+                selectedItem = frameBuffer[i];
+              } else {
+                break;
+              }
+            }
+          }
+
+          // 頻閃凍結處理
+          let displayCanvas = selectedItem.canvas;
+          if (state.strobeIntervalMs > 0) {
+            if (!state.strobeFrameCanvas || now - state.lastStrobeCaptureTime >= state.strobeIntervalMs) {
+              if (!strobeHoldCanvas) {
+                strobeHoldCanvas = document.createElement('canvas');
+                strobeHoldCtx = strobeHoldCanvas.getContext('2d', { alpha: false });
+              }
+              if (strobeHoldCanvas.width !== displayCanvas.width || strobeHoldCanvas.height !== displayCanvas.height) {
+                strobeHoldCanvas.width = displayCanvas.width;
+                strobeHoldCanvas.height = displayCanvas.height;
+              }
+              strobeHoldCtx.drawImage(displayCanvas, 0, 0);
+              state.strobeFrameCanvas = strobeHoldCanvas;
+              state.lastStrobeCaptureTime = now;
+            }
+            displayCanvas = state.strobeFrameCanvas;
+          }
+
+          // 套用空間翻轉與旋轉變換
+          ctx.save();
+          ctx.translate(cw / 2, ch / 2);
+          ctx.scale(state.mirrorH ? -1 : 1, state.mirrorV ? -1 : 1);
+          ctx.rotate((state.rotationDeg * Math.PI) / 180);
+
+          const fitScale = Math.min(cw / displayCanvas.width, ch / displayCanvas.height);
+          const dw = displayCanvas.width * fitScale;
+          const dh = displayCanvas.height * fitScale;
+          ctx.drawImage(displayCanvas, -dw / 2, -dh / 2, dw, dh);
+          ctx.restore();
+
+          // 虛擬迷宮疊層
+          if (state.showMaze) {
+            drawMazeOverlay(ctx, cw, ch);
+          }
+          if (state.fingerTestActive) {
+            // 若開啟鏡頭色彩追蹤，從原始畫面偵測鮮豔指尖標記並轉換為虛擬游標
+            if (state.camColorTracking && currentSourceElement) {
+              const marker = detectVividMarker(currentSourceElement);
+              if (marker) {
+                const rawX = marker.nx * cw;
+                const rawY = marker.ny * ch;
+                fingerTest.detectedRawPos = { x: rawX, y: rawY };
+                const perturbed = computePerturbedCursor(rawX, rawY, now, cw, ch);
+                fingerTest.perturbedTrail.push(perturbed);
+                if (fingerTest.perturbedTrail.length > 45) {
+                  fingerTest.perturbedTrail.shift();
+                }
+
+                const { targetX, targetY } = getFingerTestGeometry(cw, ch);
+                if (Math.hypot(perturbed.x - targetX, perturbed.y - targetY) <= 28) {
+                  completeFingerTrial(0);
+                }
+              } else {
+                fingerTest.detectedRawPos = null;
+              }
+            }
+            drawFingerTestOverlay(ctx, cw, ch, now);
+          }
+        }
+
+        requestAnimationFrame(renderLoop);
+      }
+
+      function updateStatusDisplay() {
+        const activePerturbations = [];
+        if (state.mirrorH) activePerturbations.push('水平鏡像');
+        if (state.mirrorV) activePerturbations.push('垂直翻轉');
+        if (state.rotationDeg !== 0) activePerturbations.push(`旋轉 ${state.rotationDeg > 0 ? '+' : ''}${state.rotationDeg}°`);
+        if (state.delayMs > 0) activePerturbations.push(`延遲 ${state.delayMs} ms`);
+        if (state.strobeIntervalMs > 0) activePerturbations.push(`頻閃 ${state.strobeIntervalMs} ms`);
+
+        const camLabel = state.isDemoMode ? '模擬模式' : (state.facingMode === 'environment' ? '後鏡頭' : '前鏡頭');
+
+        if (activePerturbations.length === 0) {
+          statusText.textContent = `模式：${camLabel} ｜ 狀態：正常回饋（基準線）`;
+          statusText.className = 'text-xs sm:text-sm font-medium text-sky-400 tabular-nums h-5 leading-5';
+        } else {
+          statusText.textContent = `模式：${camLabel} ｜ 擾動中：${activePerturbations.join(' ＋ ')}`;
+          statusText.className = 'text-xs sm:text-sm font-medium text-amber-400 tabular-nums h-5 leading-5';
+        }
+
+        const flips = [];
+        if (state.mirrorH) flips.push('水平');
+        if (state.mirrorV) flips.push('垂直');
+        spatialStateLabel.textContent = flips.length > 0 ? flips.join('＋') : '無翻轉';
+
+        // 切換按鈕高亮樣式
+        const setBtnActive = (btn, isActive) => {
+          if (isActive) {
+            btn.classList.remove('bg-slate-800', 'text-slate-200', 'border-slate-700');
+            btn.classList.add('bg-sky-600', 'text-white', 'border-sky-400');
+          } else {
+            btn.classList.remove('bg-sky-600', 'text-white', 'border-sky-400');
+            btn.classList.add('bg-slate-800', 'text-slate-200', 'border-slate-700');
+          }
+        };
+
+        setBtnActive(btnMirrorH, state.mirrorH);
+        setBtnActive(btnMirrorV, state.mirrorV);
+        setBtnActive(btnMaze, state.showMaze);
+
+        valRotate.textContent = `${state.rotationDeg > 0 ? '+' : ''}${state.rotationDeg}°`;
+        sliderRotate.value = state.rotationDeg;
+
+        valDelay.textContent = `${state.delayMs} ms`;
+        sliderDelay.value = state.delayMs;
+
+        valStrobe.textContent = state.strobeIntervalMs === 0 ? '連續畫面' : `${state.strobeIntervalMs} ms`;
+        sliderStrobe.value = state.strobeIntervalMs;
+      }
+
+      // 事件監聽綁定（同時掛載至 window 供 inline onclick 雙重保險觸發）
+      window.__labStartCamera = startCamera;
+      window.__labStartDemo = startDemoMode;
+      btnStart.addEventListener('click', startCamera);
+      btnStartDemo.addEventListener('click', startDemoMode);
+
+      btnCamTrackToggle.addEventListener('click', () => {
+        state.camColorTracking = !state.camColorTracking;
+        fingerTest.perturbedTrail = [];
+        fingerTest.cursorHistory = [];
+        btnCamTrackToggle.textContent = state.camColorTracking ? '鏡頭色彩追蹤：開啟（偵測紅色標記）' : '鏡頭色彩追蹤：關閉';
+        if (state.camColorTracking) {
+          btnCamTrackToggle.classList.remove('bg-slate-800', 'text-sky-300', 'border-slate-600');
+          btnCamTrackToggle.classList.add('bg-sky-600', 'text-white', 'border-sky-400');
+        } else {
+          btnCamTrackToggle.classList.remove('bg-sky-600', 'text-white', 'border-sky-400');
+          btnCamTrackToggle.classList.add('bg-slate-800', 'text-sky-300', 'border-slate-600');
+        }
+      });
+
+      btnFingerTest.addEventListener('click', () => {
+        state.fingerTestActive = !state.fingerTestActive;
+        btnFingerTest.textContent = state.fingerTestActive ? '指尖目標校準：開啟' : '指尖目標校準：關閉';
+        if (state.fingerTestActive) {
+          btnFingerTest.classList.remove('bg-emerald-950/90', 'text-emerald-300', 'border-emerald-700/80');
+          btnFingerTest.classList.add('bg-emerald-600', 'text-white', 'border-emerald-400');
+          fingerTestHud.classList.remove('hidden');
+          // 若目前沒有任何擾動，自動預設 +30° 旋轉偏移，讓使用者立刻體驗校準過程
+          if (state.rotationDeg === 0 && state.delayMs === 0 && !state.mirrorH && !state.mirrorV) {
+            state.rotationDeg = 30;
+            updateStatusDisplay();
+          }
+          showNeuroToast('fingerTest');
+        } else {
+          btnFingerTest.classList.remove('bg-emerald-600', 'text-white', 'border-emerald-400');
+          btnFingerTest.classList.add('bg-emerald-950/90', 'text-emerald-300', 'border-emerald-700/80');
+          fingerTestHud.classList.add('hidden');
+        }
+      });
+
+      btnInfoToggle.addEventListener('click', () => {
+        state.showToastHints = !state.showToastHints;
+        btnInfoToggle.textContent = state.showToastHints ? '機制說明：開啟' : '機制說明：關閉';
+        if (!state.showToastHints) {
+          hideNeuroToast();
+        } else {
+          btnInfoToggle.classList.remove('bg-slate-900/90', 'text-slate-400', 'border-slate-700/80');
+          btnInfoToggle.classList.add('bg-sky-950/90', 'text-sky-300', 'border-sky-700/80');
+        }
+        if (!state.showToastHints) {
+          btnInfoToggle.classList.remove('bg-sky-950/90', 'text-sky-300', 'border-sky-700/80');
+          btnInfoToggle.classList.add('bg-slate-900/90', 'text-slate-400', 'border-slate-700/80');
+        }
+      });
+
+      btnCloseToast.addEventListener('click', hideNeuroToast);
+
+      btnSwitchCam.addEventListener('click', () => {
+        state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+        startCamera();
+      });
+
+      btnMirrorH.addEventListener('click', () => {
+        state.mirrorH = !state.mirrorH;
+        updateStatusDisplay();
+        if (state.mirrorH) showNeuroToast('mirrorH');
+      });
+
+      btnMirrorV.addEventListener('click', () => {
+        state.mirrorV = !state.mirrorV;
+        updateStatusDisplay();
+        if (state.mirrorV) showNeuroToast('mirrorV');
+      });
+
+      btnMaze.addEventListener('click', () => {
+        state.showMaze = !state.showMaze;
+        updateStatusDisplay();
+        if (state.showMaze) showNeuroToast('maze');
+      });
+
+      sliderRotate.addEventListener('input', (e) => {
+        state.rotationDeg = parseInt(e.target.value, 10);
+        updateStatusDisplay();
+        if (state.rotationDeg !== 0) {
+          showNeuroToast('rotate', `視覺座標旋轉 (${state.rotationDeg > 0 ? '+' : ''}${state.rotationDeg}°)：稜鏡效應`);
+        }
+      });
+
+      document.querySelectorAll('button[data-rot]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.rotationDeg = parseInt(btn.getAttribute('data-rot'), 10);
+          updateStatusDisplay();
+          if (state.rotationDeg !== 0) {
+            showNeuroToast('rotate', `視覺座標旋轉 (${state.rotationDeg > 0 ? '+' : ''}${state.rotationDeg}°)：稜鏡效應`);
+          }
+        });
+      });
+
+      sliderDelay.addEventListener('input', (e) => {
+        state.delayMs = parseInt(e.target.value, 10);
+        updateStatusDisplay();
+        if (state.delayMs > 0) {
+          showNeuroToast('delay', `視覺回饋延遲 (${state.delayMs} ms)：破壞毫秒級預測`);
+        }
+      });
+
+      document.querySelectorAll('button[data-delay]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.delayMs = parseInt(btn.getAttribute('data-delay'), 10);
+          updateStatusDisplay();
+          if (state.delayMs > 0) {
+            showNeuroToast('delay', `視覺回饋延遲 (${state.delayMs} ms)：破壞毫秒級預測`);
+          }
+        });
+      });
+
+      sliderStrobe.addEventListener('input', (e) => {
+        state.strobeIntervalMs = parseInt(e.target.value, 10);
+        state.strobeFrameCanvas = null;
+        updateStatusDisplay();
+        if (state.strobeIntervalMs > 0) {
+          showNeuroToast('strobe', `頻閃凍結 (${state.strobeIntervalMs} ms)：純內部模擬推演`);
+        }
+      });
+
+      document.querySelectorAll('button[data-strobe]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.strobeIntervalMs = parseInt(btn.getAttribute('data-strobe'), 10);
+          state.strobeFrameCanvas = null;
+          updateStatusDisplay();
+          if (state.strobeIntervalMs > 0) {
+            showNeuroToast('strobe', `頻閃凍結 (${state.strobeIntervalMs} ms)：純內部模擬推演`);
+          }
+        });
+      });
+
+      // 一鍵瞬間歸零（測試後效應 After-effect）
+      btnWashout.addEventListener('click', () => {
+        const hadPerturbation = state.mirrorH || state.mirrorV || state.rotationDeg !== 0 || state.delayMs > 0 || state.strobeIntervalMs > 0;
+        state.mirrorH = false;
+        state.mirrorV = false;
+        state.rotationDeg = 0;
+        state.delayMs = 0;
+        state.strobeIntervalMs = 0;
+        state.strobeFrameCanvas = null;
+        updateStatusDisplay();
+
+        statusText.textContent = '已瞬間歸零！請立即繼續動作，觀察反向「後效應（After-effect）」';
+        statusText.className = 'text-xs sm:text-sm font-bold text-rose-400 tabular-nums h-5 leading-5';
+
+        if (hadPerturbation) {
+          showNeuroToast('washout');
+        }
+
+        washoutFlash.classList.remove('border-transparent');
+        washoutFlash.classList.add('border-rose-500');
+        setTimeout(() => {
+          washoutFlash.classList.remove('border-rose-500');
+          washoutFlash.classList.add('border-transparent');
+        }, 450);
+      });
+
+      // 收合 / 展開底部控制面板
+      btnToggleDrawer.addEventListener('click', () => {
+        const isCollapsed = drawer.classList.toggle('collapsed');
+        btnToggleDrawer.textContent = isCollapsed ? '展開面板' : '收合面板';
+      });
+
+      // 觸控 / 滑鼠指尖校準互動
+      function getCanvasPoint(e) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (!state.fingerTestActive || state.camColorTracking) return;
+        canvas.setPointerCapture(e.pointerId);
+        const pt = getCanvasPoint(e);
+        fingerTest.isDragging = true;
+        fingerTest.rawTrail = [pt];
+        const perturbed = computePerturbedCursor(pt.x, pt.y, performance.now(), canvas.width, canvas.height);
+        fingerTest.perturbedTrail = [perturbed];
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!state.fingerTestActive || !fingerTest.isDragging || state.camColorTracking) return;
+        const pt = getCanvasPoint(e);
+        fingerTest.rawTrail.push(pt);
+        const perturbed = computePerturbedCursor(pt.x, pt.y, performance.now(), canvas.width, canvas.height);
+        fingerTest.perturbedTrail.push(perturbed);
+        if (fingerTest.perturbedTrail.length > 60) {
+          fingerTest.perturbedTrail.shift();
+        }
+
+        const { targetX, targetY, targetRadius } = getFingerTestGeometry(canvas.width, canvas.height);
+        const dist = Math.hypot(perturbed.x - targetX, perturbed.y - targetY);
+        if (dist <= targetRadius) {
+          completeFingerTrial(0);
+        }
+      });
+
+      function endFingerDrag() {
+        if (!state.fingerTestActive || !fingerTest.isDragging) return;
+        fingerTest.isDragging = false;
+        if (fingerTest.perturbedTrail.length > 0) {
+          const last = fingerTest.perturbedTrail[fingerTest.perturbedTrail.length - 1];
+          const { targetX, targetY } = getFingerTestGeometry(canvas.width, canvas.height);
+          const err = Math.hypot(last.x - targetX, last.y - targetY);
+          lastErrorValEl.textContent = Math.round(err) + ' px';
+        }
+      }
+
+      canvas.addEventListener('pointerup', endFingerDrag);
+      canvas.addEventListener('pointercancel', endFingerDrag);
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+      updateStatusDisplay();
+    })();
+  </script>
+</body>
+</html>
