@@ -302,8 +302,20 @@
 
   // ==================== 繪製波形圖 ====================
   function drawWaveform() {
-    const w = waveCanvas.width;
-    const h = waveCanvas.height;
+    const rect = waveCanvas.getBoundingClientRect();
+    const cssW = Math.max(240, Math.round(rect.width || waveCanvas.width));
+    const cssH = Math.max(120, Math.round(rect.height || waveCanvas.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
+      waveCanvas.width = targetW;
+      waveCanvas.height = targetH;
+    }
+
+    waveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = cssW;
+    const h = cssH;
     waveCtx.clearRect(0, 0, w, h);
 
     // 網格線
