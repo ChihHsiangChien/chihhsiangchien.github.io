@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>中國古代置閏法與十九年七閏（章歲）曆算模擬器</title>
+  <style>
+    :root {
+      --bg-deep: #070b14;
+      --bg-panel: rgba(13, 20, 36, 0.86);
+      --bg-panel-hover: rgba(24, 36, 62, 0.92);
+      --border-subtle: rgba(148, 163, 184, 0.22);
+      --border-accent: rgba(245, 158, 11, 0.5);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-sun: #f59e0b;
+      --accent-moon: #38bdf8;
+      --accent-leap: #fb7185;
+      --accent-ok: #34d399;
+      --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.55);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #simCanvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #simCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* 浮動面板共用樣式 */
+    .floating-panel {
+      position: fixed;
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-panel);
+      z-index: 20;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    /* 左上角：標題與模式切換 */
+    .top-left-panel {
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      max-width: min(420px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      padding: 10px 12px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .app-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .app-logo {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      color: var(--accent-sun);
+    }
+
+    .app-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      line-height: 1.3;
+      color: var(--text-primary);
+    }
+
+    .app-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
+    .mode-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .mode-tabs.collapsed {
+      display: none;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn:hover {
+      background: var(--bg-panel-hover);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.active {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: var(--accent-sun);
+      color: #fde68a;
+    }
+
+    .btn-cyan.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent-moon);
+      color: #bae6fd;
+    }
+
+    .btn-primary {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--accent-sun);
+      color: #fef3c7;
+    }
+
+    .btn-icon {
+      padding: 0;
+      width: 44px;
+      height: 44px;
+    }
+
+    .mode-btn {
+      flex: 1 1 auto;
+      font-size: 12.5px;
+      padding: 0 10px;
+    }
+
+    /* 右上角：工具列 */
+    .top-right-panel {
+      top: calc(12px + var(--safe-top));
+      right: calc(12px + var(--safe-right));
+      padding: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+    }
+
+    /* 底部／右側控制面板 */
+    .control-panel {
+      bottom: calc(12px + var(--safe-bottom));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 10px 14px;
+    }
+
+    .control-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      align-items: center;
+      font-size: 12.5px;
+    }
+
+    .stat-item {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+
+    .stat-label {
+      color: var(--text-secondary);
+      font-size: 11.5px;
+    }
+
+    .stat-val {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .stat-val.sun { color: var(--accent-sun); }
+    .stat-val.moon { color: var(--accent-moon); }
+    .stat-val.leap { color: var(--accent-leap); }
+    .stat-val.ok { color: var(--accent-ok); }
+
+    .control-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .control-body.collapsed {
+      display: none;
+    }
+
+    .control-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+    }
+
+    .slider-group {
+      flex: 1 1 240px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+    }
+
+    .slider-label {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      height: 36px;
+      accent-color: var(--accent-sun);
+      cursor: pointer;
+      touch-action: pan-x;
+    }
+
+    /* 縮放指示小徽章 */
+    .zoom-badge {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+
+    /* 學習導覽 Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 18, 0.76);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 720px;
+      max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.95);
+    }
+
+    .modal-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--accent-sun);
+    }
+
+    .modal-close-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--text-primary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-close-btn:hover {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: var(--accent-sun);
+    }
+
+    .modal-body {
+      padding: 18px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+      line-height: 1.7;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+
+    .guide-section {
+      margin-bottom: 18px;
+      padding: 14px;
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+    }
+
+    .guide-section h3 {
+      font-size: 15px;
+      color: #f8fafc;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .guide-section p {
+      margin-bottom: 8px;
+    }
+
+    .guide-formula {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: #bae6fd;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin: 8px 0;
+      overflow-x: auto;
+    }
+
+    .guide-jump-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 720px) {
+      .top-left-panel {
+        max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+      }
+      .top-right-panel {
+        top: auto;
+        bottom: calc(12px + var(--safe-bottom));
+        display: none; /* 行動裝置改由整合或精簡列處理，但我們保留可視化並讓佈局不重疊 */
+      }
+    }
+
+    @media (max-width: 720px) {
+      .top-right-panel {
+        display: flex;
+        position: fixed;
+        top: calc(74px + var(--safe-top));
+        right: calc(12px + var(--safe-right));
+        bottom: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="simCanvas" aria-label="中國古代置閏法與十九年七閏曆算模擬器畫布"></canvas>
+
+  <!-- 左上角：標題與模式切換 -->
+  <section class="floating-panel top-left-panel" aria-label="模擬模式切換">
+    <div class="panel-header">
+      <div class="app-title-wrap">
+        <svg class="app-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="#f59e0b" />
+          <path d="M12 3a9 9 0 0 0 0 18 6.5 6.5 0 0 1 0-18z" fill="#38bdf8" stroke="none" opacity="0.85" />
+          <circle cx="12" cy="12" r="2.2" fill="#f59e0b" stroke="none" />
+        </svg>
+        <div>
+          <h1 class="app-title">中國古代置閏法與十九年七閏（章歲）</h1>
+          <div class="app-subtitle">回歸年 365.2422 日 · 朔望月 29.53059 日</div>
+        </div>
+      </div>
+      <button id="toggleModePanelBtn" class="btn btn-icon" type="button" title="收合或展開模式面板" aria-label="收合或展開模式面板">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="18 15 12 9 6 15"></polyline>
+        </svg>
+      </button>
+    </div>
+    <div id="modeTabsContainer" class="mode-tabs">
+      <button class="btn mode-btn active" data-mode="orbital" type="button">1. 陰陽合曆軌跡</button>
+      <button class="btn mode-btn" data-mode="compare" type="button">2. 無置閏 vs 七閏</button>
+      <button class="btn mode-btn" data-mode="continuedFraction" type="button">3. 連分數與誤差</button>
+    </div>
+  </section>
+
+  <!-- 右上角：視口與輔助工具列 -->
+  <section class="floating-panel top-right-panel" aria-label="視角與檢視工具">
+    <button id="openGuideBtn" class="btn btn-primary" type="button" title="開啟學習導覽">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+      </svg>
+      <span>學習導覽</span>
+    </button>
+    <button id="resetViewBtn" class="btn" type="button" title="重置視角">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+      <span>重置視角</span>
+    </button>
+    <button id="toggleLabelsBtn" class="btn btn-cyan active" type="button" title="切換節氣與數值標註">標註</button>
+    <button id="toggleGridBtn" class="btn btn-cyan active" type="button" title="切換背景輔助網格">網格</button>
+    <button id="toggleSoundBtn" class="btn btn-icon active" type="button" title="切換音效" aria-label="切換音效">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      </svg>
+    </button>
+    <span id="zoomReadout" class="zoom-badge">100%</span>
+  </section>
+
+  <!-- 底部控制面板 -->
+  <section class="floating-panel control-panel" aria-label="曆算參數控制">
+    <div class="control-header">
+      <div id="telemetryStrip" class="telemetry-strip">
+        <div class="stat-item"><span class="stat-label">模擬年份</span><span id="statYear" class="stat-val sun">第 1 年</span></div>
+        <div class="stat-item"><span class="stat-label">累積天數</span><span id="statDays" class="stat-val">0.0 日</span></div>
+        <div class="stat-item"><span class="stat-label">太陽位置</span><span id="statSolarTerm" class="stat-val sun">冬至 (0°)</span></div>
+        <div class="stat-item"><span class="stat-label">朔望月序</span><span id="statLunarMonth" class="stat-val moon">第 1 月</span></div>
+        <div class="stat-item"><span class="stat-label">當月狀態</span><span id="statLeapStatus" class="stat-val ok">常月（含中氣）</span></div>
+      </div>
+      <button id="toggleControlBtn" class="btn btn-icon" type="button" title="收合或展開控制面板" aria-label="收合或展開控制面板">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+    </div>
+
+    <div id="controlBody" class="control-body">
+      <!-- 模式 1 & 2 共用時間軸控制 -->
+      <div id="timelineControls" class="control-row">
+        <button id="playPauseBtn" class="btn btn-primary" type="button">
+          <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <span id="playPauseText">播放</span>
+        </button>
+        <button id="prevYearBtn" class="btn" type="button">上一年</button>
+        <button id="nextYearBtn" class="btn" type="button">下一年</button>
+        <button id="speedBtn" class="btn" type="button">速度: 1x</button>
+        <div class="slider-group">
+          <label for="daySlider" class="slider-label">19年章歲進度</label>
+          <input id="daySlider" type="range" min="0" max="6939.69" step="0.5" value="0" />
+        </div>
+      </div>
+
+      <!-- 模式 2 專屬：無置閏 vs 七閏與手動試插閏月 -->
+      <div id="compareControls" class="control-row" style="display: none;">
+        <button id="compareAutoBtn" class="btn active" type="button">自動無中氣置閏</button>
+        <button id="compareNoLeapBtn" class="btn" type="button">純陰曆（無置閏）</button>
+        <button id="compareManualBtn" class="btn" type="button">手動試插閏月</button>
+        <button id="insertLeapBtn" class="btn btn-cyan" type="button" style="display: none;">+ 本年試插閏月</button>
+        <button id="removeLeapBtn" class="btn" type="button" style="display: none;">- 移除本年閏月</button>
+        <button id="resetManualBtn" class="btn" type="button" style="display: none;">重置手動設定</button>
+      </div>
+
+      <!-- 模式 3 專屬：連分數與自訂週期 -->
+      <div id="cfControls" class="control-row" style="display: none;">
+        <button class="btn cf-preset active" data-y="19" data-r="7" type="button">章歲 19年7閏</button>
+        <button class="btn cf-preset" data-y="8" data-r="3" type="button">古法 8年3閏</button>
+        <button class="btn cf-preset" data-y="3" data-r="1" type="button">粗略 3年1閏</button>
+        <button class="btn cf-preset" data-y="1" data-r="0" type="button">無置閏 1年0閏</button>
+        <div class="slider-group">
+          <label for="customYearsSlider" class="slider-label">自訂週期 <span id="customCycleText">19年 7閏</span></label>
+          <input id="customYearsSlider" type="range" min="1" max="30" step="1" value="19" />
+          <input id="customLeapsSlider" type="range" min="0" max="15" step="1" value="7" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 學習導覽 Modal -->
+  <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="guideModalTitle" class="modal-title">學習導覽：中國古代置閏法與章歲之奧秘</h2>
+        <button id="closeGuideBtn" class="modal-close-btn" type="button" aria-label="關閉學習導覽">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-section">
+          <h3>一、為何需要置閏？太陽與月亮的週期差</h3>
+          <p>中國傳統農曆是「陰陽合曆」：日期（初一朔日、十五望日）配合月亮盈虧，而季節農時（二十四節氣）則取決於太陽的回歸年。</p>
+          <div class="guide-formula">
+            1 回歸年 = 365.2422 日（12 個中氣，間隔約 30.43685 日）<br />
+            1 朔望月 = 29.53059 日 × 12 月 = 354.3671 日<br />
+            每年相差 = 365.2422 - 354.3671 = +10.8751 日
+          </div>
+          <p>若不置閏，春節每年會提早約 11 天，僅過 16 年就會從初春飄移到盛夏！</p>
+          <div class="guide-jump-row">
+            <button class="btn btn-primary guide-jump-btn" data-jump="orbital" type="button">前往「1. 陰陽合曆軌跡」</button>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h3>二、無中氣置閏法：如何決定哪個月是閏月？</h3>
+          <p>太陽平氣法將回歸年均分為 24 節氣，單數為「節氣」（如立春），雙數為「中氣」（如雨水、春分、冬至）。由於中氣間隔（30.44 日）比朔望月（29.53 日）多出約 0.91 日，中氣在農曆月份中的日期會逐月後移。</p>
+          <p>當某個朔望月完全落在兩個中氣之間、<strong>不包含任何中氣</strong>時，該月便定為上一個月的「閏月」（無中氣置閏法），藉此讓正月永遠錨定在立春與雨水附近。</p>
+          <div class="guide-jump-row">
+            <button class="btn btn-cyan guide-jump-btn" data-jump="compare" type="button">前往「2. 無置閏 vs 七閏」</button>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h3>三、十九年七閏（章歲）與連分數逼近</h3>
+          <p>每年多出的 10.875 日，換算成月份比例為 <code>365.2422 / 29.53059 ≈ 12.368266</code>。透過連分數展開，可依序得到越來越精確的有理逼近：</p>
+          <div class="guide-formula">
+            12 / 1（無置閏）→ 誤差 -10.88 日/年<br />
+            37 / 3（三年一閏）→ 3 年差 -3.09 日<br />
+            99 / 8（八年三閏）→ 8 年差 +1.59 日<br />
+            235 / 19（十九年七閏）→ 19 年僅差 +0.087 日（約 2 小時 5 分鐘！）
+          </div>
+          <p>中國春秋時期已掌握「十九年七閏」（稱為一「章」），與古希臘默冬（Meton）在西元前 432 年提出的 Metonic Cycle 不謀而合。</p>
+          <div class="guide-jump-row">
+            <button class="btn guide-jump-btn" data-jump="continuedFraction" type="button">前往「3. 連分數與誤差」</button>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h3>四、操作提示（滑鼠與觸控）</h3>
+          <p>畫布支援單指／滑鼠拖曳平移、雙指捏合縮放與滑鼠滾輪以游標為中心縮放；點選右上角「重置視角」可隨時平滑歸位。在「十九年軌跡」或「無置閏對比」中，可直接點擊年份列快速跳轉。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 天文常數與二十四節氣資料
+      // =========================================================================
+      const TROPICAL_YEAR = 365.2422;
+      const SYNODIC_MONTH = 29.53059;
+      const ZHONGQI_INTERVAL = TROPICAL_YEAR / 12; // 30.43685 日
+      const SOLAR_TERM_INTERVAL = TROPICAL_YEAR / 24; // 15.218425 日
+      const METONIC_YEARS = 19;
+      const METONIC_MONTHS = 235;
+      const METONIC_DAYS = METONIC_MONTHS * SYNODIC_MONTH; // 6939.68865 日
+      // 冬至起算微小偏移 (0.5 日)，確保第 1~19 章歲內恰有 228 個中氣與 7 個無中氣閏月
+      const ZHONGQI_OFFSET = 0.5;
+
+      // 從冬至 (0°) 開始依序排列之 24 節氣（偶數索引為中氣，奇數索引為節氣）
+      const SOLAR_TERMS = [
+        { name: '冬至', isZhongqi: true, deg: 0 },
+        { name: '小寒', isZhongqi: false, deg: 15 },
+        { name: '大寒', isZhongqi: true, deg: 30 },
+        { name: '立春', isZhongqi: false, deg: 45 },
+        { name: '雨水', isZhongqi: true, deg: 60 },
+        { name: '驚蟄', isZhongqi: false, deg: 75 },
+        { name: '春分', isZhongqi: true, deg: 90 },
+        { name: '清明', isZhongqi: false, deg: 105 },
+        { name: '穀雨', isZhongqi: true, deg: 120 },
+        { name: '立夏', isZhongqi: false, deg: 135 },
+        { name: '小滿', isZhongqi: true, deg: 150 },
+        { name: '芒種', isZhongqi: false, deg: 165 },
+        { name: '夏至', isZhongqi: true, deg: 180 },
+        { name: '小暑', isZhongqi: false, deg: 195 },
+        { name: '大暑', isZhongqi: true, deg: 210 },
+        { name: '立秋', isZhongqi: false, deg: 225 },
+        { name: '處暑', isZhongqi: true, deg: 240 },
+        { name: '白露', isZhongqi: false, deg: 255 },
+        { name: '秋分', isZhongqi: true, deg: 270 },
+        { name: '寒露', isZhongqi: false, deg: 285 },
+        { name: '霜降', isZhongqi: true, deg: 300 },
+        { name: '立冬', isZhongqi: false, deg: 315 },
+        { name: '小雪', isZhongqi: true, deg: 330 },
+        { name: '大雪', isZhongqi: false, deg: 345 }
+      ];
+
+      // 農曆月份名稱（自子月十一月起算，以對應冬至起點）
+      const LUNAR_MONTH_NAMES = [
+        '十一月', '十二月', '正月', '二月', '三月', '四月',
+        '五月', '六月', '七月', '八月', '九月', '十月'
+      ];
+
+      const CONVERGENTS = [
+        { label: '無置閏', ratio: '12 / 1', years: 1, leaps: 0, totalMonths: 12, color: '#fb7185' },
+        { label: '三年一閏', ratio: '37 / 3', years: 3, leaps: 1, totalMonths: 37, color: '#fbbf24' },
+        { label: '八年三閏', ratio: '99 / 8', years: 8, leaps: 3, totalMonths: 99, color: '#38bdf8' },
+        { label: '十九年七閏（章歲）', ratio: '235 / 19', years: 19, leaps: 7, totalMonths: 235, color: '#34d399' }
+      ];
+
+      // =========================================================================
+      // 2. DOM 參照預先宣告（避免 TDZ 錯誤）
+      // =========================================================================
+      const canvas = document.getElementById('simCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const toggleModePanelBtn = document.getElementById('toggleModePanelBtn');
+      const modeTabsContainer = document.getElementById('modeTabsContainer');
+      const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+
+      const openGuideBtn = document.getElementById('openGuideBtn');
+      const resetViewBtn = document.getElementById('resetViewBtn');
+      const toggleLabelsBtn = document.getElementById('toggleLabelsBtn');
+      const toggleGridBtn = document.getElementById('toggleGridBtn');
+      const toggleSoundBtn = document.getElementById('toggleSoundBtn');
+      const zoomReadout = document.getElementById('zoomReadout');
+
+      const statYear = document.getElementById('statYear');
+      const statDays = document.getElementById('statDays');
+      const statSolarTerm = document.getElementById('statSolarTerm');
+      const statLunarMonth = document.getElementById('statLunarMonth');
+      const statLeapStatus = document.getElementById('statLeapStatus');
+
+      const toggleControlBtn = document.getElementById('toggleControlBtn');
+      const controlBody = document.getElementById('controlBody');
+
+      const timelineControls = document.getElementById('timelineControls');
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const playIcon = document.getElementById('playIcon');
+      const playPauseText = document.getElementById('playPauseText');
+      const prevYearBtn = document.getElementById('prevYearBtn');
+      const nextYearBtn = document.getElementById('nextYearBtn');
+      const speedBtn = document.getElementById('speedBtn');
+      const daySlider = document.getElementById('daySlider');
+
+      const compareControls = document.getElementById('compareControls');
+      const compareAutoBtn = document.getElementById('compareAutoBtn');
+      const compareNoLeapBtn = document.getElementById('compareNoLeapBtn');
+      const compareManualBtn = document.getElementById('compareManualBtn');
+      const insertLeapBtn = document.getElementById('insertLeapBtn');
+      const removeLeapBtn = document.getElementById('removeLeapBtn');
+      const resetManualBtn = document.getElementById('resetManualBtn');
+
+      const cfControls = document.getElementById('cfControls');
+      const cfPresetButtons = Array.from(document.querySelectorAll('.cf-preset'));
+      const customYearsSlider = document.getElementById('customYearsSlider');
+      const customLeapsSlider = document.getElementById('customLeapsSlider');
+      const customCycleText = document.getElementById('customCycleText');
+
+      const guideModal = document.getElementById('guideModal');
+      const closeGuideBtn = document.getElementById('closeGuideBtn');
+      const guideJumpButtons = Array.from(document.querySelectorAll('.guide-jump-btn'));
+
+      // =========================================================================
+      // 3. 應用程式狀態與視口變換
+      // =========================================================================
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 0.25,
+        maxScale: 5.0
+      };
+
+      // 平滑歸位動畫目標
+      let resetAnim = null;
+
+      const state = {
+        mode: 'orbital', // 'orbital' | 'compare' | 'continuedFraction'
+        simDays: 0,
+        isPlaying: false,
+        speedMultiplier: 1, // 1, 5, 20
+        showLabels: true,
+        showGrid: true,
+        soundEnabled: true,
+        compareSubMode: 'auto', // 'auto' | 'noLeap' | 'manual'
+        manualLeapsPerYear: new Array(19).fill(0), // 手動在各年試插閏月數 (0 或 1)
+        customCycleYears: 19,
+        customCycleLeaps: 7,
+        cfHoverYear: 19,
+        lastTriggeredLeapMonthIdx: -1
+      };
+
+      const activePointers = new Map();
+      let pointerDragMode = null; // 'pan' | 'pinch' | 'scrub'
+      let lastPanPos = { x: 0, y: 0 };
+      let lastPinchDist = 0;
+      let lastPinchMid = { x: 0, y: 0 };
+      let pointerDownPos = { x: 0, y: 0 };
+      let hasMovedPointer = false;
+
+      let canvasWidth = 1280;
+      let canvasHeight = 720;
+      let dpr = 1;
+
+      // =========================================================================
+      // 4. Web Audio API 音效系統（首次互動解鎖）
+      // =========================================================================
+      let audioCtx = null;
+
+      function unlockAudio() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playChime(freq, duration = 0.14, type = 'sine', gainPeak = 0.06) {
+        if (!state.soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        try {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (_) {
+          // 忽略音訊播放例外
+        }
+      }
+
+      // =========================================================================
+      // 5. 曆算核心演算法：無中氣置閏與十九年數據預計算
+      // =========================================================================
+      const metonicMonths = [];
+      const metonicYearsSummary = [];
+
+      function buildMetonicCalendarData() {
+        metonicMonths.length = 0;
+        metonicYearsSummary.length = 0;
+
+        let regularMonthCounter = 0; // 0 = 十一月, 2 = 正月
+
+        for (let k = 0; k < METONIC_MONTHS; k++) {
+          const startDay = k * SYNODIC_MONTH;
+          const endDay = (k + 1) * SYNODIC_MONTH;
+
+          // 檢查此朔望月內是否包含中氣 (m * ZHONGQI_INTERVAL + ZHONGQI_OFFSET)
+          const firstZhongqiIdx = Math.ceil((startDay - ZHONGQI_OFFSET) / ZHONGQI_INTERVAL);
+          const zhongqiDay = firstZhongqiIdx * ZHONGQI_INTERVAL + ZHONGQI_OFFSET;
+          const hasZhongqi = zhongqiDay >= startDay && zhongqiDay < endDay;
+
+          let isLeap = false;
+          let monthLabel = '';
+          if (hasZhongqi) {
+            const nameIdx = regularMonthCounter % 12;
+            monthLabel = LUNAR_MONTH_NAMES[nameIdx];
+            regularMonthCounter++;
+          } else {
+            isLeap = true;
+            const prevNameIdx = (regularMonthCounter - 1 + 12) % 12;
+            monthLabel = '閏' + LUNAR_MONTH_NAMES[prevNameIdx];
+          }
+
+          const solarYearIdx = Math.min(18, Math.floor((startDay + SYNODIC_MONTH * 0.5) / TROPICAL_YEAR));
+
+          metonicMonths.push({
+            index: k,
+            startDay,
+            endDay,
+            hasZhongqi,
+            zhongqiDay: hasZhongqi ? zhongqiDay : null,
+            zhongqiName: hasZhongqi ? SOLAR_TERMS[(firstZhongqiIdx * 2) % 24].name : null,
+            isLeap,
+            label: monthLabel,
+            solarYearIdx
+          });
+        }
+
+        // 建立 19 年彙總（每年含 12 或 13 個朔望月）
+        let cursor = 0;
+        for (let y = 0; y < METONIC_YEARS; y++) {
+          const yearMonths = [];
+          // 每個章歲年從包含冬至或緊接前一年的月份開始，收集至下一個冬至月前
+          while (cursor < metonicMonths.length) {
+            const m = metonicMonths[cursor];
+            if (yearMonths.length >= 12 && m.label === '十一月') {
+              break;
+            }
+            yearMonths.push(m);
+            cursor++;
+            if (y < 18 && yearMonths.length >= 12 && cursor < metonicMonths.length && metonicMonths[cursor].label === '十一月') {
+              break;
+            }
+          }
+          const hasLeap = yearMonths.some(m => m.isLeap);
+          const leapMonth = yearMonths.find(m => m.isLeap) || null;
+          const zhengyue = yearMonths.find(m => m.label === '正月') || yearMonths[2] || yearMonths[0];
+          // 正月初一距離該年立春 (y * TROPICAL_YEAR + 45.655) 的天數差
+          const lichunDay = y * TROPICAL_YEAR + 3 * SOLAR_TERM_INTERVAL + ZHONGQI_OFFSET;
+          const zhengyueDrift = zhengyue ? zhengyue.startDay - lichunDay : 0;
+
+          metonicYearsSummary.push({
+            yearNumber: y + 1,
+            months: yearMonths,
+            hasLeap,
+            leapMonth,
+            zhengyueStartDay: zhengyue ? zhengyue.startDay : 0,
+            zhengyueDrift
+          });
+        }
+      }
+
+      function getSolarInfoAtDay(day) {
+        const normDay = ((day % TROPICAL_YEAR) + TROPICAL_YEAR) % TROPICAL_YEAR;
+        const deg = (normDay / TROPICAL_YEAR) * 360;
+        const termIdx = Math.floor(((normDay - ZHONGQI_OFFSET + TROPICAL_YEAR) % TROPICAL_YEAR) / SOLAR_TERM_INTERVAL) % 24;
+        const term = SOLAR_TERMS[termIdx];
+        return { deg, term, normDay };
+      }
+
+      function getLunarMonthAtDay(day) {
+        const clamped = Math.max(0, Math.min(METONIC_DAYS - 0.001, day));
+        const idx = Math.min(METONIC_MONTHS - 1, Math.floor(clamped / SYNODIC_MONTH));
+        const monthObj = metonicMonths[idx];
+        const phaseRatio = (clamped - monthObj.startDay) / SYNODIC_MONTH; // 0 = 朔, 0.5 = 望
+        return { monthObj, phaseRatio, idx };
+      }
+
+      // 計算手動試插閏月後各年的正月初一相對於立春的偏移
+      function computeManualZhengyueDrifts() {
+        const drifts = [];
+        let cumulativeMonths = 2; // 第 1 年正月在索引 2（十一月、十二月之後）
+        for (let y = 0; y < METONIC_YEARS; y++) {
+          const zhengyueDay = cumulativeMonths * SYNODIC_MONTH;
+          const lichunDay = y * TROPICAL_YEAR + 3 * SOLAR_TERM_INTERVAL + ZHONGQI_OFFSET;
+          drifts.push({
+            yearNumber: y + 1,
+            zhengyueDay,
+            drift: zhengyueDay - lichunDay,
+            hasManualLeap: state.manualLeapsPerYear[y] > 0
+          });
+          cumulativeMonths += 12 + state.manualLeapsPerYear[y];
+        }
+        return drifts;
+      }
+
+      // =========================================================================
+      // 6. 座標轉換與視口管理
+      // =========================================================================
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - canvasWidth * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - canvasHeight * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + canvasWidth * 0.5 + viewport.x,
+          y: wy * viewport.scale + canvasHeight * 0.5 + viewport.y
+        };
+      }
+
+      function getDefaultViewportForScreen() {
+        // 根據螢幕寬度自動微調初始縮放，確保手機與平板也能一眼看見完整內容
+        const baseWidth = 1040;
+        const baseHeight = 620;
+        const fitScale = Math.min(
+          1.05,
+          Math.max(0.45, Math.min((canvasWidth - 40) / baseWidth, (canvasHeight - 170) / baseHeight))
+        );
+        return { x: 0, y: -22, scale: fitScale };
+      }
+
+      function triggerResetView() {
+        const target = getDefaultViewportForScreen();
+        resetAnim = {
+          startX: viewport.x,
+          startY: viewport.y,
+          startScale: viewport.scale,
+          targetX: target.x,
+          targetY: target.y,
+          targetScale: target.scale,
+          progress: 0,
+          duration: 0.35
+        };
+        playChime(523.25, 0.12);
+      }
+
+      function updateZoomReadout() {
+        zoomReadout.textContent = Math.round(viewport.scale * 100) + '%';
+      }
+
+      function zoomAroundScreenPoint(sx, sy, newScale) {
+        const clampedScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, newScale));
+        const worldBefore = screenToWorld(sx, sy);
+        viewport.scale = clampedScale;
+        viewport.x = sx - canvasWidth * 0.5 - worldBefore.x * viewport.scale;
+        viewport.y = sy - canvasHeight * 0.5 - worldBefore.y * viewport.scale;
+        updateZoomReadout();
+      }
+
+      // =========================================================================
+      // 7. 畫布尺寸適配與 Pointer / Wheel 事件
+      // =========================================================================
+      function resizeCanvas() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvasWidth = window.innerWidth;
+        canvasHeight = window.innerHeight;
+        canvas.width = Math.round(canvasWidth * dpr);
+        canvas.height = Math.round(canvasHeight * dpr);
+        canvas.style.width = canvasWidth + 'px';
+        canvas.style.height = canvasHeight + 'px';
+      }
+
+      function handleCanvasClickAtWorld(wx, wy) {
+        if (state.mode === 'orbital') {
+          // 檢查是否點擊右側 19 年章歲條狀圖 (x: 110..480, y: -228..228)
+          if (wx >= 110 && wx <= 490 && wy >= -230 && wy <= 230) {
+            const rowHeight = 440 / 19;
+            const rowIdx = Math.floor((wy - (-220)) / rowHeight);
+            if (rowIdx >= 0 && rowIdx < 19) {
+              const targetYear = metonicYearsSummary[rowIdx];
+              state.simDays = targetYear.months[0].startDay;
+              daySlider.value = state.simDays.toFixed(1);
+              playChime(targetYear.hasLeap ? 659.25 : 440, 0.14);
+              updateTelemetry();
+            }
+          }
+        } else if (state.mode === 'compare') {
+          // 檢查是否點擊 19 年對比列 (x: -440..440, y: -215..105)
+          if (wx >= -440 && wx <= 440 && wy >= -215 && wy <= 115) {
+            const colW = 840 / 19;
+            const yrIdx = Math.floor((wx - (-410)) / colW);
+            if (yrIdx >= 0 && yrIdx < 19) {
+              const targetYear = metonicYearsSummary[yrIdx];
+              state.simDays = targetYear.months[0].startDay;
+              daySlider.value = state.simDays.toFixed(1);
+              playChime(523.25, 0.12);
+              updateTelemetry();
+            }
+          }
+        } else if (state.mode === 'continuedFraction') {
+          // 檢查是否點擊收斂分數卡片 (x: -470..-110, y: -200..200)
+          if (wx >= -470 && wx <= -100 && wy >= -190 && wy <= 190) {
+            const cardIdx = Math.floor((wy - (-185)) / 92);
+            if (cardIdx >= 0 && cardIdx < CONVERGENTS.length) {
+              const c = CONVERGENTS[cardIdx];
+              state.customCycleYears = c.years;
+              state.customCycleLeaps = c.leaps;
+              customYearsSlider.value = String(c.years);
+              customLeapsSlider.value = String(c.leaps);
+              updateCustomCycleText();
+              playChime(587.33, 0.12);
+            }
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        unlockAudio();
+        resetAnim = null;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          pointerDragMode = 'pan';
+          lastPanPos = { x: e.clientX, y: e.clientY };
+          pointerDownPos = { x: e.clientX, y: e.clientY };
+          hasMovedPointer = false;
+        } else if (activePointers.size === 2) {
+          pointerDragMode = 'pinch';
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && pointerDragMode === 'pan') {
+          const dx = e.clientX - lastPanPos.x;
+          const dy = e.clientY - lastPanPos.y;
+          if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) {
+            hasMovedPointer = true;
+          }
+          viewport.x += dx;
+          viewport.y += dy;
+          lastPanPos = { x: e.clientX, y: e.clientY };
+        } else if (activePointers.size === 2 && pointerDragMode === 'pinch') {
+          hasMovedPointer = true;
+          const pts = Array.from(activePointers.values());
+          const newDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const newMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+
+          // 先以兩指中心平移
+          viewport.x += newMid.x - lastPinchMid.x;
+          viewport.y += newMid.y - lastPinchMid.y;
+
+          // 再以兩指中心縮放
+          if (lastPinchDist > 5) {
+            const factor = newDist / lastPinchDist;
+            zoomAroundScreenPoint(newMid.x, newMid.y, viewport.scale * factor);
+          }
+
+          lastPinchDist = newDist;
+          lastPinchMid = newMid;
+        }
+
+        // 若在連分數模式且未拖曳，更新滑鼠懸停年份指標
+        if (state.mode === 'continuedFraction' && activePointers.size === 1 && !hasMovedPointer) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          if (w.x >= -40 && w.x <= 460 && w.y >= -180 && w.y <= 180) {
+            const yr = Math.round(((w.x - (-40)) / 500) * 40);
+            state.cfHoverYear = Math.max(0, Math.min(40, yr));
+          }
+        }
+      });
+
+      function onPointerEnd(e) {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.delete(e.pointerId);
+        }
+        if (activePointers.size === 0) {
+          if (!hasMovedPointer && pointerDragMode === 'pan') {
+            const worldPt = screenToWorld(e.clientX, e.clientY);
+            handleCanvasClickAtWorld(worldPt.x, worldPt.y);
+          }
+          pointerDragMode = null;
+        } else if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          pointerDragMode = 'pan';
+          lastPanPos = { x: remaining.x, y: remaining.y };
+        }
+      }
+
+      canvas.addEventListener('pointerup', onPointerEnd);
+      canvas.addEventListener('pointercancel', onPointerEnd);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        resetAnim = null;
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        zoomAroundScreenPoint(e.clientX, e.clientY, viewport.scale * factor);
+      }, { passive: false });
+
+      canvas.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+      });
+
+      // =========================================================================
+      // 8. UI 控制與互動邏輯
+      // =========================================================================
+      function switchMode(newMode) {
+        state.mode = newMode;
+        modeButtons.forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.mode === newMode);
+        });
+
+        timelineControls.style.display = newMode === 'continuedFraction' ? 'none' : 'flex';
+        compareControls.style.display = newMode === 'compare' ? 'flex' : 'none';
+        cfControls.style.display = newMode === 'continuedFraction' ? 'flex' : 'none';
+
+        if (newMode === 'continuedFraction' && state.isPlaying) {
+          togglePlayPause(false);
+        }
+
+        playChime(493.88, 0.1);
+        updateTelemetry();
+      }
+
+      function togglePlayPause(forceState) {
+        state.isPlaying = typeof forceState === 'boolean' ? forceState : !state.isPlaying;
+        playPauseText.textContent = state.isPlaying ? '暫停' : '播放';
+        playIcon.innerHTML = state.isPlaying
+          ? '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>'
+          : '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
+      }
+
+      function stepYear(delta) {
+        const currentSolarYear = Math.floor(state.simDays / TROPICAL_YEAR);
+        const nextSolarYear = Math.max(0, Math.min(18, currentSolarYear + delta));
+        state.simDays = nextSolarYear * TROPICAL_YEAR;
+        daySlider.value = state.simDays.toFixed(1);
+        playChime(delta > 0 ? 523.25 : 392.0, 0.1);
+        updateTelemetry();
+      }
+
+      function updateCompareSubModeUI() {
+        compareAutoBtn.classList.toggle('active', state.compareSubMode === 'auto');
+        compareNoLeapBtn.classList.toggle('active', state.compareSubMode === 'noLeap');
+        compareManualBtn.classList.toggle('active', state.compareSubMode === 'manual');
+
+        const isManual = state.compareSubMode === 'manual';
+        insertLeapBtn.style.display = isManual ? 'inline-flex' : 'none';
+        removeLeapBtn.style.display = isManual ? 'inline-flex' : 'none';
+        resetManualBtn.style.display = isManual ? 'inline-flex' : 'none';
+      }
+
+      function updateCustomCycleText() {
+        customCycleText.textContent = `${state.customCycleYears}年 ${state.customCycleLeaps}閏`;
+        cfPresetButtons.forEach(btn => {
+          const match = Number(btn.dataset.y) === state.customCycleYears && Number(btn.dataset.r) === state.customCycleLeaps;
+          btn.classList.toggle('active', match);
+        });
+      }
+
+      function updateTelemetry() {
+        const yearIdx = Math.min(19, Math.floor(state.simDays / TROPICAL_YEAR) + 1);
+        const solarInfo = getSolarInfoAtDay(state.simDays);
+        const lunarInfo = getLunarMonthAtDay(state.simDays);
+
+        statYear.textContent = `第 ${yearIdx} 年`;
+        statDays.textContent = `${state.simDays.toFixed(1)} 日`;
+        statSolarTerm.textContent = `${solarInfo.term.name} (${Math.round(solarInfo.deg)}°)`;
+        statLunarMonth.textContent = `${lunarInfo.monthObj.label} (第${lunarInfo.idx + 1}月)`;
+
+        if (lunarInfo.monthObj.isLeap) {
+          statLeapStatus.textContent = '無中氣・置為閏月';
+          statLeapStatus.className = 'stat-val leap';
+        } else {
+          statLeapStatus.textContent = `含中氣「${lunarInfo.monthObj.zhongqiName}」`;
+          statLeapStatus.className = 'stat-val ok';
+        }
+      }
+
+      function openGuideModal() {
+        // 開啟彈窗時清空拖曳與指標殘留狀態
+        activePointers.clear();
+        pointerDragMode = null;
+        guideModal.classList.add('open');
+        playChime(587.33, 0.12);
+      }
+
+      function closeGuideModal() {
+        guideModal.classList.remove('open');
+      }
+
+      // 事件綁定
+      modeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          unlockAudio();
+          switchMode(btn.dataset.mode);
+        });
+      });
+
+      toggleModePanelBtn.addEventListener('click', () => {
+        const collapsed = modeTabsContainer.classList.toggle('collapsed');
+        toggleModePanelBtn.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      toggleControlBtn.addEventListener('click', () => {
+        const collapsed = controlBody.classList.toggle('collapsed');
+        toggleControlBtn.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      openGuideBtn.addEventListener('click', () => {
+        unlockAudio();
+        openGuideModal();
+      });
+
+      closeGuideBtn.addEventListener('click', closeGuideModal);
+      guideModal.addEventListener('click', (e) => {
+        if (e.target === guideModal) closeGuideModal();
+      });
+
+      guideJumpButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetMode = btn.dataset.jump;
+          closeGuideModal();
+          switchMode(targetMode);
+        });
+      });
+
+      resetViewBtn.addEventListener('click', () => {
+        unlockAudio();
+        triggerResetView();
+      });
+
+      toggleLabelsBtn.addEventListener('click', () => {
+        state.showLabels = !state.showLabels;
+        toggleLabelsBtn.classList.toggle('active', state.showLabels);
+      });
+
+      toggleGridBtn.addEventListener('click', () => {
+        state.showGrid = !state.showGrid;
+        toggleGridBtn.classList.toggle('active', state.showGrid);
+      });
+
+      toggleSoundBtn.addEventListener('click', () => {
+        unlockAudio();
+        state.soundEnabled = !state.soundEnabled;
+        toggleSoundBtn.classList.toggle('active', state.soundEnabled);
+        if (state.soundEnabled) playChime(523.25, 0.1);
+      });
+
+      playPauseBtn.addEventListener('click', () => {
+        unlockAudio();
+        togglePlayPause();
+      });
+
+      prevYearBtn.addEventListener('click', () => {
+        unlockAudio();
+        stepYear(-1);
+      });
+
+      nextYearBtn.addEventListener('click', () => {
+        unlockAudio();
+        stepYear(1);
+      });
+
+      speedBtn.addEventListener('click', () => {
+        const speeds = [1, 5, 20];
+        const nextIdx = (speeds.indexOf(state.speedMultiplier) + 1) % speeds.length;
+        state.speedMultiplier = speeds[nextIdx];
+        speedBtn.textContent = `速度: ${state.speedMultiplier}x`;
+      });
+
+      daySlider.addEventListener('input', () => {
+        state.simDays = parseFloat(daySlider.value);
+        updateTelemetry();
+      });
+
+      compareAutoBtn.addEventListener('click', () => {
+        state.compareSubMode = 'auto';
+        updateCompareSubModeUI();
+      });
+      compareNoLeapBtn.addEventListener('click', () => {
+        state.compareSubMode = 'noLeap';
+        updateCompareSubModeUI();
+      });
+      compareManualBtn.addEventListener('click', () => {
+        state.compareSubMode = 'manual';
+        updateCompareSubModeUI();
+      });
+
+      insertLeapBtn.addEventListener('click', () => {
+        const yIdx = Math.min(18, Math.floor(state.simDays / TROPICAL_YEAR));
+        state.manualLeapsPerYear[yIdx] = 1;
+        playChime(659.25, 0.14);
+      });
+
+      removeLeapBtn.addEventListener('click', () => {
+        const yIdx = Math.min(18, Math.floor(state.simDays / TROPICAL_YEAR));
+        state.manualLeapsPerYear[yIdx] = 0;
+        playChime(392.0, 0.12);
+      });
+
+      resetManualBtn.addEventListener('click', () => {
+        state.manualLeapsPerYear.fill(0);
+        playChime(440, 0.12);
+      });
+
+      cfPresetButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.customCycleYears = Number(btn.dataset.y);
+          state.customCycleLeaps = Number(btn.dataset.r);
+          customYearsSlider.value = String(state.customCycleYears);
+          customLeapsSlider.value = String(state.customCycleLeaps);
+          updateCustomCycleText();
+          playChime(523.25, 0.1);
+        });
+      });
+
+      customYearsSlider.addEventListener('input', () => {
+        state.customCycleYears = Number(customYearsSlider.value);
+        updateCustomCycleText();
+      });
+
+      customLeapsSlider.addEventListener('input', () => {
+        state.customCycleLeaps = Number(customLeapsSlider.value);
+        updateCustomCycleText();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        unlockAudio();
+        if (e.key === 'Escape' && guideModal.classList.contains('open')) {
+          closeGuideModal();
+        } else if (e.key === ' ' && !guideModal.classList.contains('open') && state.mode !== 'continuedFraction') {
+          e.preventDefault();
+          togglePlayPause();
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // =========================================================================
+      // 9. 主更新迴圈 update(dt)
+      // =========================================================================
+      function update(dt) {
+        // 視口平滑重置動畫
+        if (resetAnim) {
+          resetAnim.progress += dt / resetAnim.duration;
+          const t = Math.min(1, resetAnim.progress);
+          const ease = 1 - Math.pow(1 - t, 3);
+          viewport.x = resetAnim.startX + (resetAnim.targetX - resetAnim.startX) * ease;
+          viewport.y = resetAnim.startY + (resetAnim.targetY - resetAnim.startY) * ease;
+          viewport.scale = resetAnim.startScale + (resetAnim.targetScale - resetAnim.startScale) * ease;
+          updateZoomReadout();
+          if (t >= 1) resetAnim = null;
+        }
+
+        // 時間推進（每秒基礎推進 18 天 × 倍率）
+        if (state.isPlaying && state.mode !== 'continuedFraction') {
+          state.simDays += dt * 18 * state.speedMultiplier;
+          if (state.simDays >= METONIC_DAYS) {
+            state.simDays = state.simDays % METONIC_DAYS;
+            state.lastTriggeredLeapMonthIdx = -1;
+          }
+          daySlider.value = state.simDays.toFixed(1);
+
+          const lunarInfo = getLunarMonthAtDay(state.simDays);
+          if (lunarInfo.monthObj.isLeap && lunarInfo.idx !== state.lastTriggeredLeapMonthIdx) {
+            state.lastTriggeredLeapMonthIdx = lunarInfo.idx;
+            playChime(783.99, 0.18, 'triangle', 0.05);
+          }
+
+          updateTelemetry();
+        }
+      }
+
+      // =========================================================================
+      // 10. 繪圖輔助函式
+      // =========================================================================
+      function drawBackgroundGrid() {
+        if (!state.showGrid) return;
+        const step = 60;
+        const topLeft = screenToWorld(0, 0);
+        const bottomRight = screenToWorld(canvasWidth, canvasHeight);
+
+        const startX = Math.floor(topLeft.x / step) * step;
+        const endX = Math.ceil(bottomRight.x / step) * step;
+        const startY = Math.floor(topLeft.y / step) * step;
+        const endY = Math.ceil(bottomRight.y / step) * step;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+        ctx.lineWidth = 1 / viewport.scale;
+        ctx.beginPath();
+        for (let x = startX; x <= endX; x += step) {
+          ctx.moveTo(x, startY);
+          ctx.lineTo(x, endY);
+        }
+        for (let y = startY; y <= endY; y += step) {
+          ctx.moveTo(startX, y);
+          ctx.lineTo(endX, y);
+        }
+        ctx.stroke();
+
+        // 世界原點十字準星
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(-20, 0);
+        ctx.lineTo(20, 0);
+        ctx.moveTo(0, -20);
+        ctx.lineTo(0, 20);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawMoonPhaseDisc(cx, cy, r, phaseRatio) {
+        // phaseRatio: 0=朔(全暗), 0.5=望(全亮)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 簡化月相亮面繪製
+        const angle = phaseRatio * Math.PI * 2;
+        const cosA = Math.cos(angle);
+        ctx.beginPath();
+        if (phaseRatio <= 0.5) {
+          // 朔 -> 望：右側亮
+          ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2, false);
+          ctx.ellipse(cx, cy, Math.abs(r * cosA), r, 0, Math.PI / 2, -Math.PI / 2, cosA < 0);
+        } else {
+          // 望 -> 晦：左側亮
+          ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2, false);
+          ctx.ellipse(cx, cy, Math.abs(r * cosA), r, 0, -Math.PI / 2, Math.PI / 2, cosA < 0);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#bae6fd';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 11. 模式一繪製：陰陽合曆對齊模擬（19年軌跡）
+      // =========================================================================
+      function renderOrbitalMode() {
+        const cx = -210;
+        const cy = 0;
+        const outerR = 205;
+        const innerR = 135;
+
+        const solarInfo = getSolarInfoAtDay(state.simDays);
+        const lunarInfo = getLunarMonthAtDay(state.simDays);
+        const currentYearIdx = Math.min(18, Math.floor(state.simDays / TROPICAL_YEAR));
+
+        // 1. 季節色帶外環
+        const seasons = [
+          { label: '冬', startDeg: -45, endDeg: 45, color: 'rgba(56, 189, 248, 0.16)' },
+          { label: '春', startDeg: 45, endDeg: 135, color: 'rgba(52, 211, 153, 0.16)' },
+          { label: '夏', startDeg: 135, endDeg: 225, color: 'rgba(251, 113, 133, 0.16)' },
+          { label: '秋', startDeg: 225, endDeg: 315, color: 'rgba(245, 158, 11, 0.16)' }
+        ];
+        seasons.forEach(s => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, ((s.startDeg - 90) * Math.PI) / 180, ((s.endDeg - 90) * Math.PI) / 180);
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 22;
+          ctx.stroke();
+        });
+
+        // 2. 太陽回歸年軌道與 24 節氣刻度
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        SOLAR_TERMS.forEach((t) => {
+          const rad = ((t.deg - 90) * Math.PI) / 180;
+          const r1 = t.isZhongqi ? outerR - 10 : outerR - 5;
+          const r2 = t.isZhongqi ? outerR + 10 : outerR + 5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(rad) * r1, cy + Math.sin(rad) * r1);
+          ctx.lineTo(cx + Math.cos(rad) * r2, cy + Math.sin(rad) * r2);
+          ctx.strokeStyle = t.isZhongqi ? '#fbbf24' : 'rgba(148, 163, 184, 0.55)';
+          ctx.lineWidth = t.isZhongqi ? 2.2 : 1;
+          ctx.stroke();
+
+          if (state.showLabels && (t.isZhongqi || t.name === '立春')) {
+            const lr = outerR + 26;
+            ctx.fillStyle = t.name === '立春' ? '#34d399' : (t.isZhongqi ? '#fde68a' : '#94a3b8');
+            ctx.font = t.isZhongqi ? '600 12px sans-serif' : '11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(t.name, cx + Math.cos(rad) * lr, cy + Math.sin(rad) * lr);
+          }
+        });
+
+        // 3. 太陰朔望月軌道
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 太陽位置指針
+        const sunRad = ((solarInfo.deg - 90) * Math.PI) / 180;
+        const sunX = cx + Math.cos(sunRad) * outerR;
+        const sunY = cy + Math.sin(sunRad) * outerR;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(sunX, sunY);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 月亮相對太陽之朔望相角（相對於太陽多繞一圈）
+        const moonWorldDeg = solarInfo.deg + lunarInfo.phaseRatio * 360;
+        const moonRad = ((moonWorldDeg - 90) * Math.PI) / 180;
+        const moonX = cx + Math.cos(moonRad) * innerR;
+        const moonY = cy + Math.sin(moonRad) * innerR;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(moonX, moonY);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+        ctx.stroke();
+
+        drawMoonPhaseDisc(moonX, moonY, 11, lunarInfo.phaseRatio);
+
+        // 中心月相與當前章歲資訊
+        drawMoonPhaseDisc(cx, cy - 18, 34, lunarInfo.phaseRatio);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '700 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(lunarInfo.monthObj.label, cx, cy + 36);
+        ctx.font = '12px sans-serif';
+        ctx.fillStyle = lunarInfo.monthObj.isLeap ? '#fb7185' : '#94a3b8';
+        ctx.fillText(
+          lunarInfo.monthObj.isLeap ? '無中氣 → 置閏' : `中氣：${lunarInfo.monthObj.zhongqiName}`,
+          cx,
+          cy + 56
+        );
+
+        // 4. 右側：十九年七閏章歲矩陣 (x: 110..485, y: -220..220)
+        const matX = 110;
+        const matY = -220;
+        const matW = 375;
+        const rowH = 440 / 19;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(matX - 14, matY - 34, matW + 28, 490, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 14px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('十九年七閏（章歲）月份分佈表（點擊跳轉年份）', matX, matY - 12);
+
+        const cellW = (matW - 46) / 13;
+
+        metonicYearsSummary.forEach((yr, rIdx) => {
+          const yPos = matY + rIdx * rowH;
+          const isCurrentYear = rIdx === currentYearIdx;
+
+          if (isCurrentYear) {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+            ctx.fillRect(matX - 6, yPos + 1, matW + 12, rowH - 2);
+          }
+
+          ctx.fillStyle = isCurrentYear ? '#fde68a' : '#94a3b8';
+          ctx.font = isCurrentYear ? '700 11px sans-serif' : '11px sans-serif';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`第${yr.yearNumber}年`, matX + 38, yPos + rowH * 0.5);
+
+          yr.months.forEach((m, cIdx) => {
+            const bx = matX + 46 + cIdx * cellW;
+            const by = yPos + 3;
+            const bw = cellW - 2.5;
+            const bh = rowH - 6;
+
+            const isCurrentMonth = m.index === lunarInfo.idx;
+            if (m.isLeap) {
+              ctx.fillStyle = isCurrentMonth ? '#fb7185' : 'rgba(251, 113, 133, 0.72)';
+            } else {
+              ctx.fillStyle = isCurrentMonth ? '#38bdf8' : 'rgba(51, 65, 85, 0.85)';
+            }
+            ctx.fillRect(bx, by, bw, bh);
+
+            if (isCurrentMonth) {
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(bx, by, bw, bh);
+            }
+
+            if (state.showLabels && m.isLeap) {
+              ctx.fillStyle = '#ffffff';
+              ctx.font = '700 9.5px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('閏', bx + bw * 0.5, by + bh * 0.5 + 0.5);
+            }
+          });
+        });
+      }
+
+      // =========================================================================
+      // 12. 模式二繪製：不置閏 vs 十九年七閏對比
+      // =========================================================================
+      function renderCompareMode() {
+        const leftX = -410;
+        const chartW = 840;
+        const colW = chartW / 19;
+        const currentYearIdx = Math.min(18, Math.floor(state.simDays / TROPICAL_YEAR));
+
+        // 標題區
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 16px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('正月初一（春節）相對於「立春」之季節漂移對比（第 1 年 ～ 第 19 年）', leftX, -238);
+
+        // 繪製兩條對比軌道：上方為無置閏，下方為十九年七閏 / 手動試插
+        const tracks = [
+          {
+            title: '對照組：無置閏（純陰曆，每年 354.37 日，年少 10.88 日）',
+            yBase: -135,
+            highlight: state.compareSubMode === 'noLeap',
+            getDrift: (y) => {
+              // 第 y 年第 13*0 + 12*y + 2 個月為該年正月（不置閏）
+              const zhengyueDay = (y * 12 + 2) * SYNODIC_MONTH;
+              const lichunDay = y * TROPICAL_YEAR + 3 * SOLAR_TERM_INTERVAL + ZHONGQI_OFFSET;
+              return zhengyueDay - lichunDay;
+            },
+            color: '#fb7185'
+          },
+          {
+            title: state.compareSubMode === 'manual'
+              ? '實驗組：手動試插閏月（觀察春節回正效果）'
+              : '實驗組：無中氣置閏法（十九年七閏，春節錨定立春 ±15 日內）',
+            yBase: 25,
+            highlight: state.compareSubMode !== 'noLeap',
+            getDrift: (y) => {
+              if (state.compareSubMode === 'manual') {
+                return computeManualZhengyueDrifts()[y].drift;
+              }
+              return metonicYearsSummary[y].zhengyueDrift;
+            },
+            color: '#34d399'
+          }
+        ];
+
+        const manualDrifts = state.compareSubMode === 'manual' ? computeManualZhengyueDrifts() : null;
+
+        tracks.forEach((tr) => {
+          ctx.fillStyle = tr.highlight ? '#f8fafc' : '#94a3b8';
+          ctx.font = '700 13px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(tr.title, leftX, tr.yBase - 68);
+
+          // 立春基準線 (0 日偏移)
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(leftX, tr.yBase);
+          ctx.lineTo(leftX + chartW, tr.yBase);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (state.showLabels) {
+            ctx.fillStyle = '#34d399';
+            ctx.font = '11px sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('立春 (0日)', leftX - 8, tr.yBase + 4);
+          }
+
+          // 繪製 19 年折線與節點
+          ctx.beginPath();
+          for (let y = 0; y < 19; y++) {
+            const px = leftX + (y + 0.5) * colW;
+            const driftDays = tr.getDrift(y);
+            // 每 10 日約 2.5 px（範圍 -210 日 ~ +30 日）
+            const py = tr.yBase - driftDays * 0.28;
+            if (y === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = tr.color;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          for (let y = 0; y < 19; y++) {
+            const px = leftX + (y + 0.5) * colW;
+            const driftDays = tr.getDrift(y);
+            const py = tr.yBase - driftDays * 0.28;
+            const isCurr = y === currentYearIdx;
+
+            const hasLeapMarker = tr.color === '#34d399' && (
+              state.compareSubMode === 'manual'
+                ? manualDrifts[y].hasManualLeap
+                : metonicYearsSummary[y].hasLeap
+            );
+
+            ctx.beginPath();
+            ctx.arc(px, py, isCurr ? 6.5 : 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = hasLeapMarker ? '#f59e0b' : tr.color;
+            ctx.fill();
+            if (isCurr) {
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }
+
+            if (state.showLabels && (isCurr || y % 3 === 0 || hasLeapMarker)) {
+              ctx.fillStyle = isCurr ? '#fef3c7' : '#cbd5e1';
+              ctx.font = isCurr ? '700 11px sans-serif' : '10px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText(`${driftDays >= 0 ? '+' : ''}${Math.round(driftDays)}日`, px, py - 12);
+            }
+          }
+        });
+
+        // 年份X軸標籤
+        for (let y = 0; y < 19; y++) {
+          const px = leftX + (y + 0.5) * colW;
+          const isCurr = y === currentYearIdx;
+          ctx.fillStyle = isCurr ? '#f59e0b' : '#64748b';
+          ctx.font = isCurr ? '700 11px sans-serif' : '10.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${y + 1}年`, px, 108);
+        }
+
+        // 下方放大鏡：檢視當前選中年份的「無中氣置閏」中氣與朔望月對齊細節
+        const yrSummary = metonicYearsSummary[currentYearIdx];
+        const detailY = 145;
+        const firstMonthStart = yrSummary.months[0].startDay;
+        const lastMonthEnd = yrSummary.months[yrSummary.months.length - 1].endDay;
+        const totalSpan = lastMonthEnd - firstMonthStart;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.beginPath();
+        ctx.roundRect(leftX, detailY - 12, chartW, 102, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '700 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `第 ${yrSummary.yearNumber} 年朔望月與中氣對照放大檢視${yrSummary.hasLeap ? `（本年含 ${yrSummary.leapMonth.label}）` : '（本年無閏月）'}`,
+          leftX + 14,
+          detailY + 10
+        );
+
+        const barX = leftX + 14;
+        const barW = chartW - 28;
+        const barY = detailY + 34;
+        const barH = 34;
+
+        yrSummary.months.forEach((m) => {
+          const x1 = barX + ((m.startDay - firstMonthStart) / totalSpan) * barW;
+          const x2 = barX + ((m.endDay - firstMonthStart) / totalSpan) * barW;
+          ctx.fillStyle = m.isLeap ? 'rgba(251, 113, 133, 0.78)' : 'rgba(56, 189, 248, 0.25)';
+          ctx.fillRect(x1 + 1, barY, x2 - x1 - 2, barH);
+          ctx.strokeStyle = m.isLeap ? '#fb7185' : 'rgba(56, 189, 248, 0.55)';
+          ctx.strokeRect(x1 + 1, barY, x2 - x1 - 2, barH);
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = m.isLeap ? '700 11px sans-serif' : '10.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(m.label, (x1 + x2) * 0.5, barY + barH * 0.5 + 4);
+
+          // 標出中氣垂直線
+          if (m.hasZhongqi && m.zhongqiDay !== null) {
+            const zx = barX + ((m.zhongqiDay - firstMonthStart) / totalSpan) * barW;
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(zx, barY - 6);
+            ctx.lineTo(zx, barY + barH + 6);
+            ctx.stroke();
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#fbbf24';
+              ctx.font = '10px sans-serif';
+              ctx.fillText(m.zhongqiName, zx, barY + barH + 17);
+            }
+          }
+        });
+      }
+
+      // =========================================================================
+      // 13. 模式三繪製：連分數逼近與誤差分析
+      // =========================================================================
+      function renderContinuedFractionMode() {
+        // 左側：連分數收斂階梯卡片 (x: -470..-110)
+        const cardX = -470;
+        const cardW = 350;
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 15px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('連分數展開：365.2422 / 29.53059 ≈ 12.368266', cardX, -215);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('[12; 2, 1, 2, 1, 1, 17, ...]（點擊卡片套用至右側曲線）', cardX, -195);
+
+        CONVERGENTS.forEach((c, idx) => {
+          const cy = -180 + idx * 92;
+          const isSelected = state.customCycleYears === c.years && state.customCycleLeaps === c.leaps;
+
+          ctx.fillStyle = isSelected ? 'rgba(30, 41, 59, 0.95)' : 'rgba(15, 23, 42, 0.72)';
+          ctx.strokeStyle = isSelected ? c.color : 'rgba(148, 163, 184, 0.24)';
+          ctx.lineWidth = isSelected ? 2 : 1;
+          ctx.beginPath();
+          ctx.roundRect(cardX, cy, cardW, 78, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          const cycleDrift = c.totalMonths * SYNODIC_MONTH - c.years * TROPICAL_YEAR;
+          const annualDrift = cycleDrift / c.years;
+
+          ctx.fillStyle = c.color;
+          ctx.font = '700 14px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(`${c.label}（${c.ratio}）`, cardX + 14, cy + 25);
+
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '12px sans-serif';
+          ctx.fillText(
+            `週期誤差：${cycleDrift >= 0 ? '+' : ''}${cycleDrift.toFixed(4)} 日 / ${c.years} 年`,
+            cardX + 14,
+            cy + 47
+          );
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(
+            `平均年誤差：${annualDrift >= 0 ? '+' : ''}${annualDrift.toFixed(4)} 日/年`,
+            cardX + 14,
+            cy + 65
+          );
+        });
+
+        // 右側：累積日誤差曲線圖 (x: -40..460, y: -180..180)
+        const plotX = -40;
+        const plotW = 500;
+        const plotTop = -180;
+        const plotH = 360;
+        const zeroY = 0;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(plotX - 45, plotTop - 40, plotW + 70, plotH + 95, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 14px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('0 ～ 40 年累積天數誤差（陰曆累積日數 - 回歸年累積日數）', plotX, plotTop - 16);
+
+        // 零誤差基準線
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(plotX, zeroY);
+        ctx.lineTo(plotX + plotW, zeroY);
+        ctx.stroke();
+
+        // Y 軸刻度 (-60 日 ~ +60 日，1 日 = 2.8 px)
+        const yScale = 2.8;
+        [-50, -25, 0, 25, 50].forEach(d => {
+          const yy = zeroY - d * yScale;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+          ctx.beginPath();
+          ctx.moveTo(plotX, yy);
+          ctx.lineTo(plotX + plotW, yy);
+          ctx.stroke();
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '11px sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(`${d > 0 ? '+' : ''}${d}日`, plotX - 8, yy + 4);
+        });
+
+        // 繪製各收斂分數曲線 + 自訂週期曲線
+        const curves = [
+          ...CONVERGENTS.map(c => ({
+            name: c.label,
+            rate: (c.totalMonths * SYNODIC_MONTH - c.years * TROPICAL_YEAR) / c.years,
+            color: c.color,
+            width: 2
+          })),
+          {
+            name: `自訂 (${state.customCycleYears}年${state.customCycleLeaps}閏)`,
+            rate: ((state.customCycleYears * 12 + state.customCycleLeaps) * SYNODIC_MONTH - state.customCycleYears * TROPICAL_YEAR) / state.customCycleYears,
+            color: '#ffffff',
+            width: 3,
+            dashed: true
+          }
+        ];
+
+        curves.forEach(cv => {
+          ctx.save();
+          ctx.strokeStyle = cv.color;
+          ctx.lineWidth = cv.width;
+          if (cv.dashed) ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          for (let yr = 0; yr <= 40; yr++) {
+            const px = plotX + (yr / 40) * plotW;
+            const errDays = Math.max(-62, Math.min(62, yr * cv.rate));
+            const py = zeroY - errDays * yScale;
+            if (yr === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // 垂直懸停指示線
+        const hx = plotX + (state.cfHoverYear / 40) * plotW;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(hx, plotTop);
+        ctx.lineTo(hx, plotTop + plotH);
+        ctx.stroke();
+
+        // X 軸年份標籤
+        for (let yr = 0; yr <= 40; yr += 5) {
+          const px = plotX + (yr / 40) * plotW;
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${yr}年`, px, plotTop + plotH + 20);
+        }
+
+        // 懸停數值摘要
+        const customRate = curves[curves.length - 1].rate;
+        const hoverErr = state.cfHoverYear * customRate;
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '700 12.5px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `第 ${state.cfHoverYear} 年時「${state.customCycleYears}年${state.customCycleLeaps}閏」累積誤差：${hoverErr >= 0 ? '+' : ''}${hoverErr.toFixed(3)} 日（約 ${(hoverErr * 24).toFixed(1)} 小時）`,
+          plotX,
+          plotTop + plotH + 42
+        );
+      }
+
+      // =========================================================================
+      // 14. 主繪製函式 render()
+      // =========================================================================
+      function render() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 清除背景
+        ctx.fillStyle = '#070b14';
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+        // 套用視口變換
+        ctx.translate(canvasWidth * 0.5 + viewport.x, canvasHeight * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        drawBackgroundGrid();
+
+        if (state.mode === 'orbital') {
+          renderOrbitalMode();
+        } else if (state.mode === 'compare') {
+          renderCompareMode();
+        } else if (state.mode === 'continuedFraction') {
+          renderContinuedFractionMode();
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 15. 主迴圈與初始化
+      // =========================================================================
+      let lastFrameTime = performance.now();
+
+      function mainLoop(now) {
+        const rawDt = (now - lastFrameTime) / 1000;
+        lastFrameTime = now;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+        update(dt);
+        render();
+
+        requestAnimationFrame(mainLoop);
+      }
+
+      function init() {
+        buildMetonicCalendarData();
+        resizeCanvas();
+        const defVp = getDefaultViewportForScreen();
+        viewport.x = defVp.x;
+        viewport.y = defVp.y;
+        viewport.scale = defVp.scale;
+        updateZoomReadout();
+        updateCompareSubModeUI();
+        updateCustomCycleText();
+        updateTelemetry();
+        requestAnimationFrame(mainLoop);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
