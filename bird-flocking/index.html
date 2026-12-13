@@ -1,0 +1,1742 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>空中鳥群湧現模擬器 — 300 隻飛鳥的群聚飛行</title>
+  <style>
+    :root {
+      --panel-bg: rgba(15, 23, 42, 0.76);
+      --panel-border: rgba(255, 255, 255, 0.16);
+      --panel-text: #f1f5f9;
+      --panel-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --danger: #f43f5e;
+      --success: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      color: var(--panel-text);
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #skyCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #skyCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    #skyCanvas.mode-attract,
+    #skyCanvas.mode-repel {
+      cursor: crosshair;
+    }
+
+    /* 頂部資訊列 */
+    .hud-top {
+      position: absolute;
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .title-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      max-width: min(360px, 64vw);
+    }
+
+    .title-card h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.3;
+    }
+
+    .title-card p {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--panel-muted);
+      line-height: 1.35;
+    }
+
+    .stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12px;
+    }
+
+    .stat-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .stat-label {
+      color: var(--panel-muted);
+    }
+
+    .stat-value {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+    }
+
+    .stat-value.high {
+      color: var(--success);
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .icon-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--panel-text);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(30, 41, 59, 0.9);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.96);
+    }
+
+    .icon-btn.primary {
+      background: rgba(2, 132, 199, 0.85);
+      border-color: rgba(56, 189, 248, 0.6);
+    }
+
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 控制面板 */
+    .control-panel {
+      position: absolute;
+      right: calc(12px + var(--safe-right));
+      bottom: calc(12px + var(--safe-bottom));
+      width: min(330px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 110px - var(--safe-top) - var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+
+    .control-panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px 6px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      min-height: 48px;
+    }
+
+    .control-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .collapse-btn {
+      min-width: 44px;
+      min-height: 44px;
+      border: none;
+      background: transparent;
+      color: var(--panel-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .collapse-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .collapse-btn svg {
+      width: 20px;
+      height: 20px;
+      transition: transform 0.2s ease;
+    }
+
+    .control-panel.collapsed .collapse-btn svg {
+      transform: rotate(180deg);
+    }
+
+    .panel-body {
+      padding: 12px 14px 14px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--panel-muted);
+      margin-bottom: 6px;
+    }
+
+    /* 互動模式切換 */
+    .mode-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .mode-btn {
+      min-height: 44px;
+      padding: 6px 4px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--panel-text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all 0.15s ease;
+    }
+
+    .mode-btn.active {
+      background: var(--accent-strong);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .mode-btn.active-danger {
+      background: rgba(225, 29, 72, 0.85);
+      border-color: #fb7185;
+      color: #ffffff;
+    }
+
+    /* 滑桿控制 */
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+
+    .slider-name {
+      color: var(--panel-text);
+      font-weight: 500;
+    }
+
+    .slider-val {
+      color: var(--accent);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 36px;
+      background: transparent;
+      cursor: pointer;
+      margin: 0;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      margin-top: -9px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+
+    /* 開關列 */
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .toggle-item {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      transition: background 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.2s ease;
+    }
+
+    .toggle-item input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-item input:checked + .toggle-switch {
+      background: var(--accent-strong);
+    }
+
+    .toggle-item input:checked + .toggle-switch::after {
+      transform: translateX(20px);
+    }
+
+    /* 底部操作鈕 */
+    .panel-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    .action-btn {
+      min-height: 44px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--panel-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .action-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .action-btn.highlight {
+      background: rgba(2, 132, 199, 0.8);
+      border-color: var(--accent);
+    }
+
+    /* 天空主題按鈕 */
+    .sky-presets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .sky-btn {
+      min-height: 44px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--panel-text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .sky-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.22);
+      color: #ffffff;
+    }
+
+    /* 左下角焦點鳥圖例提示 */
+    .legend-chip {
+      position: absolute;
+      left: calc(12px + var(--safe-left));
+      bottom: calc(12px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--panel-text);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: none;
+      z-index: 9;
+      max-width: 240px;
+    }
+
+    .legend-chip.hidden {
+      display: none;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 640px) {
+      .title-card p {
+        display: none;
+      }
+      .legend-chip {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="skyCanvas"></canvas>
+
+    <!-- 頂部資訊與快捷按鈕 -->
+    <div class="hud-top">
+      <div class="title-card">
+        <h1>空中鳥群湧現模擬器</h1>
+        <p>每隻鳥僅觀察鄰近同伴的動向，透過分離、對齊與凝聚湧現出壯觀的群飛。</p>
+        <div class="stats-row">
+          <div class="stat-item">
+            <span class="stat-label">鳥隻數</span>
+            <span class="stat-value" id="statCount">300</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">群飛同步率</span>
+            <span class="stat-value" id="statOrder">0%</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">縮放</span>
+            <span class="stat-value" id="statZoom">1.0x</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button class="icon-btn" id="btnPause" type="button" title="暫停或繼續模擬">
+          <svg id="iconPause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="8" y1="5" x2="8" y2="19"></line>
+            <line x1="16" y1="5" x2="16" y2="19"></line>
+          </svg>
+          <svg id="iconPlay" style="display:none" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="7,5 20,12 7,19"></polygon>
+          </svg>
+          <span id="pauseText">暫停</span>
+        </button>
+
+        <button class="icon-btn primary" id="btnResetView" type="button" title="重置視角至預設位置與倍率">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <polyline points="3 3 3 8 8 8"></polyline>
+          </svg>
+          <span>重置視角</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 左下角觀察提示 -->
+    <div class="legend-chip" id="legendChip">
+      <div class="legend-row">
+        <span class="dot" style="background:#f59e0b"></span>
+        <span>焦點觀察鳥（點擊任一隻鳥可切換）</span>
+      </div>
+      <div class="legend-row">
+        <span class="dot" style="background:#38bdf8"></span>
+        <span>視野內的鄰居（共同影響方向）</span>
+      </div>
+      <div class="legend-row">
+        <span class="dot" style="background:#f43f5e"></span>
+        <span>過近鄰居（觸發分離閃避）</span>
+      </div>
+    </div>
+
+    <!-- 可收合控制面板 -->
+    <aside class="control-panel" id="controlPanel">
+      <div class="panel-header">
+        <span class="panel-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <circle cx="4" cy="12" r="2"></circle>
+            <circle cx="12" cy="10" r="2"></circle>
+            <circle cx="20" cy="14" r="2"></circle>
+          </svg>
+          群飛參數控制
+        </span>
+        <button class="collapse-btn" id="btnCollapse" type="button" aria-label="收合或展開控制面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="panel-body">
+        <div>
+          <div class="section-label">畫布互動模式</div>
+          <div class="mode-group">
+            <button class="mode-btn active" data-mode="pan" type="button">瀏覽 / 點鳥</button>
+            <button class="mode-btn" data-mode="attract" type="button">引導聚合</button>
+            <button class="mode-btn" data-mode="repel" type="button">驚擾驅散</button>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span class="slider-name">鳥隻數量</span>
+            <span class="slider-val" id="valCount">300</span>
+          </div>
+          <input type="range" id="rngCount" min="50" max="600" step="10" value="300" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span class="slider-name">觀察鄰居半徑</span>
+            <span class="slider-val" id="valPerception">95</span>
+          </div>
+          <input type="range" id="rngPerception" min="35" max="180" step="5" value="95" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span class="slider-name">方向對齊（跟隨鄰居）</span>
+            <span class="slider-val" id="valAlign">1.35</span>
+          </div>
+          <input type="range" id="rngAlign" min="0" max="3" step="0.05" value="1.35" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span class="slider-name">群體凝聚（向中心靠攏）</span>
+            <span class="slider-val" id="valCohesion">1.05</span>
+          </div>
+          <input type="range" id="rngCohesion" min="0" max="3" step="0.05" value="1.05" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span class="slider-name">安全分離（避免碰撞）</span>
+            <span class="slider-val" id="valSeparation">1.55</span>
+          </div>
+          <input type="range" id="rngSeparation" min="0" max="3.5" step="0.05" value="1.55" />
+        </div>
+
+        <div>
+          <div class="section-label">顯示與視覺輔助</div>
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <span>顯示焦點鳥觀察視野</span>
+              <input type="checkbox" id="chkPerception" checked />
+              <span class="toggle-switch"></span>
+            </label>
+            <label class="toggle-item">
+              <span>顯示飛行尾跡</span>
+              <input type="checkbox" id="chkTrails" checked />
+              <span class="toggle-switch"></span>
+            </label>
+            <label class="toggle-item">
+              <span>顯示天空飛行範圍邊界</span>
+              <input type="checkbox" id="chkBoundary" />
+              <span class="toggle-switch"></span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-label">天色氛圍</div>
+          <div class="sky-presets">
+            <button class="sky-btn active" data-sky="day" type="button">晴朗藍天</button>
+            <button class="sky-btn" data-sky="dusk" type="button">黃昏暮色</button>
+            <button class="sky-btn" data-sky="night" type="button">深藍夜空</button>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <button class="action-btn highlight" id="btnScatter" type="button">重新隨機分散</button>
+          <button class="action-btn" id="btnDefaultParams" type="button">還原預設參數</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("skyCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // 模擬世界座標空間（固定邏輯尺寸，透過 viewport 進行縮放與平移）
+      const WORLD = {
+        width: 2200,
+        height: 1400,
+        margin: 140
+      };
+
+      // 視口變換狀態（符合 AGENTS.md 規範）
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 0.25,
+        maxScale: 5.0
+      };
+
+      let targetViewport = null;
+
+      // 模擬參數
+      const defaultParams = {
+        count: 300,
+        perceptionRadius: 95,
+        separationRadius: 34,
+        fovCos: Math.cos((135 * Math.PI) / 180), // 270 度寬廣視野（鳥類側面視覺）
+        alignWeight: 1.35,
+        cohesionWeight: 1.05,
+        separationWeight: 1.55,
+        maxSpeed: 215,
+        minSpeed: 115,
+        maxForce: 320,
+        showPerception: true,
+        showTrails: true,
+        showBoundary: false,
+        skyTheme: "day",
+        interactionMode: "pan" // "pan" | "attract" | "repel"
+      };
+
+      const params = { ...defaultParams };
+
+      // 畫布實體尺寸
+      let viewWidth = window.innerWidth;
+      let viewHeight = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // 狀態變數
+      let birds = [];
+      let clouds = [];
+      let focusBirdIndex = 0;
+      let isPaused = false;
+      let simTime = 0;
+      let orderMetric = 0;
+      let lastStatsUpdate = 0;
+
+      // 互動指標追蹤（Pointer Events）
+      const activePointers = new Map();
+      let isPanning = false;
+      let panStartScreen = { x: 0, y: 0 };
+      let panStartViewport = { x: 0, y: 0 };
+      let pointerDownMoved = false;
+      let activeFieldPos = null; // 吸引/驅散力場世界座標
+      let lastPinchDist = 0;
+      let lastPinchCenter = { x: 0, y: 0 };
+
+      // 空間雜湊格網（優化 300~600 隻鳥的鄰居搜尋效能）
+      let gridCellSize = 100;
+      let gridCols = 1;
+      let gridRows = 1;
+      let gridBuckets = [];
+
+      // 天空主題配色
+      const SKY_THEMES = {
+        day: {
+          top: "#2563eb",
+          mid: "#60a5fa",
+          bottom: "#dbeafe",
+          birdFill: "#0f172a",
+          birdStroke: "#1e293b",
+          trailColor: "rgba(15, 23, 42, 0.20)",
+          cloudFill: "rgba(255, 255, 255, 0.32)",
+          mountainFar: "rgba(30, 58, 138, 0.22)",
+          mountainNear: "rgba(15, 23, 42, 0.28)",
+          boundaryStroke: "rgba(15, 23, 42, 0.35)"
+        },
+        dusk: {
+          top: "#1e1b4b",
+          mid: "#c2410c",
+          bottom: "#fdba74",
+          birdFill: "#090d16",
+          birdStroke: "#1e293b",
+          trailColor: "rgba(15, 23, 42, 0.26)",
+          cloudFill: "rgba(254, 215, 170, 0.22)",
+          mountainFar: "rgba(67, 20, 7, 0.35)",
+          mountainNear: "rgba(15, 23, 42, 0.55)",
+          boundaryStroke: "rgba(255, 255, 255, 0.35)"
+        },
+        night: {
+          top: "#020617",
+          mid: "#0f172a",
+          bottom: "#1e293b",
+          birdFill: "#e2e8f0",
+          birdStroke: "#f8fafc",
+          trailColor: "rgba(148, 163, 184, 0.22)",
+          cloudFill: "rgba(148, 163, 184, 0.08)",
+          mountainFar: "rgba(15, 23, 42, 0.65)",
+          mountainNear: "rgba(2, 6, 23, 0.85)",
+          boundaryStroke: "rgba(148, 163, 184, 0.35)"
+        }
+      };
+
+      // DOM 元素
+      const elStatCount = document.getElementById("statCount");
+      const elStatOrder = document.getElementById("statOrder");
+      const elStatZoom = document.getElementById("statZoom");
+      const elLegendChip = document.getElementById("legendChip");
+
+      // 座標轉換工具：螢幕座標 <-> 世界座標
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewport.x) / viewport.scale,
+          y: (sy - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewport.x,
+          y: wy * viewport.scale + viewport.y
+        };
+      }
+
+      // 計算預設適配視口（讓整個世界置中並完整呈現）
+      function getDefaultViewport() {
+        const scaleX = viewWidth / WORLD.width;
+        const scaleY = viewHeight / WORLD.height;
+        const fitScale = Math.max(viewport.minScale, Math.min(1.0, Math.min(scaleX, scaleY) * 0.96));
+        return {
+          scale: fitScale,
+          x: (viewWidth - WORLD.width * fitScale) * 0.5,
+          y: (viewHeight - WORLD.height * fitScale) * 0.5
+        };
+      }
+
+      function resetViewport(smooth = true) {
+        const def = getDefaultViewport();
+        if (smooth) {
+          targetViewport = def;
+        } else {
+          viewport.x = def.x;
+          viewport.y = def.y;
+          viewport.scale = def.scale;
+          targetViewport = null;
+        }
+        updateZoomUI();
+      }
+
+      function clampScale(s) {
+        return Math.max(viewport.minScale, Math.min(viewport.maxScale, s));
+      }
+
+      function zoomAtScreenPoint(sx, sy, newScale) {
+        const clamped = clampScale(newScale);
+        const worldPt = screenToWorld(sx, sy);
+        viewport.scale = clamped;
+        viewport.x = sx - worldPt.x * clamped;
+        viewport.y = sy - worldPt.y * clamped;
+        targetViewport = null;
+        updateZoomUI();
+      }
+
+      function updateZoomUI() {
+        elStatZoom.textContent = `${viewport.scale.toFixed(1)}x`;
+      }
+
+      // 產生單隻鳥物件
+      function createBird(index) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = params.minSpeed + Math.random() * (params.maxSpeed - params.minSpeed);
+        return {
+          id: index,
+          x: WORLD.margin + Math.random() * (WORLD.width - WORLD.margin * 2),
+          y: WORLD.margin + Math.random() * (WORLD.height - WORLD.margin * 2),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          ax: 0,
+          ay: 0,
+          flapPhase: Math.random() * Math.PI * 2,
+          flapSpeed: 9 + Math.random() * 4,
+          size: 0.88 + Math.random() * 0.28,
+          turnRate: 0,
+          trail: []
+        };
+      }
+
+      function initBirds(count) {
+        birds = [];
+        for (let i = 0; i < count; i++) {
+          birds.push(createBird(i));
+        }
+        focusBirdIndex = 0;
+        elStatCount.textContent = String(count);
+      }
+
+      function adjustBirdCount(newCount) {
+        const diff = newCount - birds.length;
+        if (diff > 0) {
+          for (let i = 0; i < diff; i++) {
+            birds.push(createBird(birds.length));
+          }
+        } else if (diff < 0) {
+          birds.length = newCount;
+          if (focusBirdIndex >= newCount) {
+            focusBirdIndex = 0;
+          }
+        }
+        elStatCount.textContent = String(newCount);
+      }
+
+      function scatterBirds() {
+        for (let i = 0; i < birds.length; i++) {
+          const b = birds[i];
+          const angle = Math.random() * Math.PI * 2;
+          const speed = params.minSpeed + Math.random() * (params.maxSpeed - params.minSpeed);
+          b.x = WORLD.margin + Math.random() * (WORLD.width - WORLD.margin * 2);
+          b.y = WORLD.margin + Math.random() * (WORLD.height - WORLD.margin * 2);
+          b.vx = Math.cos(angle) * speed;
+          b.vy = Math.sin(angle) * speed;
+          b.trail.length = 0;
+        }
+      }
+
+      function initClouds() {
+        clouds = [];
+        for (let i = 0; i < 14; i++) {
+          clouds.push({
+            x: Math.random() * WORLD.width,
+            y: 90 + Math.random() * (WORLD.height * 0.62),
+            w: 160 + Math.random() * 240,
+            h: 36 + Math.random() * 44,
+            speed: 6 + Math.random() * 12
+          });
+        }
+      }
+
+      // 空間雜湊建立
+      function rebuildSpatialGrid() {
+        gridCellSize = Math.max(40, params.perceptionRadius);
+        gridCols = Math.ceil(WORLD.width / gridCellSize) + 1;
+        gridRows = Math.ceil(WORLD.height / gridCellSize) + 1;
+        const total = gridCols * gridRows;
+        if (gridBuckets.length !== total) {
+          gridBuckets = new Array(total);
+          for (let i = 0; i < total; i++) {
+            gridBuckets[i] = [];
+          }
+        } else {
+          for (let i = 0; i < total; i++) {
+            gridBuckets[i].length = 0;
+          }
+        }
+
+        for (let i = 0; i < birds.length; i++) {
+          const b = birds[i];
+          const cx = Math.max(0, Math.min(gridCols - 1, Math.floor(b.x / gridCellSize)));
+          const cy = Math.max(0, Math.min(gridRows - 1, Math.floor(b.y / gridCellSize)));
+          gridBuckets[cy * gridCols + cx].push(i);
+        }
+      }
+
+      function limitVector(x, y, maxMag) {
+        const magSq = x * x + y * y;
+        if (magSq > maxMag * maxMag && magSq > 0) {
+          const inv = maxMag / Math.sqrt(magSq);
+          return [x * inv, y * inv];
+        }
+        return [x, y];
+      }
+
+      // 物理與群聚邏輯更新（與 render 分離）
+      function update(dt) {
+        simTime += dt;
+
+        // 平滑視口過渡（例如點擊「重置視角」）
+        if (targetViewport) {
+          const lerp = Math.min(1, dt * 10);
+          viewport.x += (targetViewport.x - viewport.x) * lerp;
+          viewport.y += (targetViewport.y - viewport.y) * lerp;
+          viewport.scale += (targetViewport.scale - viewport.scale) * lerp;
+          if (
+            Math.abs(viewport.x - targetViewport.x) < 0.5 &&
+            Math.abs(viewport.y - targetViewport.y) < 0.5 &&
+            Math.abs(viewport.scale - targetViewport.scale) < 0.002
+          ) {
+            viewport.x = targetViewport.x;
+            viewport.y = targetViewport.y;
+            viewport.scale = targetViewport.scale;
+            targetViewport = null;
+          }
+          updateZoomUI();
+        }
+
+        // 雲朵緩慢飄動
+        for (let i = 0; i < clouds.length; i++) {
+          const c = clouds[i];
+          c.x += c.speed * dt;
+          if (c.x - c.w > WORLD.width) {
+            c.x = -c.w;
+          }
+        }
+
+        if (isPaused) return;
+
+        rebuildSpatialGrid();
+
+        const pRad = params.perceptionRadius;
+        const pRadSq = pRad * pRad;
+        const sRadSq = params.separationRadius * params.separationRadius;
+
+        let sumDirX = 0;
+        let sumDirY = 0;
+
+        for (let i = 0; i < birds.length; i++) {
+          const b = birds[i];
+          const speed = Math.hypot(b.vx, b.vy) || 1;
+          const dirX = b.vx / speed;
+          const dirY = b.vy / speed;
+
+          sumDirX += dirX;
+          sumDirY += dirY;
+
+          let alignX = 0, alignY = 0, alignCount = 0;
+          let cohX = 0, cohY = 0, cohCount = 0;
+          let sepX = 0, sepY = 0, sepCount = 0;
+
+          const cx = Math.max(0, Math.min(gridCols - 1, Math.floor(b.x / gridCellSize)));
+          const cy = Math.max(0, Math.min(gridRows - 1, Math.floor(b.y / gridCellSize)));
+
+          const minGx = Math.max(0, cx - 1);
+          const maxGx = Math.min(gridCols - 1, cx + 1);
+          const minGy = Math.max(0, cy - 1);
+          const maxGy = Math.min(gridRows - 1, cy + 1);
+
+          for (let gy = minGy; gy <= maxGy; gy++) {
+            const rowOffset = gy * gridCols;
+            for (let gx = minGx; gx <= maxGx; gx++) {
+              const bucket = gridBuckets[rowOffset + gx];
+              for (let k = 0; k < bucket.length; k++) {
+                const j = bucket[k];
+                if (j === i) continue;
+
+                const other = birds[j];
+                const dx = other.x - b.x;
+                const dy = other.y - b.y;
+                const distSq = dx * dx + dy * dy;
+
+                if (distSq > pRadSq || distSq < 0.0001) continue;
+
+                const dist = Math.sqrt(distSq);
+                // 視野角度過濾：鳥觀察前方與兩側的同伴，忽略正後方死角
+                const dot = (dx * dirX + dy * dirY) / dist;
+                if (dot < params.fovCos) continue;
+
+                // 1. 對齊（Alignment）：觀察鄰居速度方向
+                alignX += other.vx;
+                alignY += other.vy;
+                alignCount++;
+
+                // 2. 凝聚（Cohesion）：向鄰居質心靠近
+                cohX += other.x;
+                cohY += other.y;
+                cohCount++;
+
+                // 3. 分離（Separation）：避免過近碰撞
+                if (distSq < sRadSq) {
+                  const weight = 1 / dist;
+                  sepX -= (dx / dist) * weight;
+                  sepY -= (dy / dist) * weight;
+                  sepCount++;
+                }
+              }
+            }
+          }
+
+          let steerX = 0;
+          let steerY = 0;
+
+          if (alignCount > 0) {
+            const avgVx = alignX / alignCount;
+            const avgVy = alignY / alignCount;
+            const avgMag = Math.hypot(avgVx, avgVy) || 1;
+            const desiredX = (avgVx / avgMag) * params.maxSpeed;
+            const desiredY = (avgVy / avgMag) * params.maxSpeed;
+            const [sx, sy] = limitVector(desiredX - b.vx, desiredY - b.vy, params.maxForce);
+            steerX += sx * params.alignWeight;
+            steerY += sy * params.alignWeight;
+          }
+
+          if (cohCount > 0) {
+            const centerX = cohX / cohCount - b.x;
+            const centerY = cohY / cohCount - b.y;
+            const cMag = Math.hypot(centerX, centerY) || 1;
+            const desiredX = (centerX / cMag) * params.maxSpeed;
+            const desiredY = (centerY / cMag) * params.maxSpeed;
+            const [sx, sy] = limitVector(desiredX - b.vx, desiredY - b.vy, params.maxForce);
+            steerX += sx * params.cohesionWeight;
+            steerY += sy * params.cohesionWeight;
+          }
+
+          if (sepCount > 0) {
+            const sMag = Math.hypot(sepX, sepY) || 1;
+            const desiredX = (sepX / sMag) * params.maxSpeed;
+            const desiredY = (sepY / sMag) * params.maxSpeed;
+            const [sx, sy] = limitVector(desiredX - b.vx, desiredY - b.vy, params.maxForce * 1.4);
+            steerX += sx * params.separationWeight;
+            steerY += sy * params.separationWeight;
+          }
+
+          // 柔和的天空邊界引導（飛近邊緣時自然轉彎回天空中央）
+          const margin = WORLD.margin;
+          const turnStrength = 460;
+          if (b.x < margin) steerX += ((margin - b.x) / margin) * turnStrength;
+          else if (b.x > WORLD.width - margin) steerX -= ((b.x - (WORLD.width - margin)) / margin) * turnStrength;
+
+          if (b.y < margin) steerY += ((margin - b.y) / margin) * turnStrength;
+          else if (b.y > WORLD.height - margin) steerY -= ((b.y - (WORLD.height - margin)) / margin) * turnStrength;
+
+          // 滑鼠 / 觸控互動力場（引導或驅散）
+          if (activeFieldPos) {
+            const fx = activeFieldPos.x - b.x;
+            const fy = activeFieldPos.y - b.y;
+            const fDist = Math.hypot(fx, fy);
+            const fieldRadius = params.interactionMode === "attract" ? 420 : 280;
+            if (fDist > 1 && fDist < fieldRadius) {
+              const falloff = 1 - fDist / fieldRadius;
+              if (params.interactionMode === "attract") {
+                steerX += (fx / fDist) * 520 * falloff;
+                steerY += (fy / fDist) * 520 * falloff;
+              } else if (params.interactionMode === "repel") {
+                steerX -= (fx / fDist) * 980 * falloff;
+                steerY -= (fy / fDist) * 980 * falloff;
+              }
+            }
+          }
+
+          // 輕微氣流擾動，讓飛行姿態更自然
+          const windAngle = Math.sin(simTime * 0.7 + b.id * 0.37) * 0.4;
+          steerX += Math.cos(windAngle) * 18;
+          steerY += Math.sin(windAngle) * 18;
+
+          b.ax = steerX;
+          b.ay = steerY;
+        }
+
+        // 積分更新位置與姿態
+        for (let i = 0; i < birds.length; i++) {
+          const b = birds[i];
+          const prevAngle = Math.atan2(b.vy, b.vx);
+
+          b.vx += b.ax * dt;
+          b.vy += b.ay * dt;
+
+          let speed = Math.hypot(b.vx, b.vy);
+          if (speed > params.maxSpeed) {
+            b.vx = (b.vx / speed) * params.maxSpeed;
+            b.vy = (b.vy / speed) * params.maxSpeed;
+            speed = params.maxSpeed;
+          } else if (speed < params.minSpeed && speed > 0.001) {
+            b.vx = (b.vx / speed) * params.minSpeed;
+            b.vy = (b.vy / speed) * params.minSpeed;
+            speed = params.minSpeed;
+          }
+
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+
+          // 硬邊界安全防護
+          b.x = Math.max(12, Math.min(WORLD.width - 12, b.x));
+          b.y = Math.max(12, Math.min(WORLD.height - 12, b.y));
+
+          const nextAngle = Math.atan2(b.vy, b.vx);
+          let dAngle = nextAngle - prevAngle;
+          while (dAngle > Math.PI) dAngle -= Math.PI * 2;
+          while (dAngle < -Math.PI) dAngle += Math.PI * 2;
+          b.turnRate = dAngle / Math.max(dt, 0.001);
+
+          // 振翅週期隨速度加快
+          b.flapPhase += b.flapSpeed * (0.7 + (speed / params.maxSpeed) * 0.6) * dt;
+
+          // 紀錄尾跡點
+          if (params.showTrails) {
+            b.trail.push({ x: b.x, y: b.y });
+            if (b.trail.length > 9) {
+              b.trail.shift();
+            }
+          } else if (b.trail.length > 0) {
+            b.trail.length = 0;
+          }
+        }
+
+        // 計算群飛同步率（Order Parameter = |平均單位方向向量|）
+        if (birds.length > 0) {
+          orderMetric = Math.hypot(sumDirX, sumDirY) / birds.length;
+        } else {
+          orderMetric = 0;
+        }
+
+        if (simTime - lastStatsUpdate > 0.15) {
+          lastStatsUpdate = simTime;
+          const pct = Math.round(orderMetric * 100);
+          elStatOrder.textContent = `${pct}%`;
+          elStatOrder.classList.toggle("high", pct >= 70);
+        }
+      }
+
+      // 繪製單隻飛鳥（展翅振翅剪影）
+      function drawBirdShape(b, isFocused, theme) {
+        const angle = Math.atan2(b.vy, b.vx);
+        const flap = Math.sin(b.flapPhase);
+        const wingSpan = (9.5 + flap * 3.8) * b.size;
+        const wingSweep = (-4.5 + flap * 2.5) * b.size;
+        const bodyLen = 10.5 * b.size;
+
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(angle);
+
+        ctx.beginPath();
+        // 鳥喙尖端
+        ctx.moveTo(bodyLen * 0.72, 0);
+        // 右翼前緣與翼尖
+        ctx.quadraticCurveTo(bodyLen * 0.15, wingSpan * 0.42, wingSweep, wingSpan);
+        // 右翼後緣回尾羽
+        ctx.quadraticCurveTo(-bodyLen * 0.35, wingSpan * 0.36, -bodyLen * 0.78, 1.8 * b.size);
+        // 尾羽凹槽
+        ctx.lineTo(-bodyLen * 0.52, 0);
+        ctx.lineTo(-bodyLen * 0.78, -1.8 * b.size);
+        // 左翼後緣與翼尖
+        ctx.quadraticCurveTo(-bodyLen * 0.35, -wingSpan * 0.36, wingSweep, -wingSpan);
+        // 左翼前緣回鳥喙
+        ctx.quadraticCurveTo(bodyLen * 0.15, -wingSpan * 0.42, bodyLen * 0.72, 0);
+        ctx.closePath();
+
+        if (isFocused) {
+          ctx.fillStyle = "#f59e0b";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.4;
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = theme.birdFill;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // 繪製焦點鳥的觀察範圍與鄰居連線
+      function drawFocusPerception() {
+        if (!params.showPerception || birds.length === 0) return;
+        const b = birds[focusBirdIndex];
+        if (!b) return;
+
+        const angle = Math.atan2(b.vy, b.vx);
+        const halfFov = (135 * Math.PI) / 180;
+        const pRad = params.perceptionRadius;
+        const sRad = params.separationRadius;
+
+        ctx.save();
+
+        // 觀察視野扇形
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.arc(b.x, b.y, pRad, angle - halfFov, angle + halfFov);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.48)";
+        ctx.lineWidth = 1.5 / viewport.scale;
+        ctx.stroke();
+
+        // 安全分離圈
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, sRad, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.55)";
+        ctx.setLineDash([4 / viewport.scale, 4 / viewport.scale]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 連線至焦點鳥正在觀察的鄰居
+        const dirX = Math.cos(angle);
+        const dirY = Math.sin(angle);
+        const pRadSq = pRad * pRad;
+        const sRadSq = sRad * sRad;
+
+        for (let i = 0; i < birds.length; i++) {
+          if (i === focusBirdIndex) continue;
+          const other = birds[i];
+          const dx = other.x - b.x;
+          const dy = other.y - b.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > pRadSq || distSq < 0.001) continue;
+
+          const dist = Math.sqrt(distSq);
+          const dot = (dx * dirX + dy * dirY) / dist;
+          if (dot < params.fovCos) continue;
+
+          ctx.beginPath();
+          ctx.moveTo(b.x, b.y);
+          ctx.lineTo(other.x, other.y);
+          if (distSq < sRadSq) {
+            ctx.strokeStyle = "rgba(244, 63, 94, 0.72)";
+          } else {
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          }
+          ctx.lineWidth = 1.2 / viewport.scale;
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // 主繪製函式
+      function render() {
+        const theme = SKY_THEMES[params.skyTheme] || SKY_THEMES.day;
+
+        // 1. 螢幕空間繪製天空漸層背景
+        const grad = ctx.createLinearGradient(0, 0, 0, viewHeight);
+        grad.addColorStop(0, theme.top);
+        grad.addColorStop(0.58, theme.mid);
+        grad.addColorStop(1, theme.bottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+        // 2. 進入世界空間（Viewport Transform）
+        ctx.save();
+        ctx.translate(viewport.x, viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        // 遠景雲朵
+        ctx.fillStyle = theme.cloudFill;
+        for (let i = 0; i < clouds.length; i++) {
+          const c = clouds[i];
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y, c.w * 0.5, c.h * 0.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(c.x - c.w * 0.24, c.y + 6, c.w * 0.32, c.h * 0.42, 0, 0, Math.PI * 2);
+          ctx.ellipse(c.x + c.w * 0.25, c.y + 8, c.w * 0.3, c.h * 0.38, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 天空邊界框（選填）
+        if (params.showBoundary) {
+          ctx.strokeStyle = theme.boundaryStroke;
+          ctx.lineWidth = 2 / viewport.scale;
+          ctx.setLineDash([10 / viewport.scale, 8 / viewport.scale]);
+          ctx.strokeRect(0, 0, WORLD.width, WORLD.height);
+          ctx.setLineDash([]);
+        }
+
+        // 焦點鳥觀察視野與鄰居連線
+        drawFocusPerception();
+
+        // 飛行尾跡
+        if (params.showTrails) {
+          ctx.strokeStyle = theme.trailColor;
+          ctx.lineWidth = 1.4;
+          ctx.lineCap = "round";
+          for (let i = 0; i < birds.length; i++) {
+            const tr = birds[i].trail;
+            if (tr.length < 2) continue;
+            ctx.beginPath();
+            ctx.moveTo(tr[0].x, tr[0].y);
+            for (let t = 1; t < tr.length; t++) {
+              ctx.lineTo(tr[t].x, tr[t].y);
+            }
+            ctx.stroke();
+          }
+        }
+
+        // 繪製所有飛鳥
+        for (let i = 0; i < birds.length; i++) {
+          if (i === focusBirdIndex && params.showPerception) continue;
+          drawBirdShape(birds[i], false, theme);
+        }
+
+        // 最後繪製焦點鳥確保在最上層
+        if (params.showPerception && birds[focusBirdIndex]) {
+          drawBirdShape(birds[focusBirdIndex], true, theme);
+        }
+
+        // 互動力場視覺提示
+        if (activeFieldPos && params.interactionMode !== "pan") {
+          const isAttract = params.interactionMode === "attract";
+          const radius = isAttract ? 70 : 56;
+          ctx.beginPath();
+          ctx.arc(activeFieldPos.x, activeFieldPos.y, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = isAttract ? "rgba(56, 189, 248, 0.75)" : "rgba(244, 63, 94, 0.8)";
+          ctx.lineWidth = 2.5 / viewport.scale;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(activeFieldPos.x, activeFieldPos.y, 8 / viewport.scale, 0, Math.PI * 2);
+          ctx.fillStyle = isAttract ? "#38bdf8" : "#f43f5e";
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // 畫布尺寸自適應與高 DPI 設定
+      function resizeCanvas() {
+        viewWidth = window.innerWidth;
+        viewHeight = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(viewWidth * dpr);
+        canvas.height = Math.round(viewHeight * dpr);
+        canvas.style.width = `${viewWidth}px`;
+        canvas.style.height = `${viewHeight}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      // 點擊選取最近的鳥作為焦點觀察鳥
+      function selectNearestBird(worldPt) {
+        const hitRadiusWorld = Math.max(26, 28 / viewport.scale);
+        let bestIdx = -1;
+        let bestDistSq = hitRadiusWorld * hitRadiusWorld;
+
+        for (let i = 0; i < birds.length; i++) {
+          const dx = birds[i].x - worldPt.x;
+          const dy = birds[i].y - worldPt.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = i;
+          }
+        }
+
+        if (bestIdx !== -1) {
+          focusBirdIndex = bestIdx;
+          if (!params.showPerception) {
+            params.showPerception = true;
+            document.getElementById("chkPerception").checked = true;
+            elLegendChip.classList.remove("hidden");
+          }
+        }
+      }
+
+      function clearPointerState() {
+        activePointers.clear();
+        isPanning = false;
+        activeFieldPos = null;
+        canvas.classList.remove("dragging");
+      }
+
+      // Pointer Events 統一處理滑鼠與多點觸控
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        targetViewport = null;
+
+        if (activePointers.size === 1) {
+          pointerDownMoved = false;
+          if (params.interactionMode === "pan") {
+            isPanning = true;
+            panStartScreen = { x: e.clientX, y: e.clientY };
+            panStartViewport = { x: viewport.x, y: viewport.y };
+            canvas.classList.add("dragging");
+          } else {
+            activeFieldPos = screenToWorld(e.clientX, e.clientY);
+          }
+        } else if (activePointers.size === 2) {
+          // 進入雙指捏合縮放與平移
+          isPanning = false;
+          activeFieldPos = null;
+          canvas.classList.remove("dragging");
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          lastPinchCenter = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const center = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+
+          // 先跟隨兩指中心點平移
+          viewport.x += center.x - lastPinchCenter.x;
+          viewport.y += center.y - lastPinchCenter.y;
+
+          // 再以兩指中心點為基準縮放
+          const scaleFactor = dist / lastPinchDist;
+          zoomAtScreenPoint(center.x, center.y, viewport.scale * scaleFactor);
+
+          lastPinchDist = dist;
+          lastPinchCenter = center;
+          pointerDownMoved = true;
+          return;
+        }
+
+        if (activePointers.size === 1) {
+          if (params.interactionMode === "pan" && isPanning) {
+            const dx = e.clientX - panStartScreen.x;
+            const dy = e.clientY - panStartScreen.y;
+            if (Math.hypot(dx, dy) > 6) {
+              pointerDownMoved = true;
+            }
+            viewport.x = panStartViewport.x + dx;
+            viewport.y = panStartViewport.y + dy;
+          } else if (params.interactionMode !== "pan") {
+            activeFieldPos = screenToWorld(e.clientX, e.clientY);
+          }
+        }
+      });
+
+      function handlePointerEnd(e) {
+        if (activePointers.has(e.pointerId)) {
+          try {
+            canvas.releasePointerCapture(e.pointerId);
+          } catch (_) {}
+          activePointers.delete(e.pointerId);
+        }
+
+        if (activePointers.size === 0) {
+          if (params.interactionMode === "pan" && isPanning && !pointerDownMoved) {
+            selectNearestBird(screenToWorld(e.clientX, e.clientY));
+          }
+          isPanning = false;
+          activeFieldPos = null;
+          canvas.classList.remove("dragging");
+        } else if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          if (params.interactionMode === "pan") {
+            isPanning = true;
+            panStartScreen = { x: remaining.x, y: remaining.y };
+            panStartViewport = { x: viewport.x, y: viewport.y };
+            pointerDownMoved = true;
+          }
+        }
+      }
+
+      canvas.addEventListener("pointerup", handlePointerEnd);
+      canvas.addEventListener("pointercancel", handlePointerEnd);
+
+      // 滑鼠滾輪以游標位置為中心縮放
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const zoomFactor = Math.exp(-e.deltaY * 0.0012);
+        zoomAtScreenPoint(e.clientX, e.clientY, viewport.scale * zoomFactor);
+      }, { passive: false });
+
+      // 防止雙擊縮放
+      document.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+      });
+
+      // UI 綁定
+      const controlPanel = document.getElementById("controlPanel");
+      const btnCollapse = document.getElementById("btnCollapse");
+      btnCollapse.addEventListener("click", () => {
+        controlPanel.classList.toggle("collapsed");
+      });
+
+      // 小螢幕預設收合控制面板，避免遮擋天空
+      if (window.innerWidth < 680) {
+        controlPanel.classList.add("collapsed");
+      }
+
+      const btnPause = document.getElementById("btnPause");
+      const iconPause = document.getElementById("iconPause");
+      const iconPlay = document.getElementById("iconPlay");
+      const pauseText = document.getElementById("pauseText");
+
+      btnPause.addEventListener("click", () => {
+        isPaused = !isPaused;
+        iconPause.style.display = isPaused ? "none" : "block";
+        iconPlay.style.display = isPaused ? "block" : "none";
+        pauseText.textContent = isPaused ? "繼續" : "暫停";
+      });
+
+      document.getElementById("btnResetView").addEventListener("click", () => {
+        resetViewport(true);
+      });
+
+      // 互動模式按鈕
+      const modeButtons = document.querySelectorAll(".mode-btn");
+      modeButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          clearPointerState();
+          params.interactionMode = btn.dataset.mode;
+          modeButtons.forEach((b) => {
+            b.classList.remove("active", "active-danger");
+          });
+          if (params.interactionMode === "repel") {
+            btn.classList.add("active-danger");
+          } else {
+            btn.classList.add("active");
+          }
+          canvas.classList.remove("mode-attract", "mode-repel");
+          if (params.interactionMode === "attract") canvas.classList.add("mode-attract");
+          if (params.interactionMode === "repel") canvas.classList.add("mode-repel");
+        });
+      });
+
+      // 滑桿綁定
+      function bindSlider(id, valId, prop, formatter, onChange) {
+        const input = document.getElementById(id);
+        const valEl = document.getElementById(valId);
+        input.addEventListener("input", () => {
+          const num = parseFloat(input.value);
+          params[prop] = num;
+          valEl.textContent = formatter ? formatter(num) : String(num);
+          if (onChange) onChange(num);
+        });
+        return { input, valEl };
+      }
+
+      const sCount = bindSlider("rngCount", "valCount", "count", (v) => String(Math.round(v)), (v) => adjustBirdCount(Math.round(v)));
+      const sPerception = bindSlider("rngPerception", "valPerception", "perceptionRadius", (v) => String(Math.round(v)));
+      const sAlign = bindSlider("rngAlign", "valAlign", "alignWeight", (v) => v.toFixed(2));
+      const sCohesion = bindSlider("rngCohesion", "valCohesion", "cohesionWeight", (v) => v.toFixed(2));
+      const sSeparation = bindSlider("rngSeparation", "valSeparation", "separationWeight", (v) => v.toFixed(2));
+
+      // 開關綁定
+      document.getElementById("chkPerception").addEventListener("change", (e) => {
+        params.showPerception = e.target.checked;
+        elLegendChip.classList.toggle("hidden", !params.showPerception);
+      });
+
+      document.getElementById("chkTrails").addEventListener("change", (e) => {
+        params.showTrails = e.target.checked;
+      });
+
+      document.getElementById("chkBoundary").addEventListener("change", (e) => {
+        params.showBoundary = e.target.checked;
+      });
+
+      // 天色主題按鈕
+      const skyButtons = document.querySelectorAll(".sky-btn");
+      skyButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          params.skyTheme = btn.dataset.sky;
+          skyButtons.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+        });
+      });
+
+      // 重新分散 & 還原預設
+      document.getElementById("btnScatter").addEventListener("click", () => {
+        scatterBirds();
+      });
+
+      document.getElementById("btnDefaultParams").addEventListener("click", () => {
+        params.count = defaultParams.count;
+        params.perceptionRadius = defaultParams.perceptionRadius;
+        params.alignWeight = defaultParams.alignWeight;
+        params.cohesionWeight = defaultParams.cohesionWeight;
+        params.separationWeight = defaultParams.separationWeight;
+
+        sCount.input.value = params.count;
+        sCount.valEl.textContent = String(params.count);
+        adjustBirdCount(params.count);
+
+        sPerception.input.value = params.perceptionRadius;
+        sPerception.valEl.textContent = String(params.perceptionRadius);
+
+        sAlign.input.value = params.alignWeight;
+        sAlign.valEl.textContent = params.alignWeight.toFixed(2);
+
+        sCohesion.input.value = params.cohesionWeight;
+        sCohesion.valEl.textContent = params.cohesionWeight.toFixed(2);
+
+        sSeparation.input.value = params.separationWeight;
+        sSeparation.valEl.textContent = params.separationWeight.toFixed(2);
+      });
+
+      window.addEventListener("resize", () => {
+        resizeCanvas();
+      });
+
+      window.addEventListener("blur", () => {
+        clearPointerState();
+      });
+
+      // 啟動初始化
+      resizeCanvas();
+      resetViewport(false);
+      initClouds();
+      initBirds(params.count);
+
+      // 主動畫迴圈（限制 dt 上限以防止分頁切換後數值暴衝）
+      let lastTime = performance.now();
+      function loop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(rawDt, 0.05);
+
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
