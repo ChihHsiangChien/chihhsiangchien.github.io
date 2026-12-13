@@ -1,0 +1,1946 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>大衍筮法（揲蓍起卦）步驟與機率統計模擬器</title>
+  <style>
+    :root {
+      --bg-paper: #f3ede0;
+      --bg-panel: rgba(250, 246, 238, 0.90);
+      --border-ink: rgba(58, 46, 34, 0.22);
+      --text-ink: #241d16;
+      --text-muted: #67594a;
+      --accent-cinnabar: #b63d2c;
+      --accent-bamboo: #a87b32;
+      --accent-jade: #2f6b58;
+      --accent-indigo: #33526e;
+      --shadow-soft: 0 8px 28px rgba(36, 29, 22, 0.14);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-paper);
+      color: var(--text-ink);
+      font-family: "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", serif, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    #mainCanvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #mainCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    #mainCanvas.hover-handle {
+      cursor: ew-resize;
+    }
+
+    /* 浮動頂部工具列 */
+    .top-bar {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: calc(12px + env(safe-area-inset-left));
+      right: calc(12px + env(safe-area-inset-right));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-lg);
+      padding: 6px 10px;
+      box-shadow: var(--shadow-soft);
+      pointer-events: auto;
+      max-width: 100%;
+    }
+
+    .app-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 0 6px;
+      white-space: nowrap;
+      color: var(--text-ink);
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 24px;
+      background: var(--border-ink);
+      flex-shrink: 0;
+    }
+
+    /* 觸控友善按鈕：最小熱區 44x44 */
+    .btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--text-ink);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(58, 46, 34, 0.45);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.active {
+      background: var(--text-ink);
+      color: #faf6ee;
+      border-color: var(--text-ink);
+    }
+
+    .btn.primary {
+      background: var(--accent-cinnabar);
+      color: #fff;
+      border-color: var(--accent-cinnabar);
+    }
+
+    .btn.primary:hover {
+      background: #9f3324;
+    }
+
+    .btn.secondary {
+      background: var(--accent-jade);
+      color: #fff;
+      border-color: var(--accent-jade);
+    }
+
+    .btn.secondary:hover {
+      background: #255747;
+    }
+
+    .btn.icon-only {
+      padding: 0;
+      width: 44px;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 可收合控制面板 */
+    .control-panel {
+      position: fixed;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      left: calc(14px + env(safe-area-inset-left));
+      width: min(370px, calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-soft);
+      z-index: 20;
+      overflow: hidden;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px 6px 14px;
+      border-bottom: 1px solid var(--border-ink);
+      background: rgba(238, 230, 214, 0.55);
+    }
+
+    .control-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--text-ink);
+    }
+
+    .panel-body {
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 55dvh;
+      overflow-y: auto;
+      touch-action: pan-y;
+    }
+
+    .control-panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .status-box {
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .status-highlight {
+      font-weight: 700;
+      color: var(--accent-cinnabar);
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-row .btn {
+      flex: 1 1 auto;
+    }
+
+    .option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.5);
+    }
+
+    .segmented .seg-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border: none;
+      background: transparent;
+      color: var(--text-ink);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .segmented .seg-btn.active {
+      background: var(--text-ink);
+      color: #faf6ee;
+    }
+
+    /* 右下角說明與縮放指示 */
+    .hint-badge {
+      position: fixed;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      right: calc(14px + env(safe-area-inset-right));
+      background: var(--bg-panel);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border-ink);
+      border-radius: var(--radius-md);
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+      z-index: 15;
+      box-shadow: var(--shadow-soft);
+    }
+
+    @media (max-width: 720px) {
+      .app-title {
+        font-size: 14px;
+      }
+      .hint-badge {
+        display: none;
+      }
+      .top-bar {
+        gap: 6px;
+      }
+      .bar-group {
+        padding: 4px 6px;
+      }
+      .btn {
+        font-size: 13px;
+        padding: 0 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="mainCanvas" aria-label="大衍筮法互動模擬畫布"></canvas>
+
+  <!-- 頂部浮動導覽列 -->
+  <header class="top-bar">
+    <div class="bar-group">
+      <span class="app-title">大衍筮法模擬器</span>
+      <span class="divider-v" aria-hidden="true"></span>
+      <button id="btnModeDivination" class="btn active" type="button" title="揲蓍起卦視覺模擬">揲蓍起卦</button>
+      <button id="btnModeMonteCarlo" class="btn" type="button" title="蒙地卡羅機率統計">機率統計</button>
+    </div>
+
+    <div class="bar-group">
+      <button id="btnResetView" class="btn" type="button" title="將畫布恢復至預設位置與 1.0 倍率">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        <span>重置視角</span>
+      </button>
+      <button id="btnToggleLabels" class="btn icon-only active" type="button" title="切換畫布標註與輔助網格" aria-label="切換畫布標註">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M3 9h18M9 21V9" />
+        </svg>
+      </button>
+      <button id="btnToggleSound" class="btn icon-only active" type="button" title="切換竹策音效" aria-label="切換音效">
+        <svg id="iconSoundOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <svg id="iconSoundOff" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <line x1="23" y1="9" x2="17" y2="15" />
+          <line x1="17" y1="9" x2="23" y2="15" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 左下角可收合控制面板 -->
+  <aside id="controlPanel" class="control-panel">
+    <div class="panel-header">
+      <span id="panelTitle" class="panel-title">揲蓍操作面板</span>
+      <button id="btnCollapsePanel" class="btn icon-only" type="button" title="收合或展開控制面板" aria-label="收合或展開面板">
+        <svg id="iconCollapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- 模式一：揲蓍起卦控制項 -->
+    <div id="divinationControls" class="panel-body">
+      <div id="divStatusBox" class="status-box">
+        準備就緒：大衍之數五十，其用四十有九。
+      </div>
+
+      <div class="btn-row">
+        <button id="btnNextStep" class="btn primary" type="button">開始分二</button>
+        <button id="btnAutoPlay" class="btn" type="button">自動演進</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnQuickLine" class="btn" type="button">一鍵成爻</button>
+        <button id="btnQuickHex" class="btn" type="button">一鍵成卦</button>
+        <button id="btnResetDiv" class="btn" type="button">重新起卦</button>
+      </div>
+
+      <div class="option-row">
+        <span>演進速度</span>
+        <div class="segmented" role="group" aria-label="演進速度">
+          <button class="seg-btn" data-speed="slow" type="button">慢</button>
+          <button class="seg-btn active" data-speed="normal" type="button">中</button>
+          <button class="seg-btn" data-speed="fast" type="button">快</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模式二：蒙地卡羅機率統計控制項 -->
+    <div id="monteCarloControls" class="panel-body" style="display: none;">
+      <div id="mcStatusBox" class="status-box">
+        尚未執行模擬。點擊下方按鈕測試大衍筮法四象機率分佈。
+      </div>
+
+      <div class="btn-row">
+        <button id="btnSim1k" class="btn" type="button">模擬 1,000 次</button>
+        <button id="btnSim10k" class="btn secondary" type="button">模擬 10,000 次</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnResetMc" class="btn" type="button">清除歸零</button>
+      </div>
+
+      <div class="option-row">
+        <span>分二模型</span>
+        <div class="segmented" role="group" aria-label="分二模型">
+          <button class="seg-btn active" data-split="binomial" type="button">擬人偏中</button>
+          <button class="seg-btn" data-split="uniform" type="button">均勻隨機</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右下角操作提示 -->
+  <div id="hintBadge" class="hint-badge">
+    單指/左鍵拖曳畫布平移 · 雙指捏合/滾輪縮放 · 縮放 100%
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. 六十四卦與八卦查表資料（由下而上：初爻至上爻，1=陽，0=陰）
+      // ============================================================
+      const TRIGRAMS = {
+        '111': { name: '乾', nature: '天', index: 0 },
+        '110': { name: '兌', nature: '澤', index: 1 },
+        '101': { name: '離', nature: '火', index: 2 },
+        '100': { name: '震', nature: '雷', index: 3 },
+        '011': { name: '巽', nature: '風', index: 4 },
+        '010': { name: '坎', nature: '水', index: 5 },
+        '001': { name: '艮', nature: '山', index: 6 },
+        '000': { name: '坤', nature: '地', index: 7 }
+      };
+
+      // [上卦 index][下卦 index] 對應周易六十四卦名稱
+      const HEXAGRAM_TABLE = [
+        // 下卦: 乾(0), 兌(1), 離(2), 震(3), 巽(4), 坎(5), 艮(6), 坤(7)
+        ['乾為天', '天澤履', '天火同人', '天雷無妄', '天風姤', '天水訟', '天山遁', '天地否'],     // 上乾
+        ['澤天夬', '兌為澤', '澤火革', '澤雷隨', '澤風大過', '澤水困', '澤山咸', '澤地萃'],     // 上兌
+        ['火天大有', '火澤睽', '離為火', '火雷噬嗑', '火風鼎', '火水未濟', '火山旅', '火地晉'],   // 上離
+        ['雷天大壯', '雷澤歸妹', '雷火豐', '震為雷', '雷風恆', '雷水解', '雷山小過', '雷地豫'],   // 上震
+        ['風天小畜', '風澤中孚', '風火家人', '風雷益', '巽為風', '風水渙', '風山漸', '風地觀'],   // 上巽
+        ['水天需', '水澤節', '水火既濟', '水雷屯', '水風井', '坎為水', '水山蹇', '水地比'],     // 上坎
+        ['山天大畜', '山澤損', '山火賁', '山雷頤', '山風蠱', '山水蒙', '艮為山', '山地剝'],     // 上艮
+        ['地天泰', '地澤臨', '地火明夷', '地雷復', '地風升', '地水師', '地山謙', '坤為地']      // 上坤
+      ];
+
+      function lookupHexagramName(bitsBottomToTop) {
+        if (bitsBottomToTop.length !== 6) return '';
+        const lowerKey = bitsBottomToTop.slice(0, 3).join('');
+        const upperKey = bitsBottomToTop.slice(3, 6).join('');
+        const lower = TRIGRAMS[lowerKey];
+        const upper = TRIGRAMS[upperKey];
+        if (!lower || !upper) return '';
+        return HEXAGRAM_TABLE[upper.index][lower.index];
+      }
+
+      const LINE_LABELS = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
+      const CHANGE_LABELS = ['', '第一變', '第二變', '第三變'];
+      const YAO_META = {
+        6: { name: '老陰', symbol: '⚋×', short: '6 老陰', isYang: false, isChanging: true, color: '#33526e', dayanProb: 1 / 16, coinProb: 1 / 8 },
+        7: { name: '少陽', symbol: '⚊',  short: '7 少陽', isYang: true,  isChanging: false, color: '#b63d2c', dayanProb: 5 / 16, coinProb: 3 / 8 },
+        8: { name: '少陰', symbol: '⚋',  short: '8 少陰', isYang: false, isChanging: false, color: '#2f6b58', dayanProb: 7 / 16, coinProb: 3 / 8 },
+        9: { name: '老陽', symbol: '⚊○', short: '9 老陽', isYang: true,  isChanging: true, color: '#a87b32', dayanProb: 3 / 16, coinProb: 1 / 8 }
+      };
+
+      // ============================================================
+      // 2. Web Audio API 竹策音效合成器
+      // ============================================================
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.unlocked = false;
+        }
+
+        unlock() {
+          if (this.unlocked) return;
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          if (!this.ctx) {
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          this.unlocked = true;
+        }
+
+        playBambooClack(pitch = 680, volume = 0.16) {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+
+          // 短促竹木敲擊共鳴
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(pitch, now);
+          osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, now + 0.045);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.065);
+        }
+
+        playChime(freq = 528, volume = 0.14) {
+          if (!this.enabled || !this.ctx) return;
+          const now = this.ctx.currentTime;
+
+          const osc = this.ctx.createOscillator();
+          const oscHarmonic = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          oscHarmonic.type = 'sine';
+          oscHarmonic.frequency.setValueAtTime(freq * 2, now);
+
+          const harmonicGain = this.ctx.createGain();
+          harmonicGain.gain.setValueAtTime(0.25, now);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+
+          osc.connect(gain);
+          oscHarmonic.connect(harmonicGain);
+          harmonicGain.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          osc.start(now);
+          oscHarmonic.start(now);
+          osc.stop(now + 0.58);
+          oscHarmonic.stop(now + 0.58);
+        }
+      }
+
+      const audio = new AudioEngine();
+
+      // ============================================================
+      // 3. 畫布、高 DPI 與視口變換 (Viewport Transform)
+      // ============================================================
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        targetX: 0,
+        targetY: 0,
+        targetScale: 1,
+        animating: false
+      };
+      const MIN_SCALE = 0.25;
+      const MAX_SCALE = 5.0;
+
+      // 世界座標設計基準尺寸：1200 x 720，中心點為 (0, 0)
+      const WORLD_W = 1180;
+      const WORLD_H = 680;
+
+      let viewWidth = window.innerWidth;
+      let viewHeight = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function getDefaultViewport() {
+        const padX = viewWidth < 720 ? 24 : 80;
+        const padY = viewWidth < 720 ? 150 : 120;
+        const fitScale = Math.min(
+          (viewWidth - padX) / WORLD_W,
+          (viewHeight - padY) / WORLD_H,
+          1.15
+        );
+        const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, fitScale));
+        const offsetY = viewWidth < 720 ? -25 : 10;
+        return {
+          x: viewWidth * 0.5,
+          y: viewHeight * 0.5 + offsetY,
+          scale: clampedScale
+        };
+      }
+
+      function applyImmediateDefaultViewport() {
+        const def = getDefaultViewport();
+        viewport.x = def.x;
+        viewport.y = def.y;
+        viewport.scale = def.scale;
+        viewport.targetX = def.x;
+        viewport.targetY = def.y;
+        viewport.targetScale = def.scale;
+        viewport.animating = false;
+      }
+
+      function resetViewSmooth() {
+        const def = getDefaultViewport();
+        viewport.targetX = def.x;
+        viewport.targetY = def.y;
+        viewport.targetScale = def.scale;
+        viewport.animating = true;
+      }
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewport.x) / viewport.scale,
+          y: (sy - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewport.x,
+          y: wy * viewport.scale + viewport.y
+        };
+      }
+
+      function resizeCanvas() {
+        viewWidth = window.innerWidth;
+        viewHeight = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewWidth * dpr);
+        canvas.height = Math.floor(viewHeight * dpr);
+        canvas.style.width = viewWidth + 'px';
+        canvas.style.height = viewHeight + 'px';
+      }
+
+      resizeCanvas();
+      applyImmediateDefaultViewport();
+
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+      });
+
+      // ============================================================
+      // 4. 模擬器狀態：揲蓍起卦引擎
+      // ============================================================
+      const SIM_MODE = {
+        DIVINATION: 'divination',
+        MONTE_CARLO: 'montecarlo'
+      };
+      let currentMode = SIM_MODE.DIVINATION;
+      let showLabels = true;
+
+      // 50 根蓍草物件
+      const stalks = [];
+      for (let i = 0; i < 50; i++) {
+        stalks.push({
+          id: i,
+          x: 0,
+          y: 0,
+          targetX: 0,
+          targetY: 0,
+          angle: 0,
+          targetAngle: 0,
+          role: i === 0 ? 'taiji' : 'active', // taiji | left | right | hang | remLeft | remRight | qi1 | qi2 | qi3 | active
+          color: '#b68938'
+        });
+      }
+
+      const divState = {
+        lineIndex: 0,        // 0..5 (初爻至上爻)
+        changeIndex: 1,      // 1..3 (第一變至第三變)
+        step: 'READY',       // READY | SPLIT | HANG | COUNT | GATHER | LINE_DONE | HEXAGRAM_DONE
+        totalActive: 49,     // 當前可用策數
+        leftCount: 24,       // 天策數
+        rightCount: 25,      // 地策數
+        hangCount: 0,        // 掛一 (1)
+        remLeft: 0,          // 左揲四餘數
+        remRight: 0,         // 右揲四餘數
+        qiPiles: [0, 0, 0],  // 三變各自歸奇總數 (5/9, 4/8, 4/8)
+        hexagram: [],        // 已完成之爻值陣列 [6|7|8|9, ...]
+        autoPlay: false,
+        autoTimer: 0,
+        speed: 'normal',     // slow | normal | fast
+        splitRatio: 0.5,     // 使用者可拖曳的分二比例 (0.08 .. 0.92)
+        isDraggingSplit: false,
+        lastYaoValue: null
+      };
+
+      const SPEED_DURATIONS = {
+        slow: 1.05,
+        normal: 0.55,
+        fast: 0.22
+      };
+
+      // 擬人常態偏中分二（二項式近似，確保左右兩堆皆能執行掛一與揲四）
+      function sampleSplit(n, model = 'binomial') {
+        const minLeft = 1;
+        const maxLeft = n - 2; // 保留右堆至少 2 根，掛一後仍有 >=1 根可揲四
+        if (maxLeft <= minLeft) return minLeft;
+        if (model === 'uniform') {
+          return minLeft + Math.floor(Math.random() * (maxLeft - minLeft + 1));
+        }
+        // 擬人偏中：以 (n-1) 次伯努利試驗近似手指平分誤差
+        let sum = 0;
+        const trials = n - 1;
+        for (let i = 0; i < trials; i++) {
+          if (Math.random() < 0.5) sum++;
+        }
+        return Math.max(minLeft, Math.min(maxLeft, sum));
+      }
+
+      // 計算揲四餘數（整除時餘 4，不為 0）
+      function modFourRemainder(count) {
+        if (count <= 0) return 0;
+        return ((count - 1) % 4) + 1;
+      }
+
+      // 更新 50 根蓍草目標座標
+      function layoutStalks() {
+        // 太極不用之策（id === 0）：固定於左上神位區
+        const taiji = stalks[0];
+        taiji.role = 'taiji';
+        taiji.targetX = -495;
+        taiji.targetY = -205;
+        taiji.targetAngle = 0;
+        taiji.color = '#7a6855';
+
+        // 計算目前已歸奇的策數分配
+        const q1 = divState.qiPiles[0];
+        const q2 = divState.qiPiles[1];
+        const q3 = divState.qiPiles[2];
+
+        let idx = 1;
+
+        // 輔助函式：排列一組蓍草
+        const placeRange = (count, startX, startY, spacingX, groupByFour, role, color, jitter = 0) => {
+          for (let i = 0; i < count && idx < 50; i++) {
+            const s = stalks[idx++];
+            const bundleOffset = groupByFour ? Math.floor(i / 4) * 14 : 0;
+            s.role = role;
+            s.targetX = startX + i * spacingX + bundleOffset;
+            s.targetY = startY + (jitter ? ((i % 2 === 0 ? -1 : 1) * jitter) : 0);
+            s.targetAngle = 0;
+            s.color = color;
+          }
+        };
+
+        // 先放已歸奇的三個扐槽（位於下方）
+        const qiPositions = [
+          { x: -460, y: 185, count: q1, role: 'qi1', color: '#8f6b43' },
+          { x: -240, y: 185, count: q2, role: 'qi2', color: '#8f6b43' },
+          { x: -20,  y: 185, count: q3, role: 'qi3', color: '#8f6b43' }
+        ];
+        for (const qp of qiPositions) {
+          placeRange(qp.count, qp.x, qp.y, 11, false, qp.role, qp.color, 0);
+        }
+
+        // 剩餘在桌面中央操作的策
+        const remaining = 49 - (q1 + q2 + q3);
+
+        if (divState.step === 'READY' || divState.step === 'LINE_DONE' || divState.step === 'HEXAGRAM_DONE') {
+          const spacing = 12;
+          const totalW = (remaining - 1) * spacing;
+          placeRange(remaining, -140 - totalW / 2, -20, spacing, divState.step === 'LINE_DONE', 'active', '#b68938', 0);
+        } else if (divState.step === 'SPLIT') {
+          const leftC = divState.leftCount;
+          const rightC = divState.rightCount;
+          const spacing = 11.5;
+          // 天策（左）與地策（右）以分割點分開
+          const leftStart = -390;
+          const rightStart = -390 + leftC * spacing + 64;
+          placeRange(leftC, leftStart, -20, spacing, false, 'left', '#b63d2c', 0);
+          placeRange(rightC, rightStart, -20, spacing, false, 'right', '#2f6b58', 0);
+        } else if (divState.step === 'HANG') {
+          const spacing = 11.5;
+          const leftStart = -390;
+          const rightStart = -390 + divState.leftCount * spacing + 64;
+          placeRange(divState.leftCount, leftStart, -20, spacing, false, 'left', '#b63d2c', 0);
+          placeRange(divState.rightCount, rightStart, -20, spacing, false, 'right', '#2f6b58', 0);
+          // 掛一放在上方中央小指槽
+          if (divState.hangCount > 0 && idx < 50) {
+            const h = stalks[idx++];
+            h.role = 'hang';
+            h.targetX = -140;
+            h.targetY = -175;
+            h.targetAngle = Math.PI / 2;
+            h.color = '#a87b32';
+          }
+        } else if (divState.step === 'COUNT' || divState.step === 'GATHER') {
+          const spacing = 9.5;
+          const leftMain = divState.leftCount - divState.remLeft;
+          const rightMain = divState.rightCount - divState.remRight;
+
+          // 左堆揲四（4 根一束）
+          placeRange(leftMain, -430, -45, spacing, true, 'left', '#b63d2c', 0);
+          // 左餘數（置於下方準備歸奇）
+          placeRange(divState.remLeft, -430, 82, 12, false, 'remLeft', '#d16a38', 0);
+
+          // 右堆揲四（4 根一束）
+          placeRange(rightMain, -75, -45, spacing, true, 'right', '#2f6b58', 0);
+          // 右餘數（置於下方準備歸奇）
+          placeRange(divState.remRight, -75, 82, 12, false, 'remRight', '#45947a', 0);
+
+          // 掛一
+          if (divState.hangCount > 0 && idx < 50) {
+            const h = stalks[idx++];
+            h.role = 'hang';
+            h.targetX = -140;
+            h.targetY = divState.step === 'GATHER' ? 82 : -175;
+            h.targetAngle = divState.step === 'GATHER' ? 0 : Math.PI / 2;
+            h.color = '#a87b32';
+          }
+        }
+      }
+
+      // 初始化位置（避免首次載入從 0,0 飛出）
+      layoutStalks();
+      for (const s of stalks) {
+        s.x = s.targetX;
+        s.y = s.targetY;
+        s.angle = s.targetAngle;
+      }
+
+      function getSplitHandleWorldPos() {
+        const spacing = 11.5;
+        const leftStart = -390;
+        const handleX = leftStart + divState.leftCount * spacing + 26;
+        return { x: handleX, y: -20 };
+      }
+
+      function updateSplitFromWorldX(wx) {
+        const spacing = 11.5;
+        const leftStart = -390;
+        const rawLeft = Math.round((wx - leftStart - 26) / spacing);
+        const minLeft = 1;
+        const maxLeft = divState.totalActive - 2;
+        const clamped = Math.max(minLeft, Math.min(maxLeft, rawLeft));
+        if (clamped !== divState.leftCount) {
+          divState.leftCount = clamped;
+          divState.rightCount = divState.totalActive - clamped;
+          divState.splitRatio = clamped / divState.totalActive;
+          layoutStalks();
+          audio.playBambooClack(760, 0.08);
+          updateDivinationUI();
+        }
+      }
+
+      function advanceDivinationStep() {
+        if (divState.step === 'HEXAGRAM_DONE') {
+          resetDivination();
+          return;
+        }
+
+        if (divState.step === 'READY' || divState.step === 'LINE_DONE') {
+          if (divState.step === 'LINE_DONE') {
+            divState.changeIndex = 1;
+            divState.totalActive = 49;
+            divState.qiPiles = [0, 0, 0];
+            divState.lastYaoValue = null;
+          }
+          // 進入分二
+          const left = sampleSplit(divState.totalActive, 'binomial');
+          divState.leftCount = left;
+          divState.rightCount = divState.totalActive - left;
+          divState.splitRatio = left / divState.totalActive;
+          divState.hangCount = 0;
+          divState.remLeft = 0;
+          divState.remRight = 0;
+          divState.step = 'SPLIT';
+          audio.playBambooClack(620, 0.16);
+        } else if (divState.step === 'SPLIT') {
+          // 掛一：從地策（右堆）取 1 根
+          divState.rightCount -= 1;
+          divState.hangCount = 1;
+          divState.step = 'HANG';
+          audio.playBambooClack(820, 0.14);
+        } else if (divState.step === 'HANG') {
+          // 揲四：左右各四根一組點算，取餘數
+          divState.remLeft = modFourRemainder(divState.leftCount);
+          divState.remRight = modFourRemainder(divState.rightCount);
+          divState.step = 'COUNT';
+          audio.playBambooClack(540, 0.15);
+        } else if (divState.step === 'COUNT') {
+          // 歸奇：將掛一與左右餘數合為一扐
+          const qiTotal = divState.hangCount + divState.remLeft + divState.remRight;
+          divState.qiPiles[divState.changeIndex - 1] = qiTotal;
+          divState.totalActive -= qiTotal;
+          divState.hangCount = 0;
+          divState.remLeft = 0;
+          divState.remRight = 0;
+          divState.step = 'GATHER';
+          audio.playBambooClack(460, 0.16);
+        } else if (divState.step === 'GATHER') {
+          if (divState.changeIndex < 3) {
+            // 進入下一變（第二變或第三變），直接分二
+            divState.changeIndex += 1;
+            const left = sampleSplit(divState.totalActive, 'binomial');
+            divState.leftCount = left;
+            divState.rightCount = divState.totalActive - left;
+            divState.hangCount = 0;
+            divState.remLeft = 0;
+            divState.remRight = 0;
+            divState.step = 'SPLIT';
+            audio.playBambooClack(640, 0.15);
+          } else {
+            // 三變成爻：餘策除以 4 得 6/7/8/9
+            const yaoVal = Math.round(divState.totalActive / 4);
+            divState.lastYaoValue = yaoVal;
+            divState.hexagram.push(yaoVal);
+            if (divState.hexagram.length >= 6) {
+              divState.step = 'HEXAGRAM_DONE';
+              divState.autoPlay = false;
+              audio.playChime(528, 0.18);
+            } else {
+              divState.lineIndex += 1;
+              divState.step = 'LINE_DONE';
+              audio.playChime(440 + divState.lineIndex * 44, 0.14);
+            }
+          }
+        }
+
+        layoutStalks();
+        updateDivinationUI();
+      }
+
+      function quickCompleteLine() {
+        if (divState.step === 'HEXAGRAM_DONE') return;
+        const targetLen = divState.hexagram.length + 1;
+        let guard = 0;
+        while (divState.hexagram.length < targetLen && guard < 30) {
+          advanceDivinationStep();
+          guard++;
+        }
+      }
+
+      function quickCompleteHexagram() {
+        if (divState.step === 'HEXAGRAM_DONE') {
+          resetDivination();
+        }
+        let guard = 0;
+        while (divState.hexagram.length < 6 && guard < 180) {
+          advanceDivinationStep();
+          guard++;
+        }
+      }
+
+      function resetDivination() {
+        divState.lineIndex = 0;
+        divState.changeIndex = 1;
+        divState.step = 'READY';
+        divState.totalActive = 49;
+        divState.leftCount = 24;
+        divState.rightCount = 25;
+        divState.hangCount = 0;
+        divState.remLeft = 0;
+        divState.remRight = 0;
+        divState.qiPiles = [0, 0, 0];
+        divState.hexagram = [];
+        divState.autoPlay = false;
+        divState.autoTimer = 0;
+        divState.lastYaoValue = null;
+        layoutStalks();
+        updateDivinationUI();
+      }
+
+      // ============================================================
+      // 5. 蒙地卡羅機率統計引擎
+      // ============================================================
+      const mcState = {
+        totalTrials: 0,
+        pendingTrials: 0,
+        counts: { 6: 0, 7: 0, 8: 0, 9: 0 },
+        displayRatios: { 6: 0, 7: 0, 8: 0, 9: 0 },
+        splitModel: 'binomial' // binomial | uniform
+      };
+
+      function simulateSingleDayanYao(splitModel) {
+        let active = 49;
+        for (let c = 0; c < 3; c++) {
+          const left = sampleSplit(active, splitModel);
+          const rightAfterHang = (active - left) - 1;
+          const remL = modFourRemainder(left);
+          const remR = modFourRemainder(rightAfterHang);
+          active -= (1 + remL + remR);
+        }
+        return Math.round(active / 4);
+      }
+
+      function enqueueMonteCarlo(n) {
+        mcState.pendingTrials += n;
+        audio.playBambooClack(700, 0.12);
+        updateMonteCarloUI();
+      }
+
+      function resetMonteCarlo() {
+        mcState.totalTrials = 0;
+        mcState.pendingTrials = 0;
+        mcState.counts = { 6: 0, 7: 0, 8: 0, 9: 0 };
+        mcState.displayRatios = { 6: 0, 7: 0, 8: 0, 9: 0 };
+        updateMonteCarloUI();
+      }
+
+      // ============================================================
+      // 6. 統一指標事件（Pointer Events：拖曳、平移、雙指縮放、滾輪縮放）
+      // ============================================================
+      const activePointers = new Map();
+      let panState = {
+        mode: 'none', // 'none' | 'pan' | 'split' | 'pinch'
+        startX: 0,
+        startY: 0,
+        vpStartX: 0,
+        vpStartY: 0,
+        pinchDist: 0,
+        pinchMidX: 0,
+        pinchMidY: 0
+      };
+
+      function isNearSplitHandle(sx, sy) {
+        if (currentMode !== SIM_MODE.DIVINATION || divState.step !== 'SPLIT') return false;
+        const w = screenToWorld(sx, sy);
+        const h = getSplitHandleWorldPos();
+        const dx = Math.abs(w.x - h.x);
+        const dy = Math.abs(w.y - h.y);
+        return dx <= 32 / viewport.scale + 18 && dy <= 115;
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        audio.unlock();
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        viewport.animating = false;
+
+        if (activePointers.size === 1) {
+          if (isNearSplitHandle(e.clientX, e.clientY)) {
+            panState.mode = 'split';
+            divState.isDraggingSplit = true;
+            canvas.classList.add('hover-handle');
+          } else {
+            panState.mode = 'pan';
+            panState.startX = e.clientX;
+            panState.startY = e.clientY;
+            panState.vpStartX = viewport.x;
+            panState.vpStartY = viewport.y;
+            canvas.classList.add('dragging');
+          }
+        } else if (activePointers.size === 2) {
+          divState.isDraggingSplit = false;
+          panState.mode = 'pinch';
+          canvas.classList.remove('dragging', 'hover-handle');
+          const pts = Array.from(activePointers.values());
+          panState.pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          panState.pinchMidX = (pts[0].x + pts[1].x) * 0.5;
+          panState.pinchMidY = (pts[0].y + pts[1].y) * 0.5;
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) {
+          // 僅更新桌面滑鼠懸停游標樣式
+          if (isNearSplitHandle(e.clientX, e.clientY)) {
+            canvas.classList.add('hover-handle');
+          } else {
+            canvas.classList.remove('hover-handle');
+          }
+          return;
+        }
+
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          if (panState.mode === 'split') {
+            const w = screenToWorld(e.clientX, e.clientY);
+            updateSplitFromWorldX(w.x);
+          } else if (panState.mode === 'pan') {
+            viewport.x = panState.vpStartX + (e.clientX - panState.startX);
+            viewport.y = panState.vpStartY + (e.clientY - panState.startY);
+            updateZoomHint();
+          }
+        } else if (activePointers.size === 2 && panState.mode === 'pinch') {
+          const pts = Array.from(activePointers.values());
+          const newDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const newMidX = (pts[0].x + pts[1].x) * 0.5;
+          const newMidY = (pts[0].y + pts[1].y) * 0.5;
+
+          if (panState.pinchDist > 4) {
+            const zoomFactor = newDist / panState.pinchDist;
+            const prevScale = viewport.scale;
+            const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, prevScale * zoomFactor));
+
+            // 以兩指中心點為基準縮放 (Zoom-to-Center) 並加上中心點平移
+            const worldAtMidX = (panState.pinchMidX - viewport.x) / prevScale;
+            const worldAtMidY = (panState.pinchMidY - viewport.y) / prevScale;
+
+            viewport.scale = nextScale;
+            viewport.x = newMidX - worldAtMidX * nextScale;
+            viewport.y = newMidY - worldAtMidY * nextScale;
+            updateZoomHint();
+          }
+
+          panState.pinchDist = newDist;
+          panState.pinchMidX = newMidX;
+          panState.pinchMidY = newMidY;
+        }
+      });
+
+      function handlePointerUpOrCancel(e) {
+        activePointers.delete(e.pointerId);
+        divState.isDraggingSplit = false;
+
+        if (activePointers.size === 1) {
+          const remainingPt = Array.from(activePointers.values())[0];
+          panState.mode = 'pan';
+          panState.startX = remainingPt.x;
+          panState.startY = remainingPt.y;
+          panState.vpStartX = viewport.x;
+          panState.vpStartY = viewport.y;
+        } else if (activePointers.size === 0) {
+          panState.mode = 'none';
+          canvas.classList.remove('dragging', 'hover-handle');
+        }
+      }
+
+      canvas.addEventListener('pointerup', handlePointerUpOrCancel);
+      canvas.addEventListener('pointercancel', handlePointerUpOrCancel);
+
+      // 滑鼠滾輪以游標所在世界座標為中心縮放
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        viewport.animating = false;
+        const zoomIntensity = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+        const prevScale = viewport.scale;
+        const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, prevScale * zoomIntensity));
+
+        const worldX = (e.clientX - viewport.x) / prevScale;
+        const worldY = (e.clientY - viewport.y) / prevScale;
+
+        viewport.scale = nextScale;
+        viewport.x = e.clientX - worldX * nextScale;
+        viewport.y = e.clientY - worldY * nextScale;
+        updateZoomHint();
+      }, { passive: false });
+
+      // 防止雙擊放大
+      window.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+      });
+
+      // 防止觸控雙點放大，但排除按鈕與表單元件避免攔截連點
+      let lastTouchEnd = 0;
+      document.addEventListener('touchend', (e) => {
+        if (e.target && e.target.closest('button, input, select, textarea, a')) return;
+        const now = Date.now();
+        if (now - lastTouchEnd <= 300) {
+          e.preventDefault();
+        }
+        lastTouchEnd = now;
+      }, { passive: false });
+
+      // 首次按鍵也解鎖音訊
+      window.addEventListener('keydown', () => audio.unlock(), { once: true });
+
+      // ============================================================
+      // 7. 主迴圈：update(dt) 與 render() 嚴格分離
+      // ============================================================
+      let lastTime = performance.now();
+
+      function update(dt) {
+        // 平滑視角重置動畫
+        if (viewport.animating) {
+          const t = 1 - Math.exp(-10 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * t;
+          viewport.y += (viewport.targetY - viewport.y) * t;
+          viewport.scale += (viewport.targetScale - viewport.scale) * t;
+
+          if (
+            Math.abs(viewport.x - viewport.targetX) < 0.5 &&
+            Math.abs(viewport.y - viewport.targetY) < 0.5 &&
+            Math.abs(viewport.scale - viewport.targetScale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.animating = false;
+          }
+          updateZoomHint();
+        }
+
+        // 蓍草平滑插值移動
+        const stalkLerp = 1 - Math.exp(-14 * dt);
+        for (const s of stalks) {
+          s.x += (s.targetX - s.x) * stalkLerp;
+          s.y += (s.targetY - s.y) * stalkLerp;
+          s.angle += (s.targetAngle - s.angle) * stalkLerp;
+        }
+
+        // 自動演進計時器
+        if (currentMode === SIM_MODE.DIVINATION && divState.autoPlay) {
+          divState.autoTimer += dt;
+          const wait = SPEED_DURATIONS[divState.speed] || 0.55;
+          if (divState.autoTimer >= wait) {
+            divState.autoTimer = 0;
+            advanceDivinationStep();
+          }
+        }
+
+        // 蒙地卡羅分批模擬（每幀最多 250 次，保持 60fps 流暢動畫）
+        if (mcState.pendingTrials > 0) {
+          const batch = Math.min(250, mcState.pendingTrials);
+          for (let i = 0; i < batch; i++) {
+            const yao = simulateSingleDayanYao(mcState.splitModel);
+            mcState.counts[yao]++;
+          }
+          mcState.totalTrials += batch;
+          mcState.pendingTrials -= batch;
+          if (mcState.pendingTrials === 0) {
+            audio.playChime(587, 0.14);
+          }
+          updateMonteCarloUI();
+        }
+
+        // 統計長條圖平滑動畫
+        const barLerp = 1 - Math.exp(-10 * dt);
+        for (const yao of [6, 7, 8, 9]) {
+          const targetRatio = mcState.totalTrials > 0 ? mcState.counts[yao] / mcState.totalTrials : 0;
+          mcState.displayRatios[yao] += (targetRatio - mcState.displayRatios[yao]) * barLerp;
+        }
+      }
+
+      // 輔助繪圖：圓角矩形
+      function roundRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.lineTo(x + w - r, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + r);
+        c.lineTo(x + w, y + h - r);
+        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        c.lineTo(x + r, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - r);
+        c.lineTo(x, y + r);
+        c.quadraticCurveTo(x, y, x + r, y);
+        c.closePath();
+      }
+
+      function renderGrid() {
+        if (!showLabels) return;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(58, 46, 34, 0.055)';
+        ctx.lineWidth = 1;
+        const step = 60;
+        for (let x = -600; x <= 600; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, -360);
+          ctx.lineTo(x, 360);
+          ctx.stroke();
+        }
+        for (let y = -360; y <= 360; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(-600, y);
+          ctx.lineTo(600, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderDivinationWorld() {
+        // 繪製筮席外框
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 252, 245, 0.55)';
+        ctx.strokeStyle = 'rgba(58, 46, 34, 0.18)';
+        ctx.lineWidth = 2;
+        roundRect(ctx, -560, -290, 740, 580, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        // 右側卦象面板底框
+        roundRect(ctx, 210, -290, 350, 580, 18);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // 輔助區域標籤
+        if (showLabels) {
+          ctx.save();
+          ctx.fillStyle = '#67594a';
+          ctx.font = '600 14px "Noto Serif TC", serif';
+          ctx.textAlign = 'center';
+
+          // 太極神位區
+          ctx.strokeStyle = 'rgba(122, 104, 85, 0.32)';
+          ctx.setLineDash([4, 4]);
+          roundRect(ctx, -530, -260, 70, 120, 10);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillText('太極不用', -495, -118);
+
+          // 掛一區
+          ctx.strokeStyle = 'rgba(168, 123, 50, 0.35)';
+          ctx.setLineDash([4, 4]);
+          roundRect(ctx, -230, -210, 180, 70, 10);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillText('掛一（象人）', -140, -222);
+
+          // 三變歸奇槽
+          const qiTitles = ['一變歸奇', '二變歸奇', '三變歸奇'];
+          const qiX = [-395, -175, 45];
+          for (let i = 0; i < 3; i++) {
+            ctx.strokeStyle = divState.changeIndex === i + 1 ? 'rgba(182, 61, 44, 0.45)' : 'rgba(58, 46, 34, 0.18)';
+            roundRect(ctx, qiX[i] - 95, 130, 190, 110, 10);
+            ctx.stroke();
+            ctx.fillStyle = '#67594a';
+            ctx.fillText(`${qiTitles[i]}：${divState.qiPiles[i] > 0 ? divState.qiPiles[i] + ' 策' : '—'}`, qiX[i], 258);
+          }
+
+          // 當前步驟與數值標題
+          ctx.fillStyle = '#241d16';
+          ctx.font = '700 20px "Noto Serif TC", serif';
+          ctx.textAlign = 'left';
+          const lineLabel = divState.hexagram.length < 6 ? LINE_LABELS[divState.hexagram.length] : '六爻皆成';
+          const chgLabel = divState.hexagram.length < 6 ? CHANGE_LABELS[divState.changeIndex] : '起卦完成';
+          ctx.fillText(`${lineLabel} · ${chgLabel}`, -420, -242);
+
+          ctx.font = '500 14px "Noto Serif TC", serif';
+          ctx.fillStyle = '#67594a';
+          ctx.fillText(`當前可用策數：${divState.totalActive} 策`, -420, -218);
+
+          // 分二時顯示天策 / 地策數量
+          if (divState.step === 'SPLIT' || divState.step === 'HANG') {
+            ctx.fillStyle = '#b63d2c';
+            ctx.font = '700 15px "Noto Serif TC", serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`天策（左）：${divState.leftCount}`, -390, -108);
+
+            ctx.fillStyle = '#2f6b58';
+            ctx.textAlign = 'right';
+            ctx.fillText(`地策（右）：${divState.rightCount}`, 150, -108);
+          } else if (divState.step === 'COUNT' || divState.step === 'GATHER') {
+            ctx.fillStyle = '#b63d2c';
+            ctx.font = '600 14px "Noto Serif TC", serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`天策揲四餘 ${divState.remLeft}`, -430, -118);
+
+            ctx.fillStyle = '#2f6b58';
+            ctx.fillText(`地策揲四餘 ${divState.remRight}`, -75, -118);
+          }
+
+          ctx.restore();
+        }
+
+        // 繪製 50 根蓍草
+        for (const s of stalks) {
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.angle);
+
+          // 竹策陰影
+          ctx.fillStyle = 'rgba(36, 29, 22, 0.14)';
+          ctx.fillRect(-1.5, -52, 5, 108);
+
+          // 竹策主體
+          ctx.fillStyle = s.color;
+          roundRect(ctx, -2.2, -54, 4.4, 108, 2);
+          ctx.fill();
+
+          // 竹節紋理
+          ctx.fillStyle = 'rgba(255, 250, 235, 0.45)';
+          ctx.fillRect(-2.2, -18, 4.4, 2);
+          ctx.fillRect(-2.2, 18, 4.4, 2);
+
+          ctx.restore();
+        }
+
+        // 分二互動拖曳分隔線
+        if (divState.step === 'SPLIT') {
+          const h = getSplitHandleWorldPos();
+          ctx.save();
+          ctx.strokeStyle = '#b63d2c';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(h.x, h.y - 82);
+          ctx.lineTo(h.x, h.y + 82);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 拖曳把手
+          ctx.fillStyle = divState.isDraggingSplit ? '#9f3324' : '#b63d2c';
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#faf6ee';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // 左右雙箭頭幾何符號
+          ctx.strokeStyle = '#faf6ee';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(h.x - 5, h.y);
+          ctx.lineTo(h.x + 5, h.y);
+          ctx.moveTo(h.x - 3, h.y - 3);
+          ctx.lineTo(h.x - 6, h.y);
+          ctx.lineTo(h.x - 3, h.y + 3);
+          ctx.moveTo(h.x + 3, h.y - 3);
+          ctx.lineTo(h.x + 6, h.y);
+          ctx.lineTo(h.x + 3, h.y + 3);
+          ctx.stroke();
+
+          if (showLabels) {
+            ctx.fillStyle = '#b63d2c';
+            ctx.font = '600 12px "Noto Serif TC", serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('拖曳分二', h.x, h.y + 102);
+          }
+          ctx.restore();
+        }
+
+        // 繪製右側「本卦」與「之卦」
+        renderHexagramPanel();
+      }
+
+      function drawYaoBar(cx, cy, width, height, isYang, color, movingMark) {
+        ctx.save();
+        ctx.fillStyle = color;
+        if (isYang) {
+          roundRect(ctx, cx - width / 2, cy - height / 2, width, height, 3);
+          ctx.fill();
+        } else {
+          const gap = 22;
+          const partW = (width - gap) / 2;
+          roundRect(ctx, cx - width / 2, cy - height / 2, partW, height, 3);
+          ctx.fill();
+          roundRect(ctx, cx + gap / 2, cy - height / 2, partW, height, 3);
+          ctx.fill();
+        }
+
+        // 動爻記號（老陽 ○、老陰 ×）
+        if (movingMark === 'O') {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(cx + width / 2 + 16, cy, 5.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (movingMark === 'X') {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.2;
+          const rx = cx + width / 2 + 16;
+          ctx.beginPath();
+          ctx.moveTo(rx - 5, cy - 5);
+          ctx.lineTo(rx + 5, cy + 5);
+          ctx.moveTo(rx + 5, cy - 5);
+          ctx.lineTo(rx - 5, cy + 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderHexagramPanel() {
+        ctx.save();
+        const panelCenterX = 385;
+
+        ctx.fillStyle = '#241d16';
+        ctx.font = '700 18px "Noto Serif TC", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('本卦與之卦', panelCenterX, -250);
+
+        const hasMoving = divState.hexagram.some((v) => v === 6 || v === 9);
+        const origCenterX = hasMoving ? 305 : panelCenterX;
+        const transCenterX = 465;
+
+        // 標題
+        ctx.font = '600 14px "Noto Serif TC", serif';
+        ctx.fillStyle = '#67594a';
+        ctx.fillText('本卦', origCenterX, -212);
+        if (hasMoving) {
+          ctx.fillText('之卦（變卦）', transCenterX, -212);
+        }
+
+        // 由下往上繪製六爻 (i = 0 初爻在最下方)
+        const baseY = 120;
+        const stepY = 52;
+        const barW = hasMoving ? 104 : 136;
+
+        for (let i = 0; i < 6; i++) {
+          const y = baseY - i * stepY;
+          const val = divState.hexagram[i];
+
+          if (val !== undefined) {
+            const meta = YAO_META[val];
+            const mark = val === 9 ? 'O' : val === 6 ? 'X' : '';
+            drawYaoBar(origCenterX, y, barW, 13, meta.isYang, meta.color, mark);
+
+            if (showLabels) {
+              ctx.fillStyle = '#67594a';
+              ctx.font = '500 12px "Noto Serif TC", serif';
+              ctx.textAlign = 'right';
+              ctx.fillText(LINE_LABELS[i], origCenterX - barW / 2 - 10, y + 4);
+              ctx.textAlign = 'center';
+              ctx.fillStyle = meta.color;
+              ctx.fillText(meta.short, origCenterX, y + 22);
+            }
+
+            if (hasMoving) {
+              // 之卦：老陰(6)變陽，老陽(9)變陰
+              const transYang = val === 6 ? true : val === 9 ? false : meta.isYang;
+              const transColor = meta.isChanging ? '#b63d2c' : '#55493d';
+              drawYaoBar(transCenterX, y, barW, 13, transYang, transColor, '');
+            }
+          } else {
+            // 尚未起出的爻位虛線框
+            ctx.strokeStyle = 'rgba(58, 46, 34, 0.18)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 4]);
+            roundRect(ctx, origCenterX - barW / 2, y - 6.5, barW, 13, 3);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (showLabels) {
+              ctx.fillStyle = 'rgba(103, 89, 74, 0.6)';
+              ctx.font = '500 12px "Noto Serif TC", serif';
+              ctx.textAlign = 'right';
+              ctx.fillText(LINE_LABELS[i], origCenterX - barW / 2 - 10, y + 4);
+            }
+          }
+        }
+
+        // 六爻完成後顯示卦名
+        if (divState.hexagram.length === 6) {
+          const origBits = divState.hexagram.map((v) => (YAO_META[v].isYang ? 1 : 0));
+          const origName = lookupHexagramName(origBits);
+
+          ctx.fillStyle = '#241d16';
+          ctx.font = '700 20px "Noto Serif TC", serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(origName, origCenterX, 198);
+
+          if (hasMoving) {
+            const transBits = divState.hexagram.map((v) => {
+              if (v === 6) return 1;
+              if (v === 9) return 0;
+              return YAO_META[v].isYang ? 1 : 0;
+            });
+            const transName = lookupHexagramName(transBits);
+            ctx.fillStyle = '#b63d2c';
+            ctx.fillText(transName, transCenterX, 198);
+          } else {
+            ctx.fillStyle = '#67594a';
+            ctx.font = '500 13px "Noto Serif TC", serif';
+            ctx.fillText('無動爻，專看本卦卦辭', panelCenterX, 226);
+          }
+        } else if (divState.lastYaoValue !== null) {
+          const m = YAO_META[divState.lastYaoValue];
+          ctx.fillStyle = m.color;
+          ctx.font = '700 16px "Noto Serif TC", serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`得 ${m.short}（${m.symbol}）`, panelCenterX, 200);
+        }
+
+        ctx.restore();
+      }
+
+      function renderMonteCarloWorld() {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 252, 245, 0.65)';
+        ctx.strokeStyle = 'rgba(58, 46, 34, 0.2)';
+        ctx.lineWidth = 2;
+        roundRect(ctx, -560, -290, 1120, 580, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        // 主標題
+        ctx.fillStyle = '#241d16';
+        ctx.font = '700 22px "Noto Serif TC", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('大衍筮法 vs 銅錢起卦法：四象機率分佈統計', 0, -242);
+
+        ctx.fillStyle = '#67594a';
+        ctx.font = '500 14px "Noto Serif TC", serif';
+        ctx.fillText(
+          `目前實測總次數：${mcState.totalTrials.toLocaleString()} 次（分二模型：${mcState.splitModel === 'binomial' ? '擬人偏中' : '均勻隨機'}）`,
+          0,
+          -214
+        );
+
+        // 圖表座標系
+        const chartLeft = -440;
+        const chartRight = 460;
+        const chartTop = -155;
+        const chartBottom = 135;
+        const chartH = chartBottom - chartTop;
+        const maxProb = 0.50; // Y 軸上限 50%
+
+        // Y 軸網格線
+        ctx.strokeStyle = 'rgba(58, 46, 34, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.font = '500 12px "Noto Serif TC", serif';
+        ctx.fillStyle = '#67594a';
+        ctx.textAlign = 'right';
+
+        for (let p = 0; p <= 0.5; p += 0.1) {
+          const y = chartBottom - (p / maxProb) * chartH;
+          ctx.beginPath();
+          ctx.moveTo(chartLeft, y);
+          ctx.lineTo(chartRight, y);
+          ctx.stroke();
+          ctx.fillText(`${Math.round(p * 100)}%`, chartLeft - 12, y + 4);
+        }
+
+        // 圖例
+        const legendItems = [
+          { label: '大衍理論機率 (1:5:7:3)', color: '#b63d2c' },
+          { label: '大衍實測模擬', color: '#a87b32' },
+          { label: '銅錢理論機率 (1:3:3:1)', color: '#33526e' }
+        ];
+        let lx = -280;
+        ctx.textAlign = 'left';
+        ctx.font = '600 13px "Noto Serif TC", serif';
+        for (const item of legendItems) {
+          ctx.fillStyle = item.color;
+          roundRect(ctx, lx, -186, 16, 12, 3);
+          ctx.fill();
+          ctx.fillStyle = '#241d16';
+          ctx.fillText(item.label, lx + 22, -175);
+          lx += 205;
+        }
+
+        // 四個爻值分組長條
+        const yaos = [6, 7, 8, 9];
+        const groupWidth = (chartRight - chartLeft) / 4;
+        const barW = 38;
+        const barGap = 10;
+
+        yaos.forEach((yao, idx) => {
+          const meta = YAO_META[yao];
+          const centerX = chartLeft + groupWidth * (idx + 0.5);
+
+          const probs = [
+            { val: meta.dayanProb, color: '#b63d2c', label: (meta.dayanProb * 100).toFixed(2) + '%' },
+            { val: mcState.displayRatios[yao], color: '#a87b32', label: mcState.totalTrials > 0 ? ((mcState.counts[yao] / mcState.totalTrials) * 100).toFixed(2) + '%' : '—' },
+            { val: meta.coinProb, color: '#33526e', label: (meta.coinProb * 100).toFixed(2) + '%' }
+          ];
+
+          probs.forEach((b, bIdx) => {
+            const bx = centerX + (bIdx - 1) * (barW + barGap) - barW / 2;
+            const bh = Math.min(chartH, (b.val / maxProb) * chartH);
+            const by = chartBottom - bh;
+
+            ctx.fillStyle = b.color;
+            roundRect(ctx, bx, by, barW, bh, 4);
+            ctx.fill();
+
+            if (showLabels) {
+              ctx.fillStyle = '#241d16';
+              ctx.font = '600 11px "Noto Serif TC", serif';
+              ctx.textAlign = 'center';
+              ctx.fillText(b.label, bx + barW / 2, by - 7);
+            }
+          });
+
+          // X 軸類別標籤
+          ctx.fillStyle = '#241d16';
+          ctx.font = '700 16px "Noto Serif TC", serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${meta.short}（${meta.symbol}）`, centerX, chartBottom + 28);
+
+          ctx.fillStyle = '#67594a';
+          ctx.font = '500 12px "Noto Serif TC", serif';
+          const countText = mcState.totalTrials > 0 ? `實測 ${mcState.counts[yao].toLocaleString()} 次` : '尚未模擬';
+          ctx.fillText(countText, centerX, chartBottom + 48);
+        });
+
+        // 底部原理解析卡片
+        ctx.fillStyle = 'rgba(238, 230, 214, 0.72)';
+        ctx.strokeStyle = 'rgba(58, 46, 34, 0.15)';
+        roundRect(ctx, -500, 200, 1000, 68, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#241d16';
+        ctx.font = '600 13px "Noto Serif TC", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          '為何大衍筮法陰陽變爻機率不對稱？第一變餘策為 48（4 的倍數），故「掛一歸奇」得 5 的機率為 3/4、得 9 的機率為 1/4；',
+          0,
+          228
+        );
+        ctx.fillStyle = '#67594a';
+        ctx.font = '500 13px "Noto Serif TC", serif';
+        ctx.fillText(
+          '第二、三變餘策為 4n+3，故得 4 或 8 各佔 1/2。三變連乘：老陰(6) = 1/4×1/2×1/2 = 1/16 (6.25%)，老陽(9) = 3/4×1/2×1/2 = 3/16 (18.75%)，陰陽總和仍各半。',
+          0,
+          252
+        );
+
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 清空背景（宣紙底色）
+        ctx.fillStyle = '#f3ede0';
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+        // 套用視口變換矩陣
+        ctx.translate(viewport.x, viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        renderGrid();
+
+        if (currentMode === SIM_MODE.DIVINATION) {
+          renderDivinationWorld();
+        } else {
+          renderMonteCarloWorld();
+        }
+
+        ctx.restore();
+      }
+
+      function loop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // ============================================================
+      // 8. UI 綁定與狀態同步
+      // ============================================================
+      const btnModeDivination = document.getElementById('btnModeDivination');
+      const btnModeMonteCarlo = document.getElementById('btnModeMonteCarlo');
+      const btnResetView = document.getElementById('btnResetView');
+      const btnToggleLabels = document.getElementById('btnToggleLabels');
+      const btnToggleSound = document.getElementById('btnToggleSound');
+      const iconSoundOn = document.getElementById('iconSoundOn');
+      const iconSoundOff = document.getElementById('iconSoundOff');
+
+      const controlPanel = document.getElementById('controlPanel');
+      const panelTitle = document.getElementById('panelTitle');
+      const btnCollapsePanel = document.getElementById('btnCollapsePanel');
+      const iconCollapse = document.getElementById('iconCollapse');
+
+      const divinationControls = document.getElementById('divinationControls');
+      const monteCarloControls = document.getElementById('monteCarloControls');
+
+      const divStatusBox = document.getElementById('divStatusBox');
+      const btnNextStep = document.getElementById('btnNextStep');
+      const btnAutoPlay = document.getElementById('btnAutoPlay');
+      const btnQuickLine = document.getElementById('btnQuickLine');
+      const btnQuickHex = document.getElementById('btnQuickHex');
+      const btnResetDiv = document.getElementById('btnResetDiv');
+
+      const mcStatusBox = document.getElementById('mcStatusBox');
+      const btnSim1k = document.getElementById('btnSim1k');
+      const btnSim10k = document.getElementById('btnSim10k');
+      const btnResetMc = document.getElementById('btnResetMc');
+      const hintBadge = document.getElementById('hintBadge');
+
+      function updateZoomHint() {
+        const pct = Math.round(viewport.scale * 100);
+        hintBadge.textContent = `單指/左鍵拖曳畫布平移 · 雙指捏合/滾輪縮放 · 縮放 ${pct}%`;
+      }
+
+      function updateDivinationUI() {
+        const stepBtnLabels = {
+          READY: '下一步：分二',
+          SPLIT: '下一步：掛一（亦可拖曳畫布分隔線）',
+          HANG: '下一步：揲四',
+          COUNT: '下一步：歸奇',
+          GATHER: divState.changeIndex < 3 ? `進入第 ${divState.changeIndex + 1} 變（分二）` : '三變成爻',
+          LINE_DONE: `開始起 ${LINE_LABELS[divState.hexagram.length] || ''}`,
+          HEXAGRAM_DONE: '重新起卦'
+        };
+
+        const stepDesc = {
+          READY: `準備起 <span class="status-highlight">${LINE_LABELS[0]}</span>：大衍之數五十，其用四十有九。`,
+          SPLIT: `<span class="status-highlight">${LINE_LABELS[divState.hexagram.length]} · ${CHANGE_LABELS[divState.changeIndex]}【分二】</span>：天策 ${divState.leftCount}、地策 ${divState.rightCount}（可直接拖曳畫布紅色分隔線）。`,
+          HANG: `<span class="status-highlight">${LINE_LABELS[divState.hexagram.length]} · ${CHANGE_LABELS[divState.changeIndex]}【掛一】</span>：自地策取 1 策掛於小指間，象三才。`,
+          COUNT: `<span class="status-highlight">${LINE_LABELS[divState.hexagram.length]} · ${CHANGE_LABELS[divState.changeIndex]}【揲四】</span>：左右各以四策為一組點算，天餘 ${divState.remLeft}、地餘 ${divState.remRight}。`,
+          GATHER: `<span class="status-highlight">${LINE_LABELS[divState.hexagram.length]} · ${CHANGE_LABELS[divState.changeIndex]}【歸奇】</span>：掛一與餘策合為 ${divState.qiPiles[divState.changeIndex - 1]} 策，存餘 ${divState.totalActive} 策。`,
+          LINE_DONE: `<span class="status-highlight">${LINE_LABELS[divState.hexagram.length - 1]}已成</span>：${divState.totalActive} ÷ 4 = ${YAO_META[divState.lastYaoValue]?.short || ''}。`,
+          HEXAGRAM_DONE: `<span class="status-highlight">六爻皆成</span>：本卦「${lookupHexagramName(divState.hexagram.map((v) => (YAO_META[v].isYang ? 1 : 0)))}」已繪製於右側。`
+        };
+
+        divStatusBox.innerHTML = stepDesc[divState.step] || '';
+        btnNextStep.textContent = stepBtnLabels[divState.step] || '下一步';
+        btnAutoPlay.classList.toggle('active', divState.autoPlay);
+        btnAutoPlay.textContent = divState.autoPlay ? '暫停演進' : '自動演進';
+        btnQuickLine.disabled = divState.step === 'HEXAGRAM_DONE';
+      }
+
+      function updateMonteCarloUI() {
+        if (mcState.totalTrials === 0 && mcState.pendingTrials === 0) {
+          mcStatusBox.textContent = '尚未執行模擬。點擊下方按鈕測試大衍筮法四象機率分佈。';
+        } else {
+          const p6 = mcState.totalTrials ? ((mcState.counts[6] / mcState.totalTrials) * 100).toFixed(2) : '0.00';
+          const p7 = mcState.totalTrials ? ((mcState.counts[7] / mcState.totalTrials) * 100).toFixed(2) : '0.00';
+          const p8 = mcState.totalTrials ? ((mcState.counts[8] / mcState.totalTrials) * 100).toFixed(2) : '0.00';
+          const p9 = mcState.totalTrials ? ((mcState.counts[9] / mcState.totalTrials) * 100).toFixed(2) : '0.00';
+          mcStatusBox.innerHTML =
+            `已模擬 <span class="status-highlight">${mcState.totalTrials.toLocaleString()}</span> 次` +
+            (mcState.pendingTrials > 0 ? `（運算中…）` : '') +
+            `<br>老陰 ${p6}% · 少陽 ${p7}% · 少陰 ${p8}% · 老陽 ${p9}%`;
+        }
+      }
+
+      function setMode(mode) {
+        currentMode = mode;
+        const isDiv = mode === SIM_MODE.DIVINATION;
+        btnModeDivination.classList.toggle('active', isDiv);
+        btnModeMonteCarlo.classList.toggle('active', !isDiv);
+        divinationControls.style.display = isDiv ? 'flex' : 'none';
+        monteCarloControls.style.display = isDiv ? 'none' : 'flex';
+        panelTitle.textContent = isDiv ? '揲蓍操作面板' : '蒙地卡羅統計面板';
+        if (!isDiv) {
+          divState.autoPlay = false;
+          updateDivinationUI();
+        }
+      }
+
+      btnModeDivination.addEventListener('click', () => {
+        audio.unlock();
+        setMode(SIM_MODE.DIVINATION);
+      });
+
+      btnModeMonteCarlo.addEventListener('click', () => {
+        audio.unlock();
+        setMode(SIM_MODE.MONTE_CARLO);
+      });
+
+      btnResetView.addEventListener('click', () => {
+        audio.unlock();
+        resetViewSmooth();
+      });
+
+      btnToggleLabels.addEventListener('click', () => {
+        audio.unlock();
+        showLabels = !showLabels;
+        btnToggleLabels.classList.toggle('active', showLabels);
+      });
+
+      btnToggleSound.addEventListener('click', () => {
+        audio.unlock();
+        audio.enabled = !audio.enabled;
+        btnToggleSound.classList.toggle('active', audio.enabled);
+        iconSoundOn.style.display = audio.enabled ? 'block' : 'none';
+        iconSoundOff.style.display = audio.enabled ? 'none' : 'block';
+      });
+
+      btnCollapsePanel.addEventListener('click', () => {
+        const collapsed = controlPanel.classList.toggle('collapsed');
+        iconCollapse.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      btnNextStep.addEventListener('click', () => {
+        audio.unlock();
+        divState.autoPlay = false;
+        advanceDivinationStep();
+      });
+
+      btnAutoPlay.addEventListener('click', () => {
+        audio.unlock();
+        if (divState.step === 'HEXAGRAM_DONE') {
+          resetDivination();
+        }
+        divState.autoPlay = !divState.autoPlay;
+        divState.autoTimer = 0;
+        updateDivinationUI();
+      });
+
+      btnQuickLine.addEventListener('click', () => {
+        audio.unlock();
+        divState.autoPlay = false;
+        quickCompleteLine();
+      });
+
+      btnQuickHex.addEventListener('click', () => {
+        audio.unlock();
+        divState.autoPlay = false;
+        quickCompleteHexagram();
+      });
+
+      btnResetDiv.addEventListener('click', () => {
+        audio.unlock();
+        resetDivination();
+      });
+
+      document.querySelectorAll('[data-speed]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          divState.speed = btn.dataset.speed;
+          document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      btnSim1k.addEventListener('click', () => {
+        audio.unlock();
+        enqueueMonteCarlo(1000);
+      });
+
+      btnSim10k.addEventListener('click', () => {
+        audio.unlock();
+        enqueueMonteCarlo(10000);
+      });
+
+      btnResetMc.addEventListener('click', () => {
+        audio.unlock();
+        resetMonteCarlo();
+      });
+
+      document.querySelectorAll('[data-split]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          mcState.splitModel = btn.dataset.split;
+          document.querySelectorAll('[data-split]').forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      // 啟動初始化
+      updateDivinationUI();
+      updateMonteCarloUI();
+      updateZoomHint();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

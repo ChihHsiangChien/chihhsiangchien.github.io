@@ -1,0 +1,2156 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
+  <title>後天八卦與洛書九宮互動羅盤</title>
+  <style>
+    :root {
+      --bg-deep: #090d16;
+      --bg-panel: rgba(15, 22, 36, 0.84);
+      --bg-panel-hover: rgba(26, 36, 56, 0.92);
+      --border-gold: rgba(212, 175, 55, 0.36);
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --gold: #e5c158;
+      --gold-dim: #a88934;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --wood: #34d399;
+      --fire: #f87171;
+      --earth: #fbbf24;
+      --metal: #e2e8f0;
+      --water: #60a5fa;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-main);
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #compassCanvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #compassCanvas.is-panning {
+      cursor: grabbing;
+    }
+
+    /* 浮動面板共用樣式 */
+    .hud-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .panel {
+      pointer-events: auto;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-gold);
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    /* 最小觸控熱區 44x44 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--bg-panel-hover);
+      border-color: var(--border-gold);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.active {
+      background: rgba(212, 175, 55, 0.2);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .btn-primary {
+      background: rgba(212, 175, 55, 0.22);
+      border-color: var(--gold);
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    .btn-icon {
+      padding: 8px;
+      width: 44px;
+      height: 44px;
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 左上主控列 */
+    .top-left-panel {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--gold);
+      letter-spacing: 0.04em;
+    }
+
+    .brand-subtitle {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .mode-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .top-left-panel.collapsed .mode-tabs,
+    .top-left-panel.collapsed .brand-subtitle {
+      display: none;
+    }
+
+    /* 右上工具列 */
+    .top-right-panel {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      right: calc(12px + var(--safe-right));
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      max-width: calc(100vw - 24px);
+    }
+
+    /* 右側/底部詳情面板 */
+    .inspector-panel {
+      position: fixed;
+      right: calc(12px + var(--safe-right));
+      bottom: calc(12px + var(--safe-bottom));
+      width: 340px;
+      max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+      max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .inspector-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .inspector-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gold);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .inspector-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .inspector-panel.collapsed .inspector-body {
+      display: none;
+    }
+
+    /* 資訊卡片元件 */
+    .palace-hero {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .palace-badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      border: 1px solid var(--border-gold);
+      background: rgba(212, 175, 55, 0.1);
+      flex-shrink: 0;
+    }
+
+    .palace-badge .num {
+      font-size: 18px;
+      line-height: 1;
+      color: var(--gold);
+    }
+
+    .palace-badge .gua {
+      font-size: 12px;
+      color: var(--text-main);
+      margin-top: 2px;
+    }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .kv-item {
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .kv-label {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .kv-value {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .section-box {
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gold);
+      letter-spacing: 0.03em;
+    }
+
+    .control-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .slider-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slider-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 36px;
+      accent-color: var(--gold);
+      cursor: pointer;
+    }
+
+    .quiz-prompt {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fde68a;
+      line-height: 1.5;
+    }
+
+    .quiz-stats {
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .quiz-feedback {
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .quiz-feedback.ok {
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+    }
+
+    .quiz-feedback.err {
+      background: rgba(248, 113, 113, 0.14);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+    }
+
+    .scale-pill {
+      position: fixed;
+      left: calc(12px + var(--safe-left));
+      bottom: calc(12px + var(--safe-bottom));
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    @media (max-width: 768px) {
+      .top-left-panel {
+        top: calc(8px + var(--safe-top));
+        left: calc(8px + var(--safe-left));
+        right: calc(8px + var(--safe-right));
+        width: auto;
+      }
+
+      .top-right-panel {
+        top: auto;
+        bottom: calc(12px + var(--safe-bottom));
+        left: calc(8px + var(--safe-left));
+        right: auto;
+      }
+
+      .inspector-panel {
+        right: calc(8px + var(--safe-right));
+        bottom: calc(68px + var(--safe-bottom));
+        width: calc(100vw - 16px - var(--safe-left) - var(--safe-right));
+        max-height: 42dvh;
+      }
+
+      .scale-pill {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="compassCanvas" aria-label="後天八卦與洛書九宮互動羅盤畫布"></canvas>
+
+  <div class="hud-layer">
+    <!-- 左上模式控制列 -->
+    <section class="panel top-left-panel" id="topLeftPanel">
+      <div class="panel-header">
+        <div>
+          <div class="brand-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5" />
+              <polygon points="12,3 14.5,12 12,21 9.5,12" stroke="currentColor" fill="none" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" />
+            </svg>
+            <span>後天八卦與洛書九宮互動羅盤</span>
+          </div>
+          <div class="brand-subtitle">上南下北・左東右西・戴九履一・雙指縮放與單指平移</div>
+        </div>
+        <button class="btn btn-icon" id="toggleTopLeftBtn" type="button" title="收合或展開主選單" aria-label="收合或展開主選單">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="mode-tabs" role="tablist" aria-label="互動模式切換">
+        <button class="btn active" type="button" data-mode="luoshu">洛書九宮與幻方</button>
+        <button class="btn" type="button" data-mode="wuxing">四時五行流行</button>
+        <button class="btn" type="button" data-mode="compare">先天 vs 後天對照</button>
+        <button class="btn" type="button" data-mode="quiz">九宮口訣測驗</button>
+      </div>
+    </section>
+
+    <!-- 右上工具列 -->
+    <section class="panel top-right-panel" aria-label="畫布檢視控制">
+      <button class="btn btn-primary" id="resetViewBtn" type="button" title="重置視角至預設位置與倍率">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <polyline points="3 3 3 8 8 8" />
+        </svg>
+        <span>重置視角</span>
+      </button>
+      <button class="btn active" id="toggleLabelsBtn" type="button" title="切換顯示方位與節氣標籤">標籤</button>
+      <button class="btn active" id="toggleGridBtn" type="button" title="切換顯示羅盤刻度與九宮格線">格線</button>
+      <button class="btn active" id="toggleLinesBtn" type="button" title="切換顯示幻方連線與生剋線">連線</button>
+      <button class="btn btn-icon active" id="toggleAudioBtn" type="button" title="切換五聲音階音效" aria-label="切換五聲音階音效">
+        <svg id="audioIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <svg id="audioIconOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <line x1="23" y1="9" x2="17" y2="15" />
+          <line x1="17" y1="9" x2="23" y2="15" />
+        </svg>
+      </button>
+    </section>
+
+    <!-- 縮放倍率指示 -->
+    <div class="scale-pill" id="scalePill">倍率 100%</div>
+
+    <!-- 右下詳情與模式互動面板 -->
+    <aside class="panel inspector-panel" id="inspectorPanel">
+      <div class="inspector-header">
+        <div class="inspector-title" id="inspectorHeaderTitle">宮位詳解與模式控制</div>
+        <button class="btn btn-icon" id="toggleInspectorBtn" type="button" title="收合或展開詳情面板" aria-label="收合或展開詳情面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      </div>
+      <div class="inspector-body" id="inspectorBody"></div>
+    </aside>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 領域資料定義：後天八卦（文王八卦）、洛書九宮、五行與先天八卦對照
+      //    座標規範：上南下北、左東右西 (Canvas: 0 rad = 右/西, -PI/2 = 上/南)
+      // =========================================================================
+
+      const ELEMENT_META = {
+        '木': { color: '#34d399', dim: 'rgba(52, 211, 153, 0.22)', generates: '火', controls: '土', generatedBy: '水', controlledBy: '金', season: '春' },
+        '火': { color: '#f87171', dim: 'rgba(248, 113, 113, 0.22)', generates: '土', controls: '金', generatedBy: '木', controlledBy: '水', season: '夏' },
+        '土': { color: '#fbbf24', dim: 'rgba(251, 191, 36, 0.22)', generates: '金', controls: '水', generatedBy: '火', controlledBy: '木', season: '長夏／四季' },
+        '金': { color: '#e2e8f0', dim: 'rgba(226, 232, 240, 0.20)', generates: '水', controls: '木', generatedBy: '土', controlledBy: '火', season: '秋' },
+        '水': { color: '#60a5fa', dim: 'rgba(96, 165, 250, 0.22)', generates: '木', controls: '火', generatedBy: '金', controlledBy: '土', season: '冬' }
+      };
+
+      // yao: 由下而上（初爻、二爻、三爻），1 = 陽爻（實線），0 = 陰爻（斷線）
+      // angle: 後天八卦在羅盤上的角度（弧度）
+      // xiantianAngle: 先天八卦原位角度（弧度），中宮無先天卦位
+      const PALACES = [
+        {
+          id: 'li',
+          num: 9,
+          gua: '離',
+          guaFull: '離為火',
+          yao: [1, 0, 1],
+          direction: '正南',
+          season: '夏（夏至）',
+          element: '火',
+          gridX: 0,
+          gridY: -1,
+          angle: -Math.PI / 2,
+          xiantianNum: 3,
+          xiantianDir: '正東',
+          xiantianAngle: Math.PI,
+          formula: '戴九履一・相見乎離',
+          desc: '離居正南九宮，象火與日，主光明禮智。萬物至夏皆相見，在洛書口訣中為「戴九」。',
+          note: 440.00 // A5 羽
+        },
+        {
+          id: 'kun',
+          num: 2,
+          gua: '坤',
+          guaFull: '坤為地',
+          yao: [0, 0, 0],
+          direction: '西南',
+          season: '夏秋之交（立秋／長夏）',
+          element: '土',
+          gridX: 1,
+          gridY: -1,
+          angle: -Math.PI / 4,
+          xiantianNum: 8,
+          xiantianDir: '正北',
+          xiantianAngle: Math.PI / 2,
+          formula: '二四為肩・致役乎坤',
+          desc: '坤居西南二宮，象地厚載物，萬物致養於土。與東南巽四共成洛書「二四為肩」。',
+          note: 293.66 // D5 商
+        },
+        {
+          id: 'dui',
+          num: 7,
+          gua: '兌',
+          guaFull: '兌為澤',
+          yao: [1, 1, 0],
+          direction: '正西',
+          season: '秋（秋分）',
+          element: '金',
+          gridX: 1,
+          gridY: 0,
+          angle: 0,
+          xiantianNum: 2,
+          xiantianDir: '東南',
+          xiantianAngle: -3 * Math.PI / 4,
+          formula: '左三右七・說言乎兌',
+          desc: '兌居正西七宮，象澤與秋收之悅，屬金。與正東震三遙對，即「左三右七」。',
+          note: 392.00 // G5 徵
+        },
+        {
+          id: 'qian',
+          num: 6,
+          gua: '乾',
+          guaFull: '乾為天',
+          yao: [1, 1, 1],
+          direction: '西北',
+          season: '秋冬之交（立冬）',
+          element: '金',
+          gridX: 1,
+          gridY: 1,
+          angle: Math.PI / 4,
+          xiantianNum: 1,
+          xiantianDir: '正南',
+          xiantianAngle: -Math.PI / 2,
+          formula: '六八為足・戰乎乾',
+          desc: '乾居西北六宮，為純陽剛健之金，陰陽相交於西北。與東北艮八共成「六八為足」。',
+          note: 329.63 // E5 角
+        },
+        {
+          id: 'kan',
+          num: 1,
+          gua: '坎',
+          guaFull: '坎為水',
+          yao: [0, 1, 0],
+          direction: '正北',
+          season: '冬（冬至）',
+          element: '水',
+          gridX: 0,
+          gridY: 1,
+          angle: Math.PI / 2,
+          xiantianNum: 6,
+          xiantianDir: '正西',
+          xiantianAngle: 0,
+          formula: '戴九履一・勞乎坎',
+          desc: '坎居正北一宮，象水與冬藏，陽氣潛伏於下。在洛書九宮為「履一」，萬物歸藏休息。',
+          note: 261.63 // C5 宮
+        },
+        {
+          id: 'gen',
+          num: 8,
+          gua: '艮',
+          guaFull: '艮為山',
+          yao: [0, 0, 1],
+          direction: '東北',
+          season: '冬春之交（立春）',
+          element: '土',
+          gridX: -1,
+          gridY: 1,
+          angle: 3 * Math.PI / 4,
+          xiantianNum: 7,
+          xiantianDir: '西北',
+          xiantianAngle: Math.PI / 4,
+          formula: '六八為足・成言乎艮',
+          desc: '艮居東北八宮，象山止而終始萬物，冬盡春來之樞紐，五行屬土。',
+          note: 293.66 // D5 商
+        },
+        {
+          id: 'zhen',
+          num: 3,
+          gua: '震',
+          guaFull: '震為雷',
+          yao: [1, 0, 0],
+          direction: '正東',
+          season: '春（春分）',
+          element: '木',
+          gridX: -1,
+          gridY: 0,
+          angle: Math.PI,
+          xiantianNum: 4,
+          xiantianDir: '東北',
+          xiantianAngle: 3 * Math.PI / 4,
+          formula: '左三右七・帝出乎震',
+          desc: '震居正東三宮，象雷動春生，陽氣始發之位，五行屬木，即「左三右七」之左三。',
+          note: 329.63 // E5 角
+        },
+        {
+          id: 'xun',
+          num: 4,
+          gua: '巽',
+          guaFull: '巽為風',
+          yao: [0, 1, 1],
+          direction: '東南',
+          season: '春夏之交（立夏）',
+          element: '木',
+          gridX: -1,
+          gridY: -1,
+          angle: -3 * Math.PI / 4,
+          xiantianNum: 5,
+          xiantianDir: '西南',
+          xiantianAngle: -Math.PI / 4,
+          formula: '二四為肩・齊乎巽',
+          desc: '巽居東南四宮，象風行草偃、萬物齊整長養，五行屬木，為「二四為肩」之左肩。',
+          note: 392.00 // G5 徵
+        },
+        {
+          id: 'zhong',
+          num: 5,
+          gua: '中宮',
+          guaFull: '皇極太極',
+          yao: null,
+          direction: '中央',
+          season: '寄旺四季',
+          element: '土',
+          gridX: 0,
+          gridY: 0,
+          angle: 0,
+          xiantianNum: null,
+          xiantianDir: '太極中樞',
+          xiantianAngle: 0,
+          formula: '五居中央・運化四方',
+          desc: '五數居洛書中央，為太極皇極之樞紐，五行屬土，貫通八方，平衡四時流行。',
+          note: 523.25 // C6 高音宮
+        }
+      ];
+
+      const PALACE_BY_NUM = new Map(PALACES.map(p => [p.num, p]));
+      const PALACE_BY_ID = new Map(PALACES.map(p => [p.id, p]));
+
+      // 洛書八條幻方線（橫三、直三、斜二，每條總和皆為 15）
+      const MAGIC_LINES = [
+        { id: 'row0', label: '上橫：四九二', nums: [4, 9, 2], badgeGrid: { x: -1.85, y: -1 } },
+        { id: 'row1', label: '中橫：三五七', nums: [3, 5, 7], badgeGrid: { x: -1.85, y: 0 } },
+        { id: 'row2', label: '下橫：八一六', nums: [8, 1, 6], badgeGrid: { x: -1.85, y: 1 } },
+        { id: 'col0', label: '左直：四三八', nums: [4, 3, 8], badgeGrid: { x: -1, y: -1.85 } },
+        { id: 'col1', label: '中直：九五一', nums: [9, 5, 1], badgeGrid: { x: 0, y: -1.85 } },
+        { id: 'col2', label: '右直：二七六', nums: [2, 7, 6], badgeGrid: { x: 1, y: -1.85 } },
+        { id: 'diag1', label: '主斜：四五六', nums: [4, 5, 6], badgeGrid: { x: -1.68, y: -1.68 } },
+        { id: 'diag2', label: '副斜：二五八', nums: [2, 5, 8], badgeGrid: { x: 1.68, y: -1.68 } }
+      ];
+
+      // 禹步九宮軌跡 (1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9)
+      const YUBU_SEQUENCE = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+      // 五行相生順序與相剋順序（在羅盤圓環上的代表節點座標）
+      const WUXING_RING = [
+        { element: '木', angle: Math.PI, label: '春・木（震巽）' },
+        { element: '火', angle: -Math.PI / 2, label: '夏・火（離）' },
+        { element: '土', angle: -Math.PI / 4, label: '長夏・土（坤中艮）' },
+        { element: '金', angle: 0, label: '秋・金（兌乾）' },
+        { element: '水', angle: Math.PI / 2, label: '冬・水（坎）' }
+      ];
+
+      // 九宮口訣測驗題庫
+      const QUIZ_BANK = [
+        { q: '「戴九履一」之中，何宮位居正南九數、代表盛夏與火？', answerId: 'li', hint: '正南為上方，離為火。' },
+        { q: '「戴九履一」之中，何宮位居正北一數、代表冬至與水？', answerId: 'kan', hint: '正北為下方，坎為水。' },
+        { q: '「帝出乎震」，春雷震動萬物發生，請點選正東三數之宮位。', answerId: 'zhen', hint: '左東右西，震居正東三宮。' },
+        { q: '「左三右七」之中，位居正西七數、代表秋分與金的宮位為何？', answerId: 'dui', hint: '正西在右側，兌為澤屬金。' },
+        { q: '「二四為肩」之中，位居東南四數、代表立夏與風的宮位為何？', answerId: 'xun', hint: '東南為左上方，巽為風。' },
+        { q: '「二四為肩」之中，位居西南二數、代表大地與長夏的宮位為何？', answerId: 'kun', hint: '西南為右上方，坤為地。' },
+        { q: '「六八為足」之中，位居西北六數、象徵剛健與天的宮位為何？', answerId: 'qian', hint: '西北為右下方，乾為天。' },
+        { q: '「六八為足」之中，位居東北八數、象徵山止與立春的宮位為何？', answerId: 'gen', hint: '東北為左下方，艮為山。' },
+        { q: '「五居中央」，運化四方五行之太極樞紐為哪一宮？', answerId: 'zhong', hint: '位於九宮格正中央。' },
+        { q: '幻方心算：巽(4) 與 離(9) 相加後，還需哪一宮才能湊成十五？', answerId: 'kun', hint: '15 - (4 + 9) = 2，二數為坤宮。' },
+        { q: '幻方心算：艮(8) 與 中宮(5) 相連，斜線另一端須接哪一宮湊成十五？', answerId: 'kun', hint: '15 - (8 + 5) = 2，二數為坤宮。' },
+        { q: '幻方心算：震(3) 與 中宮(5) 相連，正對面須接哪一宮湊成十五？', answerId: 'dui', hint: '15 - (3 + 5) = 7，七數為兌宮。' }
+      ];
+
+      // =========================================================================
+      // 2. Web Audio API 五聲音階合成器（首次 pointerdown 解鎖）
+      // =========================================================================
+
+      class PentatonicAudio {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.unlocked = false;
+        }
+
+        unlock() {
+          if (this.unlocked) return;
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          if (!this.ctx) {
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          this.unlocked = true;
+        }
+
+        playTone(freq, duration = 0.28, type = 'sine', volume = 0.12) {
+          if (!this.enabled || !this.ctx) return;
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        }
+
+        playSuccess() {
+          this.playTone(392.0, 0.16, 'triangle', 0.11);
+          setTimeout(() => this.playTone(523.25, 0.28, 'sine', 0.12), 90);
+        }
+
+        playError() {
+          this.playTone(196.0, 0.22, 'sawtooth', 0.07);
+          setTimeout(() => this.playTone(164.81, 0.28, 'triangle', 0.08), 110);
+        }
+      }
+
+      const audio = new PentatonicAudio();
+
+      // =========================================================================
+      // 3. 畫布與視口狀態管理 (Viewport Transform & Pointer Events)
+      // =========================================================================
+
+      const canvas = document.getElementById('compassCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 0.25,
+        maxScale: 5.0
+      };
+
+      // 平滑重置視角目標
+      let resetAnim = null;
+
+      let canvasWidth = window.innerWidth;
+      let canvasHeight = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resizeCanvas() {
+        canvasWidth = window.innerWidth;
+        canvasHeight = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(canvasWidth * dpr);
+        canvas.height = Math.floor(canvasHeight * dpr);
+        canvas.style.width = `${canvasWidth}px`;
+        canvas.style.height = `${canvasHeight}px`;
+      }
+
+      // 世界座標與螢幕座標互轉（原點置於畫面中心，再套用 viewport 偏移與縮放）
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - canvasWidth * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - canvasHeight * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + canvasWidth * 0.5 + viewport.x,
+          y: wy * viewport.scale + canvasHeight * 0.5 + viewport.y
+        };
+      }
+
+      function getDefaultScale() {
+        const minDim = Math.min(canvasWidth, canvasHeight);
+        return Math.max(0.48, Math.min(1.12, (minDim * 0.86) / 740));
+      }
+
+      function initViewport() {
+        viewport.x = 0;
+        viewport.y = 0;
+        viewport.scale = getDefaultScale();
+        updateScalePill();
+      }
+
+      function smoothResetView() {
+        resetAnim = {
+          startX: viewport.x,
+          startY: viewport.y,
+          startScale: viewport.scale,
+          targetX: 0,
+          targetY: 0,
+          targetScale: getDefaultScale(),
+          progress: 0,
+          duration: 0.35
+        };
+      }
+
+      function updateScalePill() {
+        const pill = document.getElementById('scalePill');
+        if (pill) {
+          pill.textContent = `倍率 ${Math.round(viewport.scale * 100)}%`;
+        }
+      }
+
+      // =========================================================================
+      // 4. 應用程式狀態 (State)
+      // =========================================================================
+
+      const CELL_SIZE = 152;
+      const RING_RADIUS = 224;
+
+      const state = {
+        mode: 'luoshu', // 'luoshu' | 'wuxing' | 'compare' | 'quiz'
+        selectedId: 'li',
+        hoveredId: null,
+        showLabels: true,
+        showGrid: true,
+        showLines: true,
+        time: 0,
+
+        // 模式 1：洛書九宮
+        activeMagicLineId: 'row0',
+        showAllMagicLines: false,
+        yubuPlaying: false,
+        yubuProgress: 0, // 0..8
+
+        // 模式 2：四時五行
+        showGenerating: true,
+        showControlling: true,
+        particles: [],
+
+        // 模式 3：先天 vs 後天對照
+        morphT: 1.0, // 0 = 先天, 1 = 後天
+        morphAutoPlay: false,
+        morphDir: 1,
+        dualOverlay: false,
+
+        // 模式 4：九宮口訣測驗
+        quizIndex: 0,
+        quizOrder: [],
+        quizScore: 0,
+        quizStreak: 0,
+        quizAnswered: false,
+        quizFeedback: null,
+        flashPalaceId: null,
+        flashColor: '#34d399',
+        flashTimer: 0
+      };
+
+      // 宮位動態視覺座標（切換模式時平滑過渡）
+      const palaceVisual = new Map();
+      for (const p of PALACES) {
+        palaceVisual.set(p.id, {
+          x: p.gridX * CELL_SIZE,
+          y: p.gridY * CELL_SIZE,
+          scale: 1
+        });
+      }
+
+      // 初始化五行流動粒子
+      function initParticles() {
+        state.particles = [];
+        for (let i = 0; i < 30; i++) {
+          state.particles.push({
+            angle: (i / 30) * Math.PI * 2,
+            speed: 0.32 + (i % 3) * 0.06,
+            radiusOffset: ((i % 5) - 2) * 5,
+            size: 2.4 + (i % 3) * 0.8
+          });
+        }
+      }
+
+      function shuffleQuiz() {
+        const indices = QUIZ_BANK.map((_, i) => i);
+        for (let i = indices.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indices[i], indices[j]] = [indices[j], indices[i]];
+        }
+        state.quizOrder = indices;
+        state.quizIndex = 0;
+        state.quizScore = 0;
+        state.quizStreak = 0;
+        state.quizAnswered = false;
+        state.quizFeedback = null;
+      }
+
+      // =========================================================================
+      // 5. Hit-Testing（世界座標點擊判定）
+      // =========================================================================
+
+      function getTargetPalacePos(p) {
+        if (state.mode === 'luoshu' || state.mode === 'quiz') {
+          return {
+            x: p.gridX * CELL_SIZE,
+            y: p.gridY * CELL_SIZE
+          };
+        }
+        if (state.mode === 'wuxing') {
+          if (p.id === 'zhong') return { x: 0, y: 0 };
+          return {
+            x: Math.cos(p.angle) * RING_RADIUS,
+            y: Math.sin(p.angle) * RING_RADIUS
+          };
+        }
+        // compare mode
+        if (p.id === 'zhong') return { x: 0, y: 0 };
+        const t = state.morphT;
+        // 角度最短路徑插值
+        let a0 = p.xiantianAngle;
+        let a1 = p.angle;
+        let diff = a1 - a0;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const a = a0 + diff * t;
+        return {
+          x: Math.cos(a) * RING_RADIUS,
+          y: Math.sin(a) * RING_RADIUS
+        };
+      }
+
+      function hitTestWorld(wx, wy) {
+        // 1) 檢查宮位節點
+        const hitRadius = (state.mode === 'luoshu' || state.mode === 'quiz') ? 66 : 52;
+        for (let i = PALACES.length - 1; i >= 0; i--) {
+          const p = PALACES[i];
+          const vis = palaceVisual.get(p.id);
+          const dx = wx - vis.x;
+          const dy = wy - vis.y;
+          if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+            return { type: 'palace', id: p.id };
+          }
+        }
+
+        // 2) 在洛書模式下檢查外側「15」幻方線標籤
+        if (state.mode === 'luoshu' && state.showLines) {
+          for (const line of MAGIC_LINES) {
+            const bx = line.badgeGrid.x * CELL_SIZE;
+            const by = line.badgeGrid.y * CELL_SIZE;
+            const dx = wx - bx;
+            const dy = wy - by;
+            if (dx * dx + dy * dy <= 24 * 24) {
+              return { type: 'magicLine', id: line.id };
+            }
+          }
+        }
+
+        return null;
+      }
+
+      // =========================================================================
+      // 6. Pointer Events & Wheel Zoom（完全符合 AGENTS.md 觸控與縮放規範）
+      // =========================================================================
+
+      const activePointers = new Map();
+      let isDragging = false;
+      let dragStartScreen = { x: 0, y: 0 };
+      let dragStartViewport = { x: 0, y: 0 };
+      let dragMoved = false;
+      let pinchStart = null;
+
+      function getPinchMetrics() {
+        const pts = Array.from(activePointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        return {
+          dist: Math.hypot(dx, dy),
+          cx: (pts[0].x + pts[1].x) * 0.5,
+          cy: (pts[0].y + pts[1].y) * 0.5
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        audio.unlock();
+        resetAnim = null;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          dragMoved = false;
+          dragStartScreen = { x: e.clientX, y: e.clientY };
+          dragStartViewport = { x: viewport.x, y: viewport.y };
+          canvas.classList.add('is-panning');
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          dragMoved = true;
+          canvas.classList.remove('is-panning');
+          const m = getPinchMetrics();
+          const worldCenter = screenToWorld(m.cx, m.cy);
+          pinchStart = {
+            dist: Math.max(m.dist, 1),
+            scale: viewport.scale,
+            worldX: worldCenter.x,
+            worldY: worldCenter.y
+          };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        if (activePointers.size === 2 && pinchStart) {
+          const m = getPinchMetrics();
+          const ratio = m.dist / pinchStart.dist;
+          const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, pinchStart.scale * ratio));
+          viewport.scale = nextScale;
+          // 以兩指中心點為基準縮放與平移 (Zoom-to-Center)
+          viewport.x = m.cx - canvasWidth * 0.5 - pinchStart.worldX * nextScale;
+          viewport.y = m.cy - canvasHeight * 0.5 - pinchStart.worldY * nextScale;
+          updateScalePill();
+          return;
+        }
+
+        if (activePointers.size === 1 && isDragging) {
+          const dx = e.clientX - dragStartScreen.x;
+          const dy = e.clientY - dragStartScreen.y;
+          if (Math.hypot(dx, dy) > 6) {
+            dragMoved = true;
+          }
+          if (dragMoved) {
+            viewport.x = dragStartViewport.x + dx;
+            viewport.y = dragStartViewport.y + dy;
+          }
+          return;
+        }
+
+        // 懸停偵測（滑鼠）
+        if (e.pointerType === 'mouse' && activePointers.size === 0) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const hit = hitTestWorld(w.x, w.y);
+          state.hoveredId = hit && hit.type === 'palace' ? hit.id : null;
+          canvas.style.cursor = hit ? 'pointer' : 'grab';
+        }
+      });
+
+      function handlePointerUpOrCancel(e) {
+        const wasSingleClick = activePointers.size === 1 && isDragging && !dragMoved && e.type === 'pointerup';
+        activePointers.delete(e.pointerId);
+
+        if (activePointers.size < 2) {
+          pinchStart = null;
+        }
+
+        if (activePointers.size === 1) {
+          // 從雙指放開一指後，重設單指拖曳基準避免跳動
+          const remaining = Array.from(activePointers.values())[0];
+          isDragging = true;
+          dragMoved = true;
+          dragStartScreen = { x: remaining.x, y: remaining.y };
+          dragStartViewport = { x: viewport.x, y: viewport.y };
+        } else if (activePointers.size === 0) {
+          isDragging = false;
+          canvas.classList.remove('is-panning');
+        }
+
+        if (wasSingleClick) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const hit = hitTestWorld(w.x, w.y);
+          if (hit) {
+            handleCanvasHit(hit);
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerup', handlePointerUpOrCancel);
+      canvas.addEventListener('pointercancel', handlePointerUpOrCancel);
+
+      // 滑鼠滾輪以游標所在世界座標為中心縮放
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        resetAnim = null;
+        const zoomFactor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * zoomFactor));
+        if (nextScale === viewport.scale) return;
+
+        const worldBefore = screenToWorld(e.clientX, e.clientY);
+        viewport.scale = nextScale;
+        viewport.x = e.clientX - canvasWidth * 0.5 - worldBefore.x * nextScale;
+        viewport.y = e.clientY - canvasHeight * 0.5 - worldBefore.y * nextScale;
+        updateScalePill();
+      }, { passive: false });
+
+      // 防止雙擊放大
+      document.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+      });
+
+      // =========================================================================
+      // 7. 互動邏輯處理 (Click Handlers & Mode Logic)
+      // =========================================================================
+
+      function handleCanvasHit(hit) {
+        if (hit.type === 'magicLine') {
+          state.activeMagicLineId = hit.id;
+          state.showAllMagicLines = false;
+          audio.playTone(440, 0.18, 'sine', 0.09);
+          renderInspector();
+          return;
+        }
+
+        if (hit.type === 'palace') {
+          const p = PALACE_BY_ID.get(hit.id);
+          if (!p) return;
+
+          if (state.mode === 'quiz') {
+            handleQuizAnswer(p);
+            return;
+          }
+
+          state.selectedId = p.id;
+          audio.playTone(p.note, 0.28, 'sine', 0.12);
+          renderInspector();
+        }
+      }
+
+      function handleQuizAnswer(palace) {
+        if (state.quizAnswered) return;
+        const qIdx = state.quizOrder[state.quizIndex];
+        const currentQ = QUIZ_BANK[qIdx];
+        state.selectedId = palace.id;
+        state.quizAnswered = true;
+
+        if (palace.id === currentQ.answerId) {
+          state.quizScore += 10 + state.quizStreak * 2;
+          state.quizStreak += 1;
+          state.flashPalaceId = palace.id;
+          state.flashColor = '#34d399';
+          state.flashTimer = 0.9;
+          state.quizFeedback = {
+            ok: true,
+            text: `答對了！${palace.gua}（${palace.num}數・${palace.direction}・${palace.element}）：${palace.formula}`
+          };
+          audio.playSuccess();
+        } else {
+          const correctPalace = PALACE_BY_ID.get(currentQ.answerId);
+          state.quizStreak = 0;
+          state.flashPalaceId = palace.id;
+          state.flashColor = '#f87171';
+          state.flashTimer = 0.9;
+          state.quizFeedback = {
+            ok: false,
+            text: `再試試看！您點了「${palace.gua}(${palace.num})」，正解為「${correctPalace.gua}(${correctPalace.num}・${correctPalace.direction})」。提示：${currentQ.hint}`
+          };
+          audio.playError();
+        }
+        renderInspector();
+      }
+
+      // =========================================================================
+      // 8. 物理與動畫更新 (update(dt))
+      // =========================================================================
+
+      function update(dt) {
+        state.time += dt;
+
+        // 視角重置平滑動畫
+        if (resetAnim) {
+          resetAnim.progress += dt / resetAnim.duration;
+          const t = Math.min(1, resetAnim.progress);
+          const ease = 1 - Math.pow(1 - t, 3);
+          viewport.x = resetAnim.startX + (resetAnim.targetX - resetAnim.startX) * ease;
+          viewport.y = resetAnim.startY + (resetAnim.targetY - resetAnim.startY) * ease;
+          viewport.scale = resetAnim.startScale + (resetAnim.targetScale - resetAnim.startScale) * ease;
+          updateScalePill();
+          if (t >= 1) resetAnim = null;
+        }
+
+        // 宮位平滑位置插值
+        const lerpRate = Math.min(1, dt * 10);
+        for (const p of PALACES) {
+          const target = getTargetPalacePos(p);
+          const vis = palaceVisual.get(p.id);
+          vis.x += (target.x - vis.x) * lerpRate;
+          vis.y += (target.y - vis.y) * lerpRate;
+        }
+
+        // 禹步九宮動畫
+        if (state.mode === 'luoshu' && state.yubuPlaying) {
+          state.yubuProgress += dt * 1.15;
+          if (state.yubuProgress >= YUBU_SEQUENCE.length - 1) {
+            state.yubuProgress = 0;
+          }
+        }
+
+        // 五行粒子流動
+        if (state.mode === 'wuxing') {
+          for (const pt of state.particles) {
+            pt.angle += pt.speed * dt;
+            if (pt.angle > Math.PI * 2) pt.angle -= Math.PI * 2;
+          }
+        }
+
+        // 先天 <-> 後天自動演化
+        if (state.mode === 'compare' && state.morphAutoPlay) {
+          state.morphT += dt * 0.45 * state.morphDir;
+          if (state.morphT >= 1) {
+            state.morphT = 1;
+            state.morphDir = -1;
+          } else if (state.morphT <= 0) {
+            state.morphT = 0;
+            state.morphDir = 1;
+          }
+          const slider = document.getElementById('morphSlider');
+          if (slider) slider.value = Math.round(state.morphT * 100);
+        }
+
+        // 測驗閃爍計時
+        if (state.flashTimer > 0) {
+          state.flashTimer = Math.max(0, state.flashTimer - dt);
+        }
+      }
+
+      // =========================================================================
+      // 9. Canvas 繪製函式 (render())
+      // =========================================================================
+
+      // 繪製八卦三爻（水平標準排列，自下而上繪製）
+      function drawTrigramBars(x, y, yao, width, height, color) {
+        if (!yao) return;
+        const barH = Math.max(2, height * 0.22);
+        const gapY = (height - barH * 3) / 2;
+        const gapX = width * 0.2;
+        const halfW = (width - gapX) * 0.5;
+        ctx.fillStyle = color;
+
+        for (let i = 0; i < 3; i++) {
+          // i=0 為初爻（最底層），i=2 為上爻（最頂層）
+          const rowY = y + height * 0.5 - barH - i * (barH + gapY);
+          if (yao[i] === 1) {
+            ctx.fillRect(x - width * 0.5, rowY, width, barH);
+          } else {
+            ctx.fillRect(x - width * 0.5, rowY, halfW, barH);
+            ctx.fillRect(x + gapX * 0.5, rowY, halfW, barH);
+          }
+        }
+      }
+
+      // 繪製洛書黑白點陣（奇數白點陽、偶數黑點陰）
+      function drawLoShuDots(cx, cy, num, scale = 1) {
+        const isOdd = num % 2 === 1;
+        const r = 3.6 * scale;
+        const sp = 9.5 * scale;
+        const pts = [];
+
+        if (num === 1) {
+          pts.push([0, 0]);
+        } else if (num === 2) {
+          pts.push([-sp * 0.6, 0], [sp * 0.6, 0]);
+        } else if (num === 3) {
+          pts.push([-sp, 0], [0, 0], [sp, 0]);
+        } else if (num === 4) {
+          pts.push([-sp * 0.6, -sp * 0.6], [sp * 0.6, -sp * 0.6], [-sp * 0.6, sp * 0.6], [sp * 0.6, sp * 0.6]);
+        } else if (num === 5) {
+          pts.push([0, 0], [-sp, 0], [sp, 0], [0, -sp], [0, sp]);
+        } else if (num === 6) {
+          for (let c = -1; c <= 1; c++) {
+            pts.push([c * sp * 0.85, -sp * 0.55], [c * sp * 0.85, sp * 0.55]);
+          }
+        } else if (num === 7) {
+          pts.push([0, 0]);
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            pts.push([Math.cos(a) * sp * 1.15, Math.sin(a) * sp * 1.15]);
+          }
+        } else if (num === 8) {
+          for (let i = 0; i < 4; i++) {
+            pts.push([(i - 1.5) * sp * 0.78, -sp * 0.55], [(i - 1.5) * sp * 0.78, sp * 0.55]);
+          }
+        } else if (num === 9) {
+          for (let rIdx = -1; rIdx <= 1; rIdx++) {
+            for (let cIdx = -1; cIdx <= 1; cIdx++) {
+              pts.push([cIdx * sp * 0.85, rIdx * sp * 0.85]);
+            }
+          }
+        }
+
+        // 連接點陣細線
+        if (pts.length > 1) {
+          ctx.beginPath();
+          ctx.strokeStyle = isOdd ? 'rgba(241, 245, 249, 0.35)' : 'rgba(212, 175, 55, 0.35)';
+          ctx.lineWidth = 1.1;
+          for (let i = 0; i < pts.length; i++) {
+            const px = cx + pts[i][0];
+            const py = cy + pts[i][1];
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        for (const [ox, oy] of pts) {
+          ctx.beginPath();
+          ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+          if (isOdd) {
+            ctx.fillStyle = '#f8fafc';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(229, 193, 88, 0.8)';
+            ctx.lineWidth = 0.9;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = '#0f172a';
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 繪製太極雙魚圖（中宮用）
+      function drawTaiji(cx, cy, r) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(state.time * 0.25);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
+        ctx.arc(0, r / 2, r / 2, Math.PI / 2, -Math.PI / 2, true);
+        ctx.arc(0, -r / 2, r / 2, Math.PI / 2, -Math.PI / 2, false);
+        ctx.closePath();
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, -r / 2, r * 0.16, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, r / 2, r * 0.16, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 繪製羅盤外環與二十四節氣/八方位刻度
+      function drawCompassRings() {
+        const outerR = 344;
+        const midR = 312;
+        const innerR = 278;
+
+        // 背景光暈
+        const grad = ctx.createRadialGradient(0, 0, 20, 0, 0, outerR + 40);
+        grad.addColorStop(0, 'rgba(212, 175, 55, 0.08)');
+        grad.addColorStop(0.6, 'rgba(30, 41, 59, 0.12)');
+        grad.addColorStop(1, 'rgba(9, 13, 22, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerR + 40, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (!state.showGrid) return;
+
+        // 同心圓環
+        for (const [r, alpha, lw] of [[outerR, 0.45, 1.8], [midR, 0.25, 1.2], [innerR, 0.2, 1]]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(229, 193, 88, ${alpha})`;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+
+        // 72 龍 / 24 山刻度
+        for (let i = 0; i < 72; i++) {
+          const a = (i / 72) * Math.PI * 2;
+          const isMajor = i % 9 === 0;
+          const isMid = i % 3 === 0;
+          const r1 = isMajor ? midR : isMid ? outerR - 14 : outerR - 7;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+          ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+          ctx.strokeStyle = isMajor ? 'rgba(229, 193, 88, 0.6)' : 'rgba(148, 163, 184, 0.24)';
+          ctx.lineWidth = isMajor ? 1.5 : 0.9;
+          ctx.stroke();
+        }
+
+        // 八方位放射線
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 58, Math.sin(a) * 58);
+          ctx.lineTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        // 外環東南西北文字（上南下北、左東右西）
+        if (state.showLabels) {
+          const dirs = [
+            { text: '正南・離夏', angle: -Math.PI / 2 },
+            { text: '西南・坤', angle: -Math.PI / 4 },
+            { text: '正西・兌秋', angle: 0 },
+            { text: '西北・乾', angle: Math.PI / 4 },
+            { text: '正北・坎冬', angle: Math.PI / 2 },
+            { text: '東北・艮', angle: 3 * Math.PI / 4 },
+            { text: '正東・震春', angle: Math.PI },
+            { text: '東南・巽', angle: -3 * Math.PI / 4 }
+          ];
+          ctx.font = '600 13px "PingFang TC", "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          for (const d of dirs) {
+            const rx = Math.cos(d.angle) * (outerR + 20);
+            const ry = Math.sin(d.angle) * (outerR + 20);
+            ctx.fillStyle = 'rgba(229, 193, 88, 0.88)';
+            ctx.fillText(d.text, rx, ry);
+          }
+        }
+      }
+
+      // 繪製模式 1：洛書九宮格線、幻方連線與禹步軌跡
+      function drawLoShuOverlays() {
+        const half = CELL_SIZE * 1.5;
+
+        // 3x3 格線
+        if (state.showGrid) {
+          ctx.strokeStyle = 'rgba(229, 193, 88, 0.28)';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(-half, -half, CELL_SIZE * 3, CELL_SIZE * 3);
+          for (const offset of [-CELL_SIZE * 0.5, CELL_SIZE * 0.5]) {
+            ctx.beginPath();
+            ctx.moveTo(offset, -half);
+            ctx.lineTo(offset, half);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(-half, offset);
+            ctx.lineTo(half, offset);
+            ctx.stroke();
+          }
+        }
+
+        if (!state.showLines) return;
+
+        // 幻方總和 = 15 連線
+        for (const line of MAGIC_LINES) {
+          const isActive = state.showAllMagicLines || state.activeMagicLineId === line.id;
+          const p0 = PALACE_BY_NUM.get(line.nums[0]);
+          const p2 = PALACE_BY_NUM.get(line.nums[2]);
+          const v0 = palaceVisual.get(p0.id);
+          const v2 = palaceVisual.get(p2.id);
+
+          if (isActive) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(v0.x, v0.y);
+            ctx.lineTo(v2.x, v2.y);
+            ctx.strokeStyle = state.showAllMagicLines ? 'rgba(229, 193, 88, 0.35)' : 'rgba(229, 193, 88, 0.85)';
+            ctx.lineWidth = state.showAllMagicLines ? 2.5 : 4.5;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 可點擊的 "=15" 徽章
+          const bx = line.badgeGrid.x * CELL_SIZE;
+          const by = line.badgeGrid.y * CELL_SIZE;
+          ctx.beginPath();
+          ctx.arc(bx, by, 17, 0, Math.PI * 2);
+          ctx.fillStyle = isActive ? 'rgba(229, 193, 88, 0.25)' : 'rgba(15, 23, 42, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = isActive ? '#e5c158' : 'rgba(148, 163, 184, 0.4)';
+          ctx.lineWidth = isActive ? 1.8 : 1;
+          ctx.stroke();
+
+          ctx.fillStyle = isActive ? '#fde68a' : '#94a3b8';
+          ctx.font = '600 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('=15', bx, by);
+        }
+
+        // 禹步九宮軌跡 (1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9)
+        if (state.yubuPlaying || state.yubuProgress > 0) {
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i < YUBU_SEQUENCE.length; i++) {
+            const p = PALACE_BY_NUM.get(YUBU_SEQUENCE[i]);
+            const vis = palaceVisual.get(p.id);
+            if (i === 0) ctx.moveTo(vis.x, vis.y);
+            else ctx.lineTo(vis.x, vis.y);
+          }
+          ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 6]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 動態光點
+          const idx = Math.floor(state.yubuProgress);
+          const frac = state.yubuProgress - idx;
+          const pA = PALACE_BY_NUM.get(YUBU_SEQUENCE[idx]);
+          const pB = PALACE_BY_NUM.get(YUBU_SEQUENCE[Math.min(idx + 1, YUBU_SEQUENCE.length - 1)]);
+          const vA = palaceVisual.get(pA.id);
+          const vB = palaceVisual.get(pB.id);
+          const sx = vA.x + (vB.x - vA.x) * frac;
+          const sy = vA.y + (vB.y - vA.y) * frac;
+
+          const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 22);
+          glow.addColorStop(0, '#ffffff');
+          glow.addColorStop(0.35, '#60a5fa');
+          glow.addColorStop(1, 'rgba(96, 165, 250, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // 繪製模式 2：四時五行流行（相生外環與相剋五角星）
+      function drawWuXingOverlays() {
+        const ringR = RING_RADIUS;
+
+        // 季節氣流粒子環
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(229, 193, 88, 0.16)';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        for (const pt of state.particles) {
+          const px = Math.cos(pt.angle) * (ringR + pt.radiusOffset);
+          const py = Math.sin(pt.angle) * (ringR + pt.radiusOffset);
+          // 依角度決定五行色
+          let color = '#fbbf24';
+          const deg = ((pt.angle * 180 / Math.PI) + 360) % 360;
+          if (deg >= 135 && deg < 225) color = ELEMENT_META['木'].color;
+          else if (deg >= 225 && deg < 305) color = ELEMENT_META['火'].color;
+          else if (deg >= 305 && deg < 335) color = ELEMENT_META['土'].color;
+          else if (deg >= 335 || deg < 45) color = ELEMENT_META['金'].color;
+          else color = ELEMENT_META['水'].color;
+
+          ctx.beginPath();
+          ctx.arc(px, py, pt.size, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
+        ctx.restore();
+
+        if (!state.showLines) return;
+
+        // 五行相生箭頭（木->火->土->金->水->木）
+        if (state.showGenerating) {
+          for (let i = 0; i < WUXING_RING.length; i++) {
+            const cur = WUXING_RING[i];
+            const nxt = WUXING_RING[(i + 1) % WUXING_RING.length];
+            const r = ringR - 48;
+            const x1 = Math.cos(cur.angle) * r;
+            const y1 = Math.sin(cur.angle) * r;
+            const x2 = Math.cos(nxt.angle) * r;
+            const y2 = Math.sin(nxt.angle) * r;
+            drawCurvedArrow(x1, y1, x2, y2, ELEMENT_META[cur.element].color, 0.72, 2);
+          }
+        }
+
+        // 五行相剋五角星（木剋土->土剋水->水剋火->火剋金->金剋木）
+        if (state.showControlling) {
+          const starOrder = [0, 2, 4, 1, 3];
+          for (let i = 0; i < starOrder.length; i++) {
+            const cur = WUXING_RING[starOrder[i]];
+            const nxt = WUXING_RING[starOrder[(i + 1) % starOrder.length]];
+            const r = ringR - 64;
+            const x1 = Math.cos(cur.angle) * r;
+            const y1 = Math.sin(cur.angle) * r;
+            const x2 = Math.cos(nxt.angle) * r;
+            const y2 = Math.sin(nxt.angle) * r;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.strokeStyle = 'rgba(248, 113, 113, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      // 繪製模式 3：先天 vs 後天對照（遷移弧線與虛影對照）
+      function drawCompareOverlays() {
+        if (!state.showLines && !state.dualOverlay) return;
+
+        for (const p of PALACES) {
+          if (p.id === 'zhong') continue;
+          const isSelected = state.selectedId === p.id;
+          const x0 = Math.cos(p.xiantianAngle) * RING_RADIUS;
+          const y0 = Math.sin(p.xiantianAngle) * RING_RADIUS;
+          const x1 = Math.cos(p.angle) * RING_RADIUS;
+          const y1 = Math.sin(p.angle) * RING_RADIUS;
+
+          // 先天原位虛影
+          if (state.dualOverlay || state.morphT > 0.15) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x0, y0, 26, 0, Math.PI * 2);
+            ctx.fillStyle = isSelected ? 'rgba(96, 165, 250, 0.22)' : 'rgba(148, 163, 184, 0.08)';
+            ctx.fill();
+            ctx.strokeStyle = isSelected ? '#60a5fa' : 'rgba(148, 163, 184, 0.35)';
+            ctx.setLineDash([3, 3]);
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = isSelected ? '#93c5fd' : 'rgba(148, 163, 184, 0.7)';
+            ctx.font = '600 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`先天${p.gua}${p.xiantianNum}`, x0, y0);
+            ctx.restore();
+          }
+
+          // 遷移弧線箭頭
+          if (state.showLines) {
+            const alpha = isSelected ? 0.92 : 0.22;
+            const color = isSelected ? '#e5c158' : '#60a5fa';
+            drawCurvedArrow(x0, y0, x1, y1, color, alpha, isSelected ? 2.6 : 1.2);
+          }
+        }
+      }
+
+      function drawCurvedArrow(x1, y1, x2, y2, color, alpha, width) {
+        const mx = (x1 + x2) * 0.5;
+        const my = (y1 + y2) * 0.5;
+        // 向圓心微彎的控制點
+        const cx = mx * 0.65;
+        const cy = my * 0.65;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(cx, cy, x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+
+        // 箭頭端點
+        const angle = Math.atan2(y2 - cy, x2 - cx);
+        const headLen = 8 + width;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - headLen * Math.cos(angle - 0.38), y2 - headLen * Math.sin(angle - 0.38));
+        ctx.lineTo(x2 - headLen * Math.cos(angle + 0.38), y2 - headLen * Math.sin(angle + 0.38));
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 繪製單一宮位卡片/節點
+      function drawPalaceNode(p) {
+        const vis = palaceVisual.get(p.id);
+        const isSelected = state.selectedId === p.id && state.mode !== 'quiz';
+        const isHovered = state.hoveredId === p.id;
+        const elMeta = ELEMENT_META[p.element];
+
+        // 檢查是否位於目前高亮幻方線上
+        let inMagicLine = false;
+        if (state.mode === 'luoshu' && state.showLines && !state.showAllMagicLines) {
+          const activeLine = MAGIC_LINES.find(l => l.id === state.activeMagicLineId);
+          if (activeLine && activeLine.nums.includes(p.num)) {
+            inMagicLine = true;
+          }
+        }
+
+        const isSquare = state.mode === 'luoshu' || state.mode === 'quiz';
+        const radius = isSquare ? 62 : 48;
+
+        ctx.save();
+        ctx.translate(vis.x, vis.y);
+
+        // 測驗作答閃爍光圈
+        if (state.flashPalaceId === p.id && state.flashTimer > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius + 12, 0, Math.PI * 2);
+          ctx.strokeStyle = state.flashColor;
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = state.flashTimer;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        // 外框背景
+        ctx.beginPath();
+        if (isSquare) {
+          const s = radius;
+          ctx.roundRect(-s, -s, s * 2, s * 2, 14);
+        } else {
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        }
+
+        ctx.fillStyle = isSelected
+          ? 'rgba(30, 41, 59, 0.96)'
+          : inMagicLine
+            ? 'rgba(212, 175, 55, 0.14)'
+            : 'rgba(15, 22, 36, 0.88)';
+        ctx.fill();
+
+        ctx.lineWidth = isSelected ? 2.6 : isHovered || inMagicLine ? 2 : 1.2;
+        ctx.strokeStyle = isSelected
+          ? '#e5c158'
+          : inMagicLine
+            ? 'rgba(229, 193, 88, 0.85)'
+            : isHovered
+              ? elMeta.color
+              : 'rgba(148, 163, 184, 0.32)';
+        ctx.stroke();
+
+        // 五行色條標記
+        ctx.beginPath();
+        ctx.arc(-radius + 14, -radius + 14, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = elMeta.color;
+        ctx.fill();
+
+        if (isSquare) {
+          // 洛書九宮方格排版：上方卦畫/太極，中段卦名+洛書數，下方黑白點陣
+          if (p.id === 'zhong') {
+            drawTaiji(0, -24, 16);
+          } else {
+            drawTrigramBars(0, -32, p.yao, 32, 18, '#e5c158');
+          }
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '700 16px "PingFang TC", "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${p.gua} ${p.num}`, 0, 2);
+
+          if (state.mode === 'luoshu') {
+            drawLoShuDots(0, 31, p.num, 0.92);
+          } else if (state.showLabels) {
+            ctx.fillStyle = elMeta.color;
+            ctx.font = '500 12px sans-serif';
+            ctx.fillText(`${p.direction}・${p.element}`, 0, 28);
+          }
+
+          if (state.showLabels && state.mode === 'luoshu') {
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+            ctx.font = '500 10px sans-serif';
+            ctx.fillText(`${p.direction}・${p.element}`, 0, -49);
+          }
+        } else {
+          // 圓形羅盤節點排版
+          if (p.id === 'zhong') {
+            drawTaiji(0, -8, 17);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '700 13px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('中宮 5', 0, 22);
+          } else {
+            drawTrigramBars(0, -18, p.yao, 28, 15, '#e5c158');
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '700 15px "PingFang TC", "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const displayNum = (state.mode === 'compare' && state.morphT < 0.5) ? p.xiantianNum : p.num;
+            ctx.fillText(`${p.gua} ${displayNum}`, 0, 10);
+
+            if (state.showLabels) {
+              ctx.fillStyle = elMeta.color;
+              ctx.font = '500 11px sans-serif';
+              ctx.fillText(p.element, 0, 28);
+            }
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 清空背景
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+        // 套用視口變換
+        ctx.translate(canvasWidth * 0.5 + viewport.x, canvasHeight * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        drawCompassRings();
+
+        if (state.mode === 'luoshu') {
+          drawLoShuOverlays();
+        } else if (state.mode === 'wuxing') {
+          drawWuXingOverlays();
+        } else if (state.mode === 'compare') {
+          drawCompareOverlays();
+        }
+
+        for (const p of PALACES) {
+          drawPalaceNode(p);
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 10. UI 面板渲染與控制綁定
+      // =========================================================================
+
+      function renderInspector() {
+        const body = document.getElementById('inspectorBody');
+        const headerTitle = document.getElementById('inspectorHeaderTitle');
+        const p = PALACE_BY_ID.get(state.selectedId) || PALACES[0];
+        const elMeta = ELEMENT_META[p.element];
+
+        if (state.mode === 'quiz') {
+          headerTitle.textContent = '九宮口訣測驗';
+          const qIdx = state.quizOrder[state.quizIndex];
+          const currentQ = QUIZ_BANK[qIdx];
+
+          body.innerHTML = `
+            <div class="quiz-stats">
+              <span>題號：<strong>${state.quizIndex + 1} / ${QUIZ_BANK.length}</strong></span>
+              <span>得分：<strong style="color:var(--gold)">${state.quizScore}</strong></span>
+              <span>連勝：<strong style="color:var(--wood)">${state.quizStreak}</strong></span>
+            </div>
+            <div class="section-box">
+              <div class="section-label">請直接點擊畫布上的正確宮位</div>
+              <div class="quiz-prompt">${currentQ.q}</div>
+            </div>
+            ${state.quizFeedback ? `
+              <div class="quiz-feedback ${state.quizFeedback.ok ? 'ok' : 'err'}">
+                ${state.quizFeedback.text}
+              </div>
+            ` : ''}
+            <div class="control-row">
+              ${state.quizAnswered ? `<button class="btn btn-primary" id="quizNextBtn" type="button">下一題</button>` : ''}
+              <button class="btn" id="quizRestartBtn" type="button">重新出題</button>
+            </div>
+          `;
+
+          const nextBtn = document.getElementById('quizNextBtn');
+          if (nextBtn) {
+            nextBtn.addEventListener('click', () => {
+              state.quizIndex = (state.quizIndex + 1) % QUIZ_BANK.length;
+              state.quizAnswered = false;
+              state.quizFeedback = null;
+              renderInspector();
+            });
+          }
+          document.getElementById('quizRestartBtn').addEventListener('click', () => {
+            shuffleQuiz();
+            renderInspector();
+          });
+          return;
+        }
+
+        headerTitle.textContent = `${p.guaFull}・洛書 ${p.num} 宮`;
+
+        let modeControlsHtml = '';
+        if (state.mode === 'luoshu') {
+          modeControlsHtml = `
+            <div class="section-box">
+              <div class="section-label">洛書幻方與禹步軌跡</div>
+              <div class="control-row">
+                <button class="btn ${state.yubuPlaying ? 'active' : ''}" id="yubuToggleBtn" type="button">
+                  ${state.yubuPlaying ? '暫停禹步軌跡' : '播放禹步九宮 (1→9)'}
+                </button>
+                <button class="btn ${state.showAllMagicLines ? 'active' : ''}" id="allMagicBtn" type="button">
+                  顯示全部幻方線
+                </button>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted);">
+                點擊畫布外側「=15」徽章，可檢視各橫、直、斜線三數相加皆為 15。
+              </div>
+            </div>
+          `;
+        } else if (state.mode === 'wuxing') {
+          modeControlsHtml = `
+            <div class="section-box">
+              <div class="section-label">五行生剋圖層（${p.element}）</div>
+              <div style="font-size:12px; color:var(--text-main);">
+                生我：<strong>${elMeta.generatedBy}</strong> ｜ 我生：<strong>${elMeta.generates}</strong><br/>
+                剋我：<strong>${elMeta.controlledBy}</strong> ｜ 我剋：<strong>${elMeta.controls}</strong>
+              </div>
+              <div class="control-row">
+                <button class="btn ${state.showGenerating ? 'active' : ''}" id="genToggleBtn" type="button">相生外環</button>
+                <button class="btn ${state.showControlling ? 'active' : ''}" id="ctrlToggleBtn" type="button">相剋五角星</button>
+              </div>
+            </div>
+          `;
+        } else if (state.mode === 'compare') {
+          modeControlsHtml = `
+            <div class="section-box">
+              <div class="section-label">先天（體）↔ 後天（用）演化對照</div>
+              <div class="slider-wrap">
+                <div class="slider-labels">
+                  <span>先天八卦（對待）</span>
+                  <span>後天八卦（流行）</span>
+                </div>
+                <input type="range" id="morphSlider" min="0" max="100" value="${Math.round(state.morphT * 100)}" />
+              </div>
+              <div class="control-row">
+                <button class="btn ${state.morphT < 0.1 ? 'active' : ''}" id="snapXiantianBtn" type="button">先天位</button>
+                <button class="btn ${state.morphT > 0.9 ? 'active' : ''}" id="snapHoutianBtn" type="button">後天位</button>
+                <button class="btn ${state.morphAutoPlay ? 'active' : ''}" id="morphPlayBtn" type="button">
+                  ${state.morphAutoPlay ? '暫停演化' : '自動演化'}
+                </button>
+                <button class="btn ${state.dualOverlay ? 'active' : ''}" id="dualOverlayBtn" type="button">雙環虛影</button>
+              </div>
+            </div>
+          `;
+        }
+
+        body.innerHTML = `
+          <div class="palace-hero">
+            <div class="palace-badge" style="border-color:${elMeta.color};">
+              <span class="num" style="color:${elMeta.color};">${p.num}</span>
+              <span class="gua">${p.gua}</span>
+            </div>
+            <div>
+              <div style="font-size:14px; font-weight:700; color:var(--text-main);">${p.guaFull}</div>
+              <div style="font-size:12px; color:var(--gold); margin-top:2px;">${p.formula}</div>
+            </div>
+          </div>
+
+          <div class="kv-grid">
+            <div class="kv-item">
+              <div class="kv-label">後天方位</div>
+              <div class="kv-value">${p.direction}</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">五行／節氣</div>
+              <div class="kv-value" style="color:${elMeta.color};">${p.element}・${p.season}</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">洛書陰陽</div>
+              <div class="kv-value">${p.num % 2 === 1 ? '奇數陽（白點）' : '偶數陰（黑點）'}</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">先天原位</div>
+              <div class="kv-value">${p.xiantianDir}${p.xiantianNum ? `（${p.xiantianNum}）` : ''}</div>
+            </div>
+          </div>
+
+          <div style="color:var(--text-muted); font-size:12.5px;">${p.desc}</div>
+
+          ${modeControlsHtml}
+        `;
+
+        // 綁定動態控制項事件
+        if (state.mode === 'luoshu') {
+          document.getElementById('yubuToggleBtn').addEventListener('click', () => {
+            state.yubuPlaying = !state.yubuPlaying;
+            renderInspector();
+          });
+          document.getElementById('allMagicBtn').addEventListener('click', () => {
+            state.showAllMagicLines = !state.showAllMagicLines;
+            renderInspector();
+          });
+        } else if (state.mode === 'wuxing') {
+          document.getElementById('genToggleBtn').addEventListener('click', () => {
+            state.showGenerating = !state.showGenerating;
+            renderInspector();
+          });
+          document.getElementById('ctrlToggleBtn').addEventListener('click', () => {
+            state.showControlling = !state.showControlling;
+            renderInspector();
+          });
+        } else if (state.mode === 'compare') {
+          document.getElementById('morphSlider').addEventListener('input', (e) => {
+            state.morphAutoPlay = false;
+            state.morphT = Number(e.target.value) / 100;
+          });
+          document.getElementById('snapXiantianBtn').addEventListener('click', () => {
+            state.morphAutoPlay = false;
+            state.morphT = 0;
+            renderInspector();
+          });
+          document.getElementById('snapHoutianBtn').addEventListener('click', () => {
+            state.morphAutoPlay = false;
+            state.morphT = 1;
+            renderInspector();
+          });
+          document.getElementById('morphPlayBtn').addEventListener('click', () => {
+            state.morphAutoPlay = !state.morphAutoPlay;
+            renderInspector();
+          });
+          document.getElementById('dualOverlayBtn').addEventListener('click', () => {
+            state.dualOverlay = !state.dualOverlay;
+            renderInspector();
+          });
+        }
+      }
+
+      // 模式切換按鈕
+      document.querySelectorAll('[data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.unlock();
+          const nextMode = btn.getAttribute('data-mode');
+          if (state.mode === nextMode) return;
+          state.mode = nextMode;
+
+          document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+
+          if (nextMode === 'quiz' && state.quizOrder.length === 0) {
+            shuffleQuiz();
+          }
+          audio.playTone(392.0, 0.16, 'sine', 0.08);
+          renderInspector();
+        });
+      });
+
+      // 工具列按鈕
+      document.getElementById('resetViewBtn').addEventListener('click', () => {
+        audio.unlock();
+        smoothResetView();
+      });
+
+      document.getElementById('toggleLabelsBtn').addEventListener('click', (e) => {
+        state.showLabels = !state.showLabels;
+        e.currentTarget.classList.toggle('active', state.showLabels);
+      });
+
+      document.getElementById('toggleGridBtn').addEventListener('click', (e) => {
+        state.showGrid = !state.showGrid;
+        e.currentTarget.classList.toggle('active', state.showGrid);
+      });
+
+      document.getElementById('toggleLinesBtn').addEventListener('click', (e) => {
+        state.showLines = !state.showLines;
+        e.currentTarget.classList.toggle('active', state.showLines);
+      });
+
+      document.getElementById('toggleAudioBtn').addEventListener('click', (e) => {
+        audio.unlock();
+        audio.enabled = !audio.enabled;
+        e.currentTarget.classList.toggle('active', audio.enabled);
+        document.getElementById('audioIconOn').style.display = audio.enabled ? 'block' : 'none';
+        document.getElementById('audioIconOff').style.display = audio.enabled ? 'none' : 'block';
+        if (audio.enabled) audio.playTone(523.25, 0.18, 'sine', 0.08);
+      });
+
+      // 面板收合控制
+      document.getElementById('toggleTopLeftBtn').addEventListener('click', () => {
+        const panel = document.getElementById('topLeftPanel');
+        panel.classList.toggle('collapsed');
+      });
+
+      document.getElementById('toggleInspectorBtn').addEventListener('click', () => {
+        const panel = document.getElementById('inspectorPanel');
+        panel.classList.toggle('collapsed');
+      });
+
+      // =========================================================================
+      // 11. 啟動與主迴圈 (requestAnimationFrame + dt 上限)
+      // =========================================================================
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+      initViewport();
+      initParticles();
+      shuffleQuiz();
+      renderInspector();
+
+      let lastTs = performance.now();
+      function mainLoop(ts) {
+        const rawDt = (ts - lastTs) / 1000;
+        lastTs = ts;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+        update(dt);
+        render();
+        requestAnimationFrame(mainLoop);
+      }
+      requestAnimationFrame(mainLoop);
+    })();
+  </script>
+</body>
+</html>
