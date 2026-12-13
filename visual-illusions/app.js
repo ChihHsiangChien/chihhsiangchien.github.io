@@ -47,6 +47,11 @@
       lead: '所有大圓形與小風扇實際上都嚴格對齊於完全水平與垂直的網格線上，但交錯的黑白極性會讓行列看起來呈波浪傾斜狀！',
       note: '科學原理（咖啡牆錯覺與弗雷澤螺旋變體）：當四等分黑白小風扇放置在黑白大圓的交界處時，相鄰扇形的黑白極性與大圓產生局部亮度融合，使視覺皮層的邊緣方向檢測神經元產生偏差，將筆直的行列解讀為波浪或傾斜狀。'
     },
+    bulge: {
+      title: 'Excel 格線膨脹錯覺（Bulging Checkerboard）',
+      lead: '所有儲存格（B2:N14）的邊界都是絕對筆直的水平與垂直線，但角落的反色小方塊讓中央區域彷彿向外凸起！',
+      note: '科學原理（格柵膨脹錯覺）：在棋盤格靠近中心軸的角落放置反色小方塊後，大腦處理局部明暗對比時會將「方塊邊緣」誤判為「格子邊界的微小傾斜」，當這些傾斜感朝中心對稱排列時，整個平面便產生強烈的 3D 球面凸起或凹陷感。'
+    },
     stepping: {
       title: '步進方塊錯覺（Stepping Feet）',
       lead: '黃色與藍色方塊其實以「完全相同的等速」向右移動，但背景條紋卻讓它們看起來像一停一走！',
@@ -1037,6 +1042,199 @@
     });
   }
 
+  /* ================= 7.6 BULGING CHECKERBOARD ================= */
+  const BG_DEFAULTS = {
+    cols: 13,
+    rows: 13,
+    bulgeRadius: 5.6,
+    dotSizeRatio: 0.24,
+    dotMarginRatio: 0.08,
+    darkShade: 102,
+    invertBulge: false,
+    showRuler: false,
+    showDots: true,
+    showExcelUI: true
+  };
+  const bgState = { ...BG_DEFAULTS };
+
+  function renderBulge() {
+    const w = canvas._cssW;
+    const h = canvas._cssH;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const totalCols = bgState.showExcelUI ? bgState.cols + 2 : bgState.cols;
+    const totalRows = bgState.showExcelUI ? bgState.rows + 2 : bgState.rows;
+    const headerW = bgState.showExcelUI ? 30 : 0;
+    const headerH = bgState.showExcelUI ? 22 : 0;
+
+    const padding = 10;
+    const availW = w - headerW - padding * 2;
+    const availH = h - headerH - padding * 2;
+
+    const cellSize = Math.floor(Math.min(availW / totalCols, availH / totalRows));
+    const gridTotalW = cellSize * totalCols;
+    const gridTotalH = cellSize * totalRows;
+
+    const originX = Math.floor((w - (gridTotalW + headerW)) / 2);
+    const originY = Math.floor((h - (gridTotalH + headerH)) / 2);
+    const sheetStartX = originX + headerW;
+    const sheetStartY = originY + headerH;
+
+    if (bgState.showExcelUI) {
+      ctx.fillStyle = '#f3f4f6';
+      ctx.fillRect(originX, originY, headerW + gridTotalW, headerH);
+      ctx.fillRect(originX, originY, headerW, headerH + gridTotalH);
+
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath();
+      ctx.moveTo(originX + headerW - 5, originY + headerH - 5);
+      ctx.lineTo(originX + headerW - 13, originY + headerH - 5);
+      ctx.lineTo(originX + headerW - 5, originY + headerH - 13);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#4b5563';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let c = 0; c < totalCols; c++) {
+        ctx.fillText(String.fromCharCode(65 + c), sheetStartX + (c + 0.5) * cellSize, originY + headerH / 2);
+      }
+      for (let r = 0; r < totalRows; r++) {
+        ctx.fillText(String(r + 1), originX + headerW / 2, sheetStartY + (r + 0.5) * cellSize);
+      }
+    }
+
+    ctx.strokeStyle = '#d1d5db';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let c = 0; c <= totalCols; c++) {
+      const x = sheetStartX + c * cellSize + 0.5;
+      ctx.moveTo(x, originY);
+      ctx.lineTo(x, sheetStartY + gridTotalH);
+    }
+    for (let r = 0; r <= totalRows; r++) {
+      const y = sheetStartY + r * cellSize + 0.5;
+      ctx.moveTo(originX, y);
+      ctx.lineTo(sheetStartX + gridTotalW, y);
+    }
+    ctx.stroke();
+
+    const offset = bgState.showExcelUI ? 1 : 0;
+    const darkColor = `rgb(${bgState.darkShade}, ${bgState.darkShade}, ${bgState.darkShade})`;
+    const lightColor = '#ffffff';
+    const centerIdx = (bgState.cols - 1) / 2;
+    const dotSize = cellSize * bgState.dotSizeRatio;
+    const dotMargin = cellSize * bgState.dotMarginRatio;
+
+    for (let r = 0; r < bgState.rows; r++) {
+      for (let c = 0; c < bgState.cols; c++) {
+        const cellX = sheetStartX + (c + offset) * cellSize;
+        const cellY = sheetStartY + (r + offset) * cellSize;
+        const isDark = (r + c) % 2 === 0;
+
+        ctx.fillStyle = isDark ? darkColor : lightColor;
+        ctx.fillRect(cellX + 0.5, cellY + 0.5, cellSize - 1, cellSize - 1);
+
+        const dx = c - centerIdx;
+        const dy = r - centerIdx;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (bgState.showDots && dist > 0.1 && dist <= bgState.bulgeRadius) {
+          ctx.fillStyle = isDark ? lightColor : darkColor;
+          const sign = bgState.invertBulge ? -1 : 1;
+          const putLeft = dx * sign < 0 || dx === 0;
+          const putRight = dx * sign > 0 || dx === 0;
+          const putTop = dy * sign < 0 || dy === 0;
+          const putBottom = dy * sign > 0 || dy === 0;
+
+          if (putTop && putLeft) ctx.fillRect(cellX + dotMargin, cellY + dotMargin, dotSize, dotSize);
+          if (putTop && putRight) ctx.fillRect(cellX + cellSize - dotMargin - dotSize, cellY + dotMargin, dotSize, dotSize);
+          if (putBottom && putLeft) ctx.fillRect(cellX + dotMargin, cellY + cellSize - dotMargin - dotSize, dotSize, dotSize);
+          if (putBottom && putRight) ctx.fillRect(cellX + cellSize - dotMargin - dotSize, cellY + cellSize - dotMargin - dotSize, dotSize, dotSize);
+        }
+      }
+    }
+
+    if (bgState.showRuler) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i <= bgState.cols; i++) {
+        const posX = sheetStartX + (i + offset) * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(posX, sheetStartY);
+        ctx.lineTo(posX, sheetStartY + gridTotalH);
+        ctx.stroke();
+      }
+      for (let j = 0; j <= bgState.rows; j++) {
+        const posY = sheetStartY + (j + offset) * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(sheetStartX, posY);
+        ctx.lineTo(sheetStartX + gridTotalW, posY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function syncBgUI() {
+    const rulerBtn = document.getElementById('bgRuler');
+    rulerBtn.textContent = `紅色驗證尺：${bgState.showRuler ? '開' : '關'}`;
+    rulerBtn.classList.toggle('is-on', bgState.showRuler);
+
+    const dotsBtn = document.getElementById('bgDots');
+    dotsBtn.textContent = `角落小方塊：${bgState.showDots ? '開' : '關'}`;
+    dotsBtn.classList.toggle('is-on', bgState.showDots);
+
+    const uiBtn = document.getElementById('bgExcelUI');
+    uiBtn.textContent = `Excel 標題格線：${bgState.showExcelUI ? '開' : '關'}`;
+    uiBtn.classList.toggle('is-on', bgState.showExcelUI);
+
+    document.getElementById('bgModeOut').classList.toggle('active', !bgState.invertBulge);
+    document.getElementById('bgModeIn').classList.toggle('active', bgState.invertBulge);
+
+    document.getElementById('bgRadius').value = bgState.bulgeRadius;
+    document.getElementById('bgRadiusVal').textContent = bgState.bulgeRadius.toFixed(1);
+
+    const dotPct = Math.round(bgState.dotSizeRatio * 100);
+    document.getElementById('bgDotSize').value = dotPct;
+    document.getElementById('bgDotSizeVal').textContent = dotPct;
+
+    const hex = bgState.darkShade.toString(16).padStart(2, '0').repeat(3);
+    document.getElementById('bgDarkShade').value = bgState.darkShade;
+    document.getElementById('bgDarkShadeVal').textContent = `${bgState.darkShade} (#${hex})`;
+
+    const statusEl = document.getElementById('bgStatus');
+    if (bgState.showRuler) {
+      statusEl.textContent = '驗證模式：紅線顯示格線筆直無彎曲';
+    } else if (!bgState.showDots) {
+      statusEl.textContent = '錯覺消失：恢復普通平面棋盤';
+    } else if (bgState.invertBulge) {
+      statusEl.textContent = '錯覺反轉中：中央格線向內凹陷';
+    } else {
+      statusEl.textContent = '錯覺啟動中：中央格線向外鼓起';
+    }
+  }
+
+  function bindBgControls() {
+    document.getElementById('bgRuler').addEventListener('click', () => { bgState.showRuler = !bgState.showRuler; syncBgUI(); renderBulge(); });
+    document.getElementById('bgDots').addEventListener('click', () => { bgState.showDots = !bgState.showDots; syncBgUI(); renderBulge(); });
+    document.getElementById('bgExcelUI').addEventListener('click', () => { bgState.showExcelUI = !bgState.showExcelUI; syncBgUI(); renderBulge(); });
+    document.getElementById('bgModeOut').addEventListener('click', () => { bgState.invertBulge = false; syncBgUI(); renderBulge(); });
+    document.getElementById('bgModeIn').addEventListener('click', () => { bgState.invertBulge = true; syncBgUI(); renderBulge(); });
+    document.getElementById('bgRadius').addEventListener('input', (e) => { bgState.bulgeRadius = Number(e.target.value); syncBgUI(); renderBulge(); });
+    document.getElementById('bgDotSize').addEventListener('input', (e) => { bgState.dotSizeRatio = Number(e.target.value) / 100; syncBgUI(); renderBulge(); });
+    document.getElementById('bgDarkShade').addEventListener('input', (e) => { bgState.darkShade = Number(e.target.value); syncBgUI(); renderBulge(); });
+    document.getElementById('bgReset').addEventListener('click', () => {
+      Object.assign(bgState, BG_DEFAULTS);
+      syncBgUI();
+      renderBulge();
+    });
+  }
+
   /* ================= 8. STEPPING FEET ================= */
   const sfState = { speed: 1.0, stripeW: 18, showBg: true, paused: false, x: 40, dir: 1 };
 
@@ -1161,7 +1359,8 @@
     geometry: renderGeometry,
     grid: renderGrid,
     cafewall: renderCafeWall,
-    pinwheel: renderPinwheel
+    pinwheel: renderPinwheel,
+    bulge: renderBulge
   };
 
   function frame(ts) {
@@ -1240,6 +1439,7 @@
   bindGridControls();
   bindCwControls();
   bindPwControls();
+  bindBgControls();
   bindSfControls();
   bindBsControls();
 
@@ -1251,6 +1451,7 @@
   syncGridUI();
   syncCwUI();
   syncPwUI();
+  syncBgUI();
   syncSfUI();
 
   const initialTab = new URLSearchParams(window.location.search).get('tab') || 'color';
