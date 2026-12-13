@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>先天八卦視覺化與口訣模擬器</title>
+  <style>
+    :root {
+      --bg-deep: #0b0f17;
+      --bg-radial: #161e2e;
+      --panel-bg: rgba(15, 20, 30, 0.84);
+      --panel-border: rgba(212, 175, 55, 0.28);
+      --gold: #d4af37;
+      --gold-bright: #f0cf65;
+      --gold-dim: rgba(212, 175, 55, 0.16);
+      --ivory: #f3efe4;
+      --muted: #9aa5b8;
+      --yang: #f3efe4;
+      --yin: #7b8ca8;
+      --cinnabar: #d9534f;
+      --jade: #4ea898;
+      --sky: #5b9bd5;
+      --font-serif: "Noto Serif TC", "Songti TC", "PMingLiU", "STSong", Georgia, serif;
+      --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, var(--bg-radial) 0%, var(--bg-deep) 78%);
+      color: var(--ivory);
+      font-family: var(--font-sans);
+      overscroll-behavior: none;
+    }
+
+    #mainCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #mainCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    #mainCanvas.pointer-hit {
+      cursor: pointer;
+    }
+
+    /* 頂部標題與模式切換列 */
+    .top-bar {
+      position: fixed;
+      top: calc(10px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .brand-card, .mode-tabs, .utility-bar {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-card {
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--gold-bright);
+      margin: 0;
+      line-height: 1.2;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin: 2px 0 0;
+    }
+
+    .mode-tabs {
+      display: flex;
+      padding: 4px;
+      gap: 4px;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+    }
+
+    .mode-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .mode-btn {
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .mode-btn:hover {
+      color: var(--ivory);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .mode-btn.active {
+      color: #11151d;
+      background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+      border-color: var(--gold-bright);
+      box-shadow: 0 2px 10px rgba(212, 175, 55, 0.35);
+    }
+
+    .utility-bar {
+      display: flex;
+      align-items: center;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .icon-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ivory);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(212, 175, 55, 0.3);
+    }
+
+    .icon-btn.active {
+      background: var(--gold-dim);
+      border-color: var(--gold);
+      color: var(--gold-bright);
+    }
+
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 浮動控制與口訣面板 */
+    .side-panel {
+      position: fixed;
+      left: calc(12px + var(--safe-left));
+      bottom: calc(12px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 130px - var(--safe-top) - var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+
+    .side-panel.collapsed {
+      max-height: none;
+    }
+
+    .side-panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px 6px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      min-height: 48px;
+    }
+
+    .side-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    .panel-title {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      letter-spacing: 0.06em;
+    }
+
+    .panel-body {
+      padding: 12px 14px 14px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* 細節檢視卡片 (右側) */
+    .inspector-panel {
+      position: fixed;
+      right: calc(12px + var(--safe-right));
+      bottom: calc(12px + var(--safe-bottom));
+      width: min(320px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 130px - var(--safe-top) - var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      z-index: 19;
+      overflow: hidden;
+    }
+
+    .inspector-panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .inspector-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    /* 內文排版元件 */
+    .verse-box {
+      background: rgba(212, 175, 55, 0.07);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .verse-line {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--ivory);
+      margin: 0;
+    }
+
+    .verse-line.highlight {
+      color: var(--gold-bright);
+      font-weight: 700;
+    }
+
+    .verse-desc {
+      margin: 6px 0 0;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .btn {
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--ivory);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.16s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(212, 175, 55, 0.45);
+    }
+
+    .btn.primary {
+      background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+      color: #11151d;
+      border-color: var(--gold-bright);
+    }
+
+    .btn.active {
+      background: var(--gold-dim);
+      border-color: var(--gold);
+      color: var(--gold-bright);
+    }
+
+    .step-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .step-pill {
+      min-height: 44px;
+      padding: 4px 6px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    .step-pill.active {
+      background: var(--gold-dim);
+      border-color: var(--gold);
+      color: var(--gold-bright);
+    }
+
+    .trigram-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .tri-chip {
+      min-height: 48px;
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ivory);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      transition: all 0.15s ease;
+    }
+
+    .tri-chip:hover {
+      border-color: rgba(212, 175, 55, 0.45);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .tri-chip.active {
+      border-color: var(--gold-bright);
+      background: var(--gold-dim);
+      color: var(--gold-bright);
+    }
+
+    .tri-chip .sym {
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .tri-chip .lbl {
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 10px;
+    }
+
+    .toggle-item {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 13px;
+      color: var(--ivory);
+      cursor: pointer;
+    }
+
+    .toggle-switch {
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      position: relative;
+      transition: background 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--ivory);
+      transition: transform 0.18s ease;
+    }
+
+    input[type="checkbox"].sr-toggle {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    input[type="checkbox"].sr-toggle:checked + .toggle-switch {
+      background: var(--gold);
+    }
+
+    input[type="checkbox"].sr-toggle:checked + .toggle-switch::after {
+      transform: translateX(20px);
+      background: #11151d;
+    }
+
+    /* 測驗模式專用 */
+    .quiz-prompt {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      margin: 4px 0;
+    }
+
+    .quiz-stats {
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .quiz-feedback {
+      min-height: 22px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .quiz-feedback.ok { color: var(--jade); }
+    .quiz-feedback.err { color: var(--cinnabar); }
+
+    .yao-builder {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px 0;
+    }
+
+    .yao-row-btn {
+      min-height: 44px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ivory);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      cursor: pointer;
+    }
+
+    .yao-bar-preview {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 110px;
+      justify-content: center;
+    }
+
+    .yao-seg-solid {
+      width: 100%;
+      height: 7px;
+      border-radius: 3px;
+      background: var(--gold-bright);
+    }
+
+    .yao-seg-broken {
+      width: 42%;
+      height: 7px;
+      border-radius: 3px;
+      background: var(--yin);
+    }
+
+    /* 細節檢視表 */
+    .detail-hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .detail-symbol-box {
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      background: rgba(212, 175, 55, 0.12);
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      color: var(--gold-bright);
+      flex-shrink: 0;
+    }
+
+    .detail-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .meta-cell {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+
+    .meta-k {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .meta-v {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ivory);
+      margin-top: 2px;
+    }
+
+    /* 手機版適配 */
+    @media (max-width: 820px) {
+      .brand-card {
+        display: none;
+      }
+      .top-bar {
+        justify-content: center;
+      }
+      .side-panel {
+        width: calc(100vw - 20px - var(--safe-left) - var(--safe-right));
+        left: calc(10px + var(--safe-left));
+        bottom: calc(10px + var(--safe-bottom));
+        max-height: 44dvh;
+      }
+      .inspector-panel {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="mainCanvas"></canvas>
+
+  <!-- 頂部控制列 -->
+  <header class="top-bar">
+    <div class="brand-card">
+      <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" fill="none" stroke="#d4af37" stroke-width="4" />
+        <path d="M50,4 A46,46 0 0,1 50,96 A23,23 0 0,1 50,50 A23,23 0 0,0 50,4 Z" fill="#f3efe4" />
+        <circle cx="50" cy="27" r="6" fill="#0b0f17" />
+        <circle cx="50" cy="73" r="6" fill="#f3efe4" />
+      </svg>
+      <div>
+        <h1 class="brand-title">先天八卦視覺化與口訣模擬器</h1>
+        <p class="brand-sub">伏羲先天八卦 · 演生序數 · 取象歌訣 · 對待錯綜</p>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" aria-label="模擬模式">
+      <button class="mode-btn active" data-mode="evolution">太極演生</button>
+      <button class="mode-btn" data-mode="imagery">取象口訣</button>
+      <button class="mode-btn" data-mode="polarity">對待與順逆</button>
+      <button class="mode-btn" data-mode="quiz">口訣測驗</button>
+    </nav>
+
+    <div class="utility-bar">
+      <button id="btnOrientation" class="icon-btn" title="切換方位朝向（古制南上北下 / 現代北上南下）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="12 2 15 10 12 8 9 10 12 2" fill="currentColor"/>
+          <polygon points="12 22 15 14 12 16 9 14 12 22"/>
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.35"/>
+        </svg>
+        <span id="lblOrientation">南上北下</span>
+      </button>
+      <button id="btnAudio" class="icon-btn active" title="音效開關">
+        <svg id="iconAudioOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </button>
+      <button id="btnResetView" class="icon-btn" title="重置視角">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+          <polyline points="3 3 3 8 8 8"/>
+        </svg>
+        <span>重置視角</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 左側主控制與口訣面板 -->
+  <aside id="sidePanel" class="side-panel">
+    <div class="panel-header">
+      <span id="panelTitle" class="panel-title">太極演生口訣</span>
+      <button id="btnToggleSide" class="icon-btn" aria-label="收合或展開面板">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9"/>
+        </svg>
+      </button>
+    </div>
+    <div class="panel-body" id="sidePanelBody">
+      <!-- 動態內容由 JS 渲染 -->
+    </div>
+  </aside>
+
+  <!-- 右側卦象細節檢視器（桌面版） -->
+  <aside id="inspectorPanel" class="inspector-panel">
+    <div class="panel-header">
+      <span class="panel-title">卦象詳解</span>
+      <button id="btnToggleInspector" class="icon-btn" aria-label="收合或展開詳解面板">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9"/>
+        </svg>
+      </button>
+    </div>
+    <div class="panel-body" id="inspectorBody"></div>
+  </aside>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =========================================================================
+       * 1. 先天八卦核心資料模型 (Single Source of Truth)
+       *    yaos 由內(初爻)到外(上爻): 1 = 陽爻 (—), 0 = 陰爻 (- -)
+       *    angleDeg (古制南上北下): 乾正南(-90°)、兌東南(-135°)、離正東(180°)、
+       *    震東北(135°)、坤正北(90°)、艮西北(45°)、坎正西(0°)、巽西南(-45°)
+       * ========================================================================= */
+      const TRIGRAMS = [
+        {
+          id: "qian", name: "乾", number: 1, symbol: "☰",
+          yaos: [1, 1, 1], binary: "111",
+          direction: "正南", angleDeg: -90,
+          nature: "天", element: "金", family: "父",
+          song: "乾三連",
+          songDesc: "三爻皆為實線相連，象徵純陽剛健、覆蓋萬物之天。",
+          pairId: "kun", pairVerse: "天地定位",
+          color: "#f0cf65"
+        },
+        {
+          id: "dui", name: "兌", number: 2, symbol: "☱",
+          yaos: [1, 1, 0], binary: "110",
+          direction: "東南", angleDeg: -135,
+          nature: "澤", element: "金", family: "少女",
+          song: "兌上缺",
+          songDesc: "下二爻實、最上爻斷開，宛如地面向上開口承露之澤湖。",
+          pairId: "gen", pairVerse: "山澤通氣",
+          color: "#7ec8e3"
+        },
+        {
+          id: "li", name: "離", number: 3, symbol: "☲",
+          yaos: [1, 0, 1], binary: "101",
+          direction: "正東", angleDeg: 180,
+          nature: "火", element: "火", family: "中女",
+          song: "離中虛",
+          songDesc: "上下兩爻為陽實、中間一爻陰虛，如火焰外明而內空。",
+          pairId: "kan", pairVerse: "水火不相射",
+          color: "#e67e51"
+        },
+        {
+          id: "zhen", name: "震", number: 4, symbol: "☳",
+          yaos: [1, 0, 0], binary: "100",
+          direction: "東北", angleDeg: 135,
+          nature: "雷", element: "木", family: "長男",
+          song: "震仰盂",
+          songDesc: "最下初爻為實、上二爻皆虛，形似開口朝上盛物之缽盂。",
+          pairId: "xun", pairVerse: "雷風相薄",
+          color: "#6ec4a7"
+        },
+        {
+          id: "xun", name: "巽", number: 5, symbol: "☴",
+          yaos: [0, 1, 1], binary: "011",
+          direction: "西南", angleDeg: -45,
+          nature: "風", element: "木", family: "長女",
+          song: "巽下斷",
+          songDesc: "上二爻為實、最下初爻斷開，象徵無孔不入、自下穿行之風。",
+          pairId: "zhen", pairVerse: "雷風相薄",
+          color: "#88d498"
+        },
+        {
+          id: "kan", name: "坎", number: 6, symbol: "☵",
+          yaos: [0, 1, 0], binary: "010",
+          direction: "正西", angleDeg: 0,
+          nature: "水", element: "水", family: "中男",
+          song: "坎中滿",
+          songDesc: "上下兩爻為陰虛、中間一爻陽實，如水流充盈河道之中。",
+          pairId: "li", pairVerse: "水火不相射",
+          color: "#5b9bd5"
+        },
+        {
+          id: "gen", name: "艮", number: 7, symbol: "☶",
+          yaos: [0, 0, 1], binary: "001",
+          direction: "西北", angleDeg: 45,
+          nature: "山", element: "土", family: "少男",
+          song: "艮覆碗",
+          songDesc: "最上爻為實、下二爻皆虛，形似倒扣覆蓋地面之碗。",
+          pairId: "dui", pairVerse: "山澤通氣",
+          color: "#c8a97e"
+        },
+        {
+          id: "kun", name: "坤", number: 8, symbol: "☷",
+          yaos: [0, 0, 0], binary: "000",
+          direction: "正北", angleDeg: 90,
+          nature: "地", element: "土", family: "母",
+          song: "坤六斷",
+          songDesc: "三爻皆斷為六段，象徵厚德載物、柔順包容之大地。",
+          pairId: "qian", pairVerse: "天地定位",
+          color: "#9aa5b8"
+        }
+      ];
+
+      const TRIGRAM_MAP = Object.fromEntries(TRIGRAMS.map(t => [t.id, t]));
+
+      const EVOLUTION_STEPS = [
+        {
+          id: 0,
+          short: "道生無極",
+          verse: "道生無極",
+          desc: "宇宙萬象未分之先，渾然無形、寂然不動，萬有之潛能蘊於虛空之中。"
+        },
+        {
+          id: 1,
+          short: "無極生太極",
+          verse: "無極生太極",
+          desc: "動靜萌發，陰陽合一為太極；黑中有白、白中有黑，互根互生、循環不息。"
+        },
+        {
+          id: 2,
+          short: "太極生兩儀",
+          verse: "太極生兩儀",
+          desc: "太極分化為陽儀（實畫 —）與陰儀（斷畫 - -），確立天地對立統一之兩端。"
+        },
+        {
+          id: 3,
+          short: "兩儀生四象",
+          verse: "兩儀生四象",
+          desc: "兩儀之上再疊一爻：太陽（11）、少陰（10）、少陽（01）、太陰（00），四時消長成形。"
+        },
+        {
+          id: 4,
+          short: "四象生八卦",
+          verse: "四象生八卦",
+          desc: "四象之上再疊第三爻，二進制展開為乾一、兌二、離三、震四、巽五、坎六、艮七、坤八。"
+        },
+        {
+          id: 5,
+          short: "定南北東西",
+          verse: "八卦生萬物，乾坤定南北，坎離定東西",
+          desc: "乾居正南、坤居正北，離居正東、坎居正西，四隅相輔成伏羲先天八卦羅盤。"
+        }
+      ];
+
+      const PAIR_VERSES = [
+        { a: "qian", b: "kun", title: "天地定位", desc: "乾南（天）與坤北（地）上下相對，確立宇宙縱軸。" },
+        { a: "dui", b: "gen", title: "山澤通氣", desc: "兌東南（澤）與艮西北（山）斜對，雲氣升降相通。" },
+        { a: "zhen", b: "xun", title: "雷風相薄", desc: "震東北（雷）與巽西南（風）斜對，激盪萬物生機。" },
+        { a: "li", b: "kan", title: "水火不相射", desc: "離東（火）與坎西（水）左右相對，既濟而不相滅。" }
+      ];
+
+      /* =========================================================================
+       * 2. Web Audio API 五聲音階音效合成 (無外部檔案依賴)
+       * ========================================================================= */
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.notes = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+        }
+
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              this.ctx = new AudioCtx();
+            }
+          }
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+
+        playTone(index = 0, duration = 0.22, type = "sine", gainPeak = 0.08) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const freq = this.notes[((index % this.notes.length) + this.notes.length) % this.notes.length];
+
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        }
+
+        playSuccess() {
+          this.playTone(4, 0.16, "triangle", 0.09);
+          setTimeout(() => this.playTone(7, 0.28, "sine", 0.09), 90);
+        }
+
+        playError() {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.linearRampToValueAtTime(115, now + 0.18);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        }
+      }
+
+      const sound = new SoundEngine();
+
+      /* =========================================================================
+       * 3. 應用程式狀態與視口變換 (Viewport Transform)
+       * ========================================================================= */
+      const canvas = document.getElementById("mainCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const state = {
+        mode: "evolution", // evolution | imagery | polarity | quiz
+        selectedId: "qian",
+        hoveredId: null,
+        modernNorthUp: false, // false = 南上北下(古制), true = 北上南下(現代地圖)
+        orientationAngle: 0,  // 平滑插值角度 (rad)
+
+        // 顯示開關
+        showLabels: true,
+        showNumbers: true,
+        showSCurve: true,
+        showPairs: true,
+        showGrid: true,
+
+        // 演生模式狀態
+        evoStep: 5,
+        evoPlaying: false,
+        evoTimer: 0,
+        evoProgress: 1, // 0..1 步驟過渡動畫
+
+        // 對待與順逆動畫
+        sCurvePhase: 0,
+        activePairIndex: -1, // -1 表示顯示全部
+
+        // 測驗模式狀態
+        quizType: "locate", // locate (聽口訣點卦位) | build (爻象拼卦)
+        quizTarget: null,
+        quizPrompt: "",
+        quizHint: "",
+        quizScore: 0,
+        quizStreak: 0,
+        quizFeedback: "",
+        quizFeedbackClass: "",
+        quizYaos: [1, 1, 1], // build mode: [初爻, 中爻, 上爻]
+        quizLocked: false,
+
+        // 粒子場
+        particles: [],
+        time: 0
+      };
+
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 0.25,
+        maxScale: 5.0,
+        resetting: false,
+        targetX: 0,
+        targetY: 0,
+        targetScale: 1
+      };
+
+      // 初始化背景微粒
+      for (let i = 0; i < 64; i++) {
+        state.particles.push({
+          angle: Math.random() * Math.PI * 2,
+          radius: 40 + Math.random() * 340,
+          speed: (Math.random() * 0.18 + 0.04) * (Math.random() < 0.5 ? 1 : -1),
+          size: 1 + Math.random() * 2.2,
+          alpha: 0.15 + Math.random() * 0.45
+        });
+      }
+
+      let canvasWidth = window.innerWidth;
+      let canvasHeight = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resizeCanvas() {
+        canvasWidth = window.innerWidth;
+        canvasHeight = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(canvasWidth * dpr);
+        canvas.height = Math.floor(canvasHeight * dpr);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      function getWorldCenter() {
+        // 桌面版略為置中偏右/上，避開左下角面板；手機版置於上半中央
+        if (canvasWidth > 820) {
+          return { x: canvasWidth * 0.52, y: canvasHeight * 0.52 };
+        }
+        return { x: canvasWidth * 0.5, y: canvasHeight * 0.37 };
+      }
+
+      function screenToWorld(sx, sy) {
+        const c = getWorldCenter();
+        return {
+          x: (sx - c.x - viewport.x) / viewport.scale,
+          y: (sy - c.y - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        const c = getWorldCenter();
+        return {
+          x: wx * viewport.scale + c.x + viewport.x,
+          y: wy * viewport.scale + c.y + viewport.y
+        };
+      }
+
+      function resetViewSmooth() {
+        viewport.resetting = true;
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = 1;
+      }
+
+      /* =========================================================================
+       * 4. Pointer Events 多點觸控縮放、平移與 Hit-Testing
+       * ========================================================================= */
+      const activePointers = new Map();
+      let dragState = {
+        mode: null, // "pan" | "pinch"
+        startX: 0,
+        startY: 0,
+        moved: false,
+        lastPinchDist: 0,
+        lastPinchMid: { x: 0, y: 0 }
+      };
+
+      function getTrigramWorldPos(trigram, radius = 215) {
+        const baseRad = (trigram.angleDeg * Math.PI) / 180;
+        const rad = baseRad + state.orientationAngle;
+        return {
+          x: Math.cos(rad) * radius,
+          y: Math.sin(rad) * radius,
+          angle: rad
+        };
+      }
+
+      function hitTestTrigram(wx, wy) {
+        if (state.mode === "evolution" && state.evoStep < 4) return null;
+        const hitRadius = 56;
+        for (const t of TRIGRAMS) {
+          const pos = getTrigramWorldPos(t, 215);
+          const dx = wx - pos.x;
+          const dy = wy - pos.y;
+          if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+            return t;
+          }
+        }
+        return null;
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        sound.unlock();
+        viewport.resetting = false;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          dragState.mode = "pan";
+          dragState.startX = e.clientX;
+          dragState.startY = e.clientY;
+          dragState.moved = false;
+          canvas.classList.add("dragging");
+        } else if (activePointers.size === 2) {
+          dragState.mode = "pinch";
+          const pts = Array.from(activePointers.values());
+          dragState.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          dragState.lastPinchMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+          canvas.classList.remove("dragging");
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (activePointers.has(e.pointerId)) {
+          const prev = activePointers.get(e.pointerId);
+          const dx = e.clientX - prev.x;
+          const dy = e.clientY - prev.y;
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+          if (activePointers.size === 1 && dragState.mode === "pan") {
+            if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
+              dragState.moved = true;
+            }
+            viewport.x += dx;
+            viewport.y += dy;
+          } else if (activePointers.size === 2 && dragState.mode === "pinch") {
+            const pts = Array.from(activePointers.values());
+            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            const mid = {
+              x: (pts[0].x + pts[1].x) * 0.5,
+              y: (pts[0].y + pts[1].y) * 0.5
+            };
+
+            // 雙指平移
+            viewport.x += mid.x - dragState.lastPinchMid.x;
+            viewport.y += mid.y - dragState.lastPinchMid.y;
+
+            // 以兩指中心點為基準縮放 (Zoom-to-Center)
+            if (dragState.lastPinchDist > 10 && dist > 10) {
+              const zoomFactor = dist / dragState.lastPinchDist;
+              const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * zoomFactor));
+              const actualFactor = newScale / viewport.scale;
+              const c = getWorldCenter();
+              const anchorX = mid.x - c.x - viewport.x;
+              const anchorY = mid.y - c.y - viewport.y;
+              viewport.x -= anchorX * (actualFactor - 1);
+              viewport.y -= anchorY * (actualFactor - 1);
+              viewport.scale = newScale;
+            }
+
+            dragState.lastPinchDist = dist;
+            dragState.lastPinchMid = mid;
+            dragState.moved = true;
+          }
+        } else {
+          // 滑鼠懸停判定
+          const w = screenToWorld(e.clientX, e.clientY);
+          const hit = hitTestTrigram(w.x, w.y);
+          state.hoveredId = hit ? hit.id : null;
+          canvas.classList.toggle("pointer-hit", Boolean(hit));
+        }
+      });
+
+      function handlePointerEnd(e) {
+        const wasSingleTap =
+          activePointers.size === 1 &&
+          dragState.mode === "pan" &&
+          !dragState.moved;
+
+        activePointers.delete(e.pointerId);
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+
+        if (activePointers.size === 0) {
+          dragState.mode = null;
+          canvas.classList.remove("dragging");
+        } else if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          dragState.mode = "pan";
+          dragState.startX = remaining.x;
+          dragState.startY = remaining.y;
+          dragState.moved = true;
+        }
+
+        if (wasSingleTap) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const hit = hitTestTrigram(w.x, w.y);
+          if (hit) {
+            onTrigramClick(hit);
+          }
+        }
+      }
+
+      canvas.addEventListener("pointerup", handlePointerEnd);
+      canvas.addEventListener("pointercancel", handlePointerEnd);
+
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        viewport.resetting = false;
+        const factor = Math.exp(-e.deltaY * 0.0012);
+        const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+        const actualFactor = newScale / viewport.scale;
+        const c = getWorldCenter();
+        const anchorX = e.clientX - c.x - viewport.x;
+        const anchorY = e.clientY - c.y - viewport.y;
+        viewport.x -= anchorX * (actualFactor - 1);
+        viewport.y -= anchorY * (actualFactor - 1);
+        viewport.scale = newScale;
+      }, { passive: false });
+
+      canvas.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+      });
+
+      /* =========================================================================
+       * 5. 互動邏輯與測驗系統
+       * ========================================================================= */
+      function onTrigramClick(trigram) {
+        if (state.mode === "quiz" && state.quizType === "locate" && !state.quizLocked) {
+          checkLocateQuiz(trigram);
+          return;
+        }
+        state.selectedId = trigram.id;
+        sound.playTone(trigram.number - 1, 0.25, "sine", 0.08);
+        renderInspector();
+        if (state.mode === "imagery" || state.mode === "polarity") {
+          renderSidePanel();
+        }
+      }
+
+      function startNewQuiz() {
+        state.quizLocked = false;
+        state.quizFeedback = "";
+        state.quizFeedbackClass = "";
+        const target = TRIGRAMS[Math.floor(Math.random() * TRIGRAMS.length)];
+        state.quizTarget = target;
+
+        if (state.quizType === "locate") {
+          const promptVariants = [
+            { q: `請點選「${target.song}」所指的卦位`, h: `提示：自然象徵為「${target.nature}」，先天數序為 ${target.number}。` },
+            { q: `請點選代表「${target.nature}」的先天八卦方位`, h: `提示：口訣為「${target.song}」，位於${target.direction}方。` },
+            { q: `「${target.pairVerse}」中，屬於「${target.nature}」的卦位於何處？`, h: `提示：與${TRIGRAM_MAP[target.pairId].name}卦相對。` },
+            { q: `先天數序第 ${target.number} 卦位於何處？`, h: `提示：口訣「乾一兌二離三震四，巽五坎六艮七坤八」。` }
+          ];
+          const pick = promptVariants[Math.floor(Math.random() * promptVariants.length)];
+          state.quizPrompt = pick.q;
+          state.quizHint = pick.h;
+        } else {
+          state.quizPrompt = `請以三爻拼出「${target.name}」卦（${target.song}）`;
+          state.quizHint = `提示：代表「${target.nature}」，${target.direction}方。初爻在最內/下，上爻在最外/上。`;
+          state.quizYaos = [1, 1, 1];
+        }
+        renderSidePanel();
+      }
+
+      function checkLocateQuiz(clicked) {
+        if (!state.quizTarget) return;
+        if (clicked.id === state.quizTarget.id) {
+          state.quizScore += 10;
+          state.quizStreak += 1;
+          state.selectedId = clicked.id;
+          state.quizFeedback = `正確！${clicked.name}（${clicked.song}・${clicked.direction}）`;
+          state.quizFeedbackClass = "ok";
+          state.quizLocked = true;
+          sound.playSuccess();
+          renderInspector();
+          renderSidePanel();
+          setTimeout(() => {
+            if (state.mode === "quiz") startNewQuiz();
+          }, 1200);
+        } else {
+          state.quizStreak = 0;
+          state.quizFeedback = `誤點為「${clicked.name}（${clicked.song}）」，請再試一次。`;
+          state.quizFeedbackClass = "err";
+          sound.playError();
+          renderSidePanel();
+        }
+      }
+
+      function checkBuildQuiz() {
+        if (!state.quizTarget || state.quizLocked) return;
+        const match = state.quizYaos.every((v, idx) => v === state.quizTarget.yaos[idx]);
+        if (match) {
+          state.quizScore += 15;
+          state.quizStreak += 1;
+          state.selectedId = state.quizTarget.id;
+          state.quizFeedback = `拼卦成功！${state.quizTarget.name}${state.quizTarget.symbol}（${state.quizTarget.song}）`;
+          state.quizFeedbackClass = "ok";
+          state.quizLocked = true;
+          sound.playSuccess();
+          renderInspector();
+          renderSidePanel();
+          setTimeout(() => {
+            if (state.mode === "quiz") startNewQuiz();
+          }, 1300);
+        } else {
+          state.quizStreak = 0;
+          state.quizFeedback = "爻象尚未相符，請再觀察口訣的實斷位置。";
+          state.quizFeedbackClass = "err";
+          sound.playError();
+          renderSidePanel();
+        }
+      }
+
+      /* =========================================================================
+       * 6. 物理/動畫狀態更新 update(dt)
+       * ========================================================================= */
+      function update(dt) {
+        state.time += dt;
+
+        // 視角重置平滑插值
+        if (viewport.resetting) {
+          const ease = 1 - Math.exp(-10 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * ease;
+          viewport.y += (viewport.targetY - viewport.y) * ease;
+          viewport.scale += (viewport.targetScale - viewport.scale) * ease;
+          if (
+            Math.abs(viewport.x - viewport.targetX) < 0.3 &&
+            Math.abs(viewport.y - viewport.targetY) < 0.3 &&
+            Math.abs(viewport.scale - viewport.targetScale) < 0.003
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+
+        // 方位角度平滑插值 (南上北下 0 vs 北上南下 PI)
+        const targetOri = state.modernNorthUp ? Math.PI : 0;
+        state.orientationAngle += (targetOri - state.orientationAngle) * (1 - Math.exp(-8 * dt));
+
+        // 演生步驟過渡
+        state.evoProgress = Math.min(1, state.evoProgress + dt * 2.2);
+        if (state.mode === "evolution" && state.evoPlaying) {
+          state.evoTimer += dt;
+          if (state.evoTimer >= 3.2) {
+            state.evoTimer = 0;
+            state.evoStep = (state.evoStep + 1) % EVOLUTION_STEPS.length;
+            state.evoProgress = 0;
+            sound.playTone(state.evoStep, 0.2, "sine", 0.06);
+            renderSidePanel();
+          }
+        }
+
+        // S 型逆數軌跡相位
+        state.sCurvePhase = (state.sCurvePhase + dt * 0.22) % 1;
+
+        // 背景微粒旋轉
+        for (const p of state.particles) {
+          p.angle += p.speed * dt;
+        }
+      }
+
+      /* =========================================================================
+       * 7. Canvas 繪製邏輯 render()
+       * ========================================================================= */
+      function drawYaoBar(x, y, width, height, isYang, colorYang, colorYin, alpha = 1) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        if (isYang) {
+          ctx.fillStyle = colorYang;
+          ctx.beginPath();
+          ctx.roundRect(-width / 2 + x, -height / 2 + y, width, height, height / 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = colorYin;
+          const gap = width * 0.16;
+          const segW = (width - gap) / 2;
+          ctx.beginPath();
+          ctx.roundRect(-width / 2 + x, -height / 2 + y, segW, height, height / 2);
+          ctx.roundRect(gap / 2 + x, -height / 2 + y, segW, height, height / 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawTaiji(radius, alpha = 1, rot = 0) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        ctx.rotate(rot);
+
+        // 外圓底色（陽白）
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fillStyle = "#f3efe4";
+        ctx.fill();
+
+        // 陰半圓 + S曲線（太極陰魚）
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2, false);
+        ctx.arc(0, radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, true);
+        ctx.arc(0, -radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, false);
+        ctx.closePath();
+        ctx.fillStyle = "#121824";
+        ctx.fill();
+
+        // 魚眼
+        ctx.beginPath();
+        ctx.arc(0, -radius / 2, radius * 0.14, 0, Math.PI * 2);
+        ctx.fillStyle = "#121824";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, radius / 2, radius * 0.14, 0, Math.PI * 2);
+        ctx.fillStyle = "#f3efe4";
+        ctx.fill();
+
+        // 金邊外環
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(212, 175, 55, 0.7)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawCompassGrid() {
+        if (!state.showGrid) return;
+        ctx.save();
+
+        // 同心羅盤參考圈
+        const rings = [90, 155, 215, 285];
+        rings.forEach((r, idx) => {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.strokeStyle = idx === 2 ? "rgba(212, 175, 55, 0.25)" : "rgba(255, 255, 255, 0.08)";
+          ctx.lineWidth = idx === 2 ? 1.5 : 1;
+          if (idx === 1) ctx.setLineDash([4, 6]);
+          else ctx.setLineDash([]);
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+
+        // 八方位輻射線
+        for (let i = 0; i < 8; i++) {
+          const rad = (i * Math.PI) / 4 + state.orientationAngle;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(rad) * 76, Math.sin(rad) * 76);
+          ctx.lineTo(Math.cos(rad) * 285, Math.sin(rad) * 285);
+          ctx.strokeStyle = "rgba(212, 175, 55, 0.12)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        // 外圈東南西北字標
+        if (state.showLabels) {
+          const cardinals = [
+            { label: "正南", angle: -90 },
+            { label: "東南", angle: -135 },
+            { label: "正東", angle: 180 },
+            { label: "東北", angle: 135 },
+            { label: "正北", angle: 90 },
+            { label: "西北", angle: 45 },
+            { label: "正西", angle: 0 },
+            { label: "西南", angle: -45 }
+          ];
+          ctx.font = '600 13px "Noto Serif TC", serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          for (const c of cardinals) {
+            const rad = (c.angle * Math.PI) / 180 + state.orientationAngle;
+            const r = 304;
+            ctx.fillStyle = c.label.startsWith("正") ? "rgba(240, 207, 101, 0.85)" : "rgba(154, 165, 184, 0.72)";
+            ctx.fillText(c.label, Math.cos(rad) * r, Math.sin(rad) * r);
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawEvolutionLayers() {
+        const step = state.evoStep;
+        const p = state.evoProgress;
+
+        // 0: 道生無極（混沌微粒）
+        ctx.save();
+        for (const pt of state.particles) {
+          const rr = step === 0 ? pt.radius * 0.55 : pt.radius;
+          const x = Math.cos(pt.angle) * rr;
+          const y = Math.sin(pt.angle) * rr;
+          ctx.beginPath();
+          ctx.arc(x, y, pt.size, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(212, 175, 55, ${pt.alpha * (step === 0 ? 0.9 : 0.35)})`;
+          ctx.fill();
+        }
+        if (step === 0) {
+          ctx.font = '700 24px "Noto Serif TC", serif';
+          ctx.fillStyle = "#f0cf65";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("無極", 0, 0);
+        }
+        ctx.restore();
+
+        if (step < 1) return;
+
+        // 1: 太極
+        const taijiScale = step === 1 ? p : 1;
+        drawTaiji(68 * taijiScale, step === 1 ? p : 1, state.time * 0.15);
+
+        if (step < 2) return;
+
+        // 2: 兩儀 (左陽 1, 右陰 0)
+        const lyAlpha = step === 2 ? p : 0.85;
+        const twoRad = 104;
+        const liangYi = [
+          { label: "陽儀", isYang: 1, angle: -Math.PI / 2 - Math.PI / 2 }, // 左側(陽儀側)
+          { label: "陰儀", isYang: 0, angle: 0 } // 右側(陰儀側)
+        ];
+        // 讓兩儀分別位於乾兌離震側 (-157.5°) 與巽坎艮坤側 (+22.5°)
+        liangYi[0].angle = (-157.5 * Math.PI) / 180 + state.orientationAngle;
+        liangYi[1].angle = (22.5 * Math.PI) / 180 + state.orientationAngle;
+
+        if (step <= 4) {
+          for (const ly of liangYi) {
+            const x = Math.cos(ly.angle) * twoRad;
+            const y = Math.sin(ly.angle) * twoRad;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(ly.angle + Math.PI / 2);
+            drawYaoBar(0, 0, 38, 7, ly.isYang, "#f0cf65", "#7b8ca8", lyAlpha);
+            ctx.restore();
+
+            if (state.showLabels && step === 2) {
+              ctx.save();
+              ctx.font = '600 13px "Noto Serif TC", serif';
+              ctx.fillStyle = ly.isYang ? "#f0cf65" : "#9aa5b8";
+              ctx.textAlign = "center";
+              ctx.fillText(ly.label, x * 1.32, y * 1.32);
+              ctx.restore();
+            }
+          }
+        }
+
+        if (step < 3) return;
+
+        // 3: 四象 (太陽 11, 少陰 10, 少陽 01, 太陰 00)
+        if (step <= 4) {
+          const siXiang = [
+            { label: "太陽", yaos: [1, 1], deg: -112.5 },
+            { label: "少陰", yaos: [1, 0], deg: 157.5 },
+            { label: "少陽", yaos: [0, 1], deg: -22.5 },
+            { label: "太陰", yaos: [0, 0], deg: 67.5 }
+          ];
+          const siAlpha = step === 3 ? p : 0.8;
+          for (const sx of siXiang) {
+            const rad = (sx.deg * Math.PI) / 180 + state.orientationAngle;
+            const r = 152;
+            const x = Math.cos(rad) * r;
+            const y = Math.sin(rad) * r;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(rad + Math.PI / 2);
+            drawYaoBar(0, 6, 36, 5.5, sx.yaos[0], "#f0cf65", "#7b8ca8", siAlpha);
+            drawYaoBar(0, -6, 36, 5.5, sx.yaos[1], "#f0cf65", "#7b8ca8", siAlpha);
+            ctx.restore();
+            if (state.showLabels && step === 3) {
+              ctx.save();
+              ctx.font = '600 12px "Noto Serif TC", serif';
+              ctx.fillStyle = "#f3efe4";
+              ctx.textAlign = "center";
+              ctx.fillText(sx.label, Math.cos(rad) * 190, Math.sin(rad) * 190);
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      function drawPairConnections() {
+        if (!state.showPairs) return;
+        const showThisMode = state.mode === "polarity" || (state.mode === "evolution" && state.evoStep >= 5);
+        if (!showThisMode) return;
+
+        ctx.save();
+        PAIR_VERSES.forEach((pair, idx) => {
+          const isFocused = state.activePairIndex === idx || state.selectedId === pair.a || state.selectedId === pair.b;
+          if (state.activePairIndex !== -1 && state.activePairIndex !== idx) return;
+
+          const ta = TRIGRAM_MAP[pair.a];
+          const tb = TRIGRAM_MAP[pair.b];
+          const pa = getTrigramWorldPos(ta, 175);
+          const pb = getTrigramWorldPos(tb, 175);
+
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+          ctx.strokeStyle = isFocused ? "rgba(240, 207, 101, 0.72)" : "rgba(212, 175, 55, 0.22)";
+          ctx.lineWidth = isFocused ? 2.4 : 1.2;
+          ctx.setLineDash(isFocused ? [] : [5, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 流動能量光點
+          if (state.mode === "polarity") {
+            const t = (Math.sin(state.time * 1.8 + idx * 1.1) + 1) * 0.5;
+            const gx = pa.x + (pb.x - pa.x) * t;
+            const gy = pa.y + (pb.y - pa.y) * t;
+            ctx.beginPath();
+            ctx.arc(gx, gy, isFocused ? 4.5 : 3, 0, Math.PI * 2);
+            ctx.fillStyle = isFocused ? "#f0cf65" : "rgba(212, 175, 55, 0.65)";
+            ctx.fill();
+          }
+        });
+        ctx.restore();
+      }
+
+      function drawSCurvePath() {
+        if (!state.showSCurve) return;
+        if (state.mode !== "polarity" && !(state.mode === "evolution" && state.evoStep >= 5)) return;
+
+        // 1乾 -> 2兌 -> 3離 -> 4震 -> 5巽 -> 6坎 -> 7艮 -> 8坤
+        const pts = TRIGRAMS.map(t => getTrigramWorldPos(t, 215));
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          if (i === 4) {
+            // 震(4) 跨過太極中心連接到 巽(5)，形成經典 S 型
+            ctx.bezierCurveTo(
+              pts[3].x * 0.35, pts[3].y * 0.35,
+              pts[4].x * 0.35, pts[4].y * 0.35,
+              pts[4].x, pts[4].y
+            );
+          } else {
+            ctx.lineTo(pts[i].x, pts[i].y);
+          }
+        }
+        ctx.strokeStyle = "rgba(78, 168, 152, 0.72)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // 沿著路徑移動的太極順逆粒子
+        const segIdx = Math.min(6, Math.floor(state.sCurvePhase * 7));
+        const localT = state.sCurvePhase * 7 - segIdx;
+        const p0 = pts[segIdx];
+        const p1 = pts[segIdx + 1];
+        const px = p0.x + (p1.x - p0.x) * localT;
+        const py = p0.y + (p1.y - p0.y) * localT;
+
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fillStyle = "#4ea898";
+        ctx.shadowColor = "#4ea898";
+        ctx.shadowBlur = 12;
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawTrigramNodes() {
+        if (state.mode === "evolution" && state.evoStep < 4) return;
+        const alpha = state.mode === "evolution" && state.evoStep === 4 ? state.evoProgress : 1;
+
+        for (const t of TRIGRAMS) {
+          const pos = getTrigramWorldPos(t, 215);
+          const isSelected = state.selectedId === t.id && state.mode !== "quiz";
+          const isHovered = state.hoveredId === t.id;
+
+          ctx.save();
+          ctx.globalAlpha *= alpha;
+          ctx.translate(pos.x, pos.y);
+
+          // 選取或懸停光環
+          if (isSelected || isHovered) {
+            ctx.beginPath();
+            ctx.arc(0, 0, 44, 0, Math.PI * 2);
+            ctx.fillStyle = isSelected ? "rgba(212, 175, 55, 0.16)" : "rgba(255, 255, 255, 0.08)";
+            ctx.fill();
+            ctx.strokeStyle = isSelected ? "#f0cf65" : "rgba(212, 175, 55, 0.55)";
+            ctx.lineWidth = isSelected ? 2 : 1.2;
+            ctx.stroke();
+          }
+
+          // 徑向旋轉繪製三爻（初爻在內靠近太極，上爻在外）
+          ctx.save();
+          ctx.rotate(pos.angle + Math.PI / 2);
+          const barW = 46;
+          const barH = 6.5;
+          const gapY = 12;
+          // y = +gapY (初爻), 0 (中爻), -gapY (上爻)
+          drawYaoBar(0, gapY, barW, barH, t.yaos[0], t.color, "#7b8ca8");
+          drawYaoBar(0, 0, barW, barH, t.yaos[1], t.color, "#7b8ca8");
+          drawYaoBar(0, -gapY, barW, barH, t.yaos[2], t.color, "#7b8ca8");
+          ctx.restore();
+
+          // 取象模式：在選取卦象周圍疊合幾何象形輪廓
+          if (state.mode === "imagery" && isSelected) {
+            drawImageryGlyph(t.id, pos.angle);
+          }
+
+          // 卦名、數序與口訣標籤
+          if (state.showLabels && state.mode !== "quiz") {
+            const labelDist = 56;
+            const lx = Math.cos(pos.angle) * labelDist;
+            const ly = Math.sin(pos.angle) * labelDist;
+
+            ctx.font = '700 17px "Noto Serif TC", serif';
+            ctx.fillStyle = isSelected ? "#f0cf65" : "#f3efe4";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            const titleText = state.showNumbers ? `${t.name} ${t.number}` : t.name;
+            ctx.fillText(titleText, lx, ly - 7);
+
+            ctx.font = '500 11.5px "Noto Sans TC", sans-serif';
+            ctx.fillStyle = isSelected ? "#f0cf65" : "#9aa5b8";
+            ctx.fillText(state.mode === "imagery" ? t.song : t.nature, lx, ly + 11);
+          } else if (state.mode === "quiz") {
+            // 測驗模式下僅顯示空白圓環提示可點擊
+            ctx.beginPath();
+            ctx.arc(0, 0, 34, 0, Math.PI * 2);
+            ctx.strokeStyle = isHovered ? "#f0cf65" : "rgba(212, 175, 55, 0.35)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
+      }
+
+      /* 取象口訣的幾何象形疊圖（依卦的徑向朝向繪製） */
+      function drawImageryGlyph(id, angle) {
+        ctx.save();
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.strokeStyle = "rgba(240, 207, 101, 0.85)";
+        ctx.fillStyle = "rgba(240, 207, 101, 0.14)";
+        ctx.lineWidth = 2;
+
+        if (id === "zhen") {
+          // 震仰盂：開口朝上的碗盂輪廓
+          ctx.beginPath();
+          ctx.moveTo(-30, -18);
+          ctx.quadraticCurveTo(-28, 22, 0, 22);
+          ctx.quadraticCurveTo(28, 22, 30, -18);
+          ctx.stroke();
+          ctx.fill();
+        } else if (id === "gen") {
+          // 艮覆碗：開口朝下的覆碗輪廓
+          ctx.beginPath();
+          ctx.moveTo(-30, 18);
+          ctx.quadraticCurveTo(-28, -22, 0, -22);
+          ctx.quadraticCurveTo(28, -22, 30, 18);
+          ctx.stroke();
+          ctx.fill();
+        } else if (id === "li") {
+          // 離中虛：外實中空菱框
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 14, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (id === "kan") {
+          // 坎中滿：中心實心聚流圓核
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (id === "dui") {
+          // 兌上缺：上方開口弧
+          ctx.beginPath();
+          ctx.arc(0, 0, 28, 0.25 * Math.PI, 0.75 * Math.PI, true);
+          ctx.stroke();
+        } else if (id === "xun") {
+          // 巽下斷：下方缺口引導氣流箭號
+          ctx.beginPath();
+          ctx.moveTo(0, 28);
+          ctx.lineTo(0, 8);
+          ctx.moveTo(-6, 14);
+          ctx.lineTo(0, 8);
+          ctx.lineTo(6, 14);
+          ctx.stroke();
+        } else if (id === "qian") {
+          // 乾三連：外環天穹圓
+          ctx.beginPath();
+          ctx.arc(0, 0, 32, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (id === "kun") {
+          // 坤六斷：虛線大地矩框
+          ctx.setLineDash([5, 5]);
+          ctx.strokeRect(-28, -22, 56, 44);
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+        const c = getWorldCenter();
+        ctx.translate(c.x + viewport.x, c.y + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        drawCompassGrid();
+        drawEvolutionLayers();
+        drawPairConnections();
+        drawSCurvePath();
+        drawTrigramNodes();
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 8. UI 面板渲染 (Sidebar + Inspector)
+       * ========================================================================= */
+      const sidePanelBody = document.getElementById("sidePanelBody");
+      const panelTitle = document.getElementById("panelTitle");
+      const inspectorBody = document.getElementById("inspectorBody");
+
+      function renderToggleSection() {
+        return `
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <span>顯示卦名與方位標籤</span>
+              <input class="sr-toggle" type="checkbox" id="chkLabels" ${state.showLabels ? "checked" : ""} />
+              <span class="toggle-switch"></span>
+            </label>
+            <label class="toggle-item">
+              <span>顯示先天數序 (1–8)</span>
+              <input class="sr-toggle" type="checkbox" id="chkNumbers" ${state.showNumbers ? "checked" : ""} />
+              <span class="toggle-switch"></span>
+            </label>
+            <label class="toggle-item">
+              <span>顯示 S 型逆數軌跡</span>
+              <input class="sr-toggle" type="checkbox" id="chkSCurve" ${state.showSCurve ? "checked" : ""} />
+              <span class="toggle-switch"></span>
+            </label>
+            <label class="toggle-item">
+              <span>顯示羅盤網格線</span>
+              <input class="sr-toggle" type="checkbox" id="chkGrid" ${state.showGrid ? "checked" : ""} />
+              <span class="toggle-switch"></span>
+            </label>
+          </div>
+        `;
+      }
+
+      function bindToggleEvents() {
+        const bind = (id, key) => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.addEventListener("change", (e) => {
+              state[key] = e.target.checked;
+            });
+          }
+        };
+        bind("chkLabels", "showLabels");
+        bind("chkNumbers", "showNumbers");
+        bind("chkSCurve", "showSCurve");
+        bind("chkGrid", "showGrid");
+      }
+
+      function renderSidePanel() {
+        if (state.mode === "evolution") {
+          panelTitle.textContent = "太極演生口訣";
+          const st = EVOLUTION_STEPS[state.evoStep];
+          sidePanelBody.innerHTML = `
+            <div class="verse-box">
+              <p class="verse-line highlight">${st.verse}</p>
+              <p class="verse-desc">${st.desc}</p>
+            </div>
+            <div class="controls-row">
+              <button class="btn" id="btnPrevStep">上一步</button>
+              <button class="btn primary" id="btnPlayStep">${state.evoPlaying ? "暫停輪播" : "自動演生"}</button>
+              <button class="btn" id="btnNextStep">下一步</button>
+            </div>
+            <div class="step-pills">
+              ${EVOLUTION_STEPS.map(s => `
+                <button class="step-pill ${s.id === state.evoStep ? "active" : ""}" data-step="${s.id}">
+                  ${s.short}
+                </button>
+              `).join("")}
+            </div>
+            ${renderToggleSection()}
+          `;
+
+          document.getElementById("btnPrevStep").onclick = () => {
+            state.evoPlaying = false;
+            state.evoStep = (state.evoStep - 1 + EVOLUTION_STEPS.length) % EVOLUTION_STEPS.length;
+            state.evoProgress = 0;
+            sound.playTone(state.evoStep, 0.2);
+            renderSidePanel();
+          };
+          document.getElementById("btnNextStep").onclick = () => {
+            state.evoPlaying = false;
+            state.evoStep = (state.evoStep + 1) % EVOLUTION_STEPS.length;
+            state.evoProgress = 0;
+            sound.playTone(state.evoStep, 0.2);
+            renderSidePanel();
+          };
+          document.getElementById("btnPlayStep").onclick = () => {
+            state.evoPlaying = !state.evoPlaying;
+            state.evoTimer = 0;
+            renderSidePanel();
+          };
+          sidePanelBody.querySelectorAll(".step-pill").forEach(btn => {
+            btn.onclick = () => {
+              state.evoPlaying = false;
+              state.evoStep = Number(btn.dataset.step);
+              state.evoProgress = 0;
+              sound.playTone(state.evoStep, 0.2);
+              renderSidePanel();
+            };
+          });
+        } else if (state.mode === "imagery") {
+          panelTitle.textContent = "八卦取象口訣";
+          const cur = TRIGRAM_MAP[state.selectedId];
+          sidePanelBody.innerHTML = `
+            <div class="verse-box">
+              <p class="verse-line">乾三連　坤六斷　震仰盂　艮覆碗</p>
+              <p class="verse-line">離中虛　坎中滿　兌上缺　巽下斷</p>
+              <p class="verse-desc">目前選取：<strong style="color:#f0cf65">${cur.name}（${cur.song}）</strong>— ${cur.songDesc}</p>
+            </div>
+            <div class="trigram-grid">
+              ${TRIGRAMS.map(t => `
+                <button class="tri-chip ${t.id === state.selectedId ? "active" : ""}" data-id="${t.id}">
+                  <span class="sym">${t.symbol}</span>
+                  <span class="lbl">${t.song}</span>
+                </button>
+              `).join("")}
+            </div>
+            ${renderToggleSection()}
+          `;
+          sidePanelBody.querySelectorAll(".tri-chip").forEach(btn => {
+            btn.onclick = () => onTrigramClick(TRIGRAM_MAP[btn.dataset.id]);
+          });
+        } else if (state.mode === "polarity") {
+          panelTitle.textContent = "對待錯綜與順逆";
+          sidePanelBody.innerHTML = `
+            <div class="verse-box">
+              <p class="verse-line highlight">天地定位，山澤通氣，雷風相薄，水火不相射</p>
+              <p class="verse-line" style="margin-top:6px;">八卦相錯，數往者順，知來者逆，故易逆數也</p>
+              <p class="verse-desc">點擊下方四對對待關係以單獨高亮，或觀察綠色 S 型軌跡（1乾→4震→5巽→8坤）的陰陽消長。</p>
+            </div>
+            <div class="controls-row">
+              <button class="btn ${state.activePairIndex === -1 ? "active" : ""}" data-pair="-1">全部顯示</button>
+              ${PAIR_VERSES.map((p, idx) => `
+                <button class="btn ${state.activePairIndex === idx ? "active" : ""}" data-pair="${idx}">${p.title}</button>
+              `).join("")}
+            </div>
+            ${renderToggleSection()}
+          `;
+          sidePanelBody.querySelectorAll("[data-pair]").forEach(btn => {
+            btn.onclick = () => {
+              state.activePairIndex = Number(btn.dataset.pair);
+              sound.playTone(state.activePairIndex + 2, 0.2);
+              renderSidePanel();
+            };
+          });
+        } else if (state.mode === "quiz") {
+          panelTitle.textContent = "口訣記憶測驗";
+          sidePanelBody.innerHTML = `
+            <div class="controls-row">
+              <button class="btn ${state.quizType === "locate" ? "primary" : ""}" id="btnQuizLocate">聽口訣點卦位</button>
+              <button class="btn ${state.quizType === "build" ? "primary" : ""}" id="btnQuizBuild">爻象拼卦</button>
+            </div>
+            <div class="verse-box">
+              <div class="quiz-stats">
+                <span>得分：<strong>${state.quizScore}</strong></span>
+                <span>連勝：<strong>${state.quizStreak}</strong></span>
+              </div>
+              <p class="quiz-prompt">${state.quizPrompt}</p>
+              <p class="verse-desc">${state.quizHint}</p>
+            </div>
+            ${state.quizType === "build" ? `
+              <div class="yao-builder">
+                ${[2, 1, 0].map(idx => {
+                  const labels = ["初爻（內）", "中爻（中）", "上爻（外）"];
+                  const isYang = state.quizYaos[idx] === 1;
+                  return `
+                    <button class="yao-row-btn" data-yao="${idx}">
+                      <span>${labels[idx]}</span>
+                      <span class="yao-bar-preview">
+                        ${isYang ? `<span class="yao-seg-solid"></span>` : `<span class="yao-seg-broken"></span><span class="yao-seg-broken"></span>`}
+                      </span>
+                      <span>${isYang ? "陽 —" : "陰 - -"}</span>
+                    </button>
+                  `;
+                }).join("")}
+                <button class="btn primary" id="btnSubmitBuild">驗證拼卦</button>
+              </div>
+            ` : `
+              <p class="verse-desc" style="margin:0;">請直接在右側羅盤畫布上點擊對應的卦位。</p>
+            `}
+            <div class="quiz-feedback ${state.quizFeedbackClass}">${state.quizFeedback}</div>
+            <div class="controls-row">
+              <button class="btn" id="btnSkipQuiz">換下一題</button>
+            </div>
+          `;
+
+          document.getElementById("btnQuizLocate").onclick = () => {
+            state.quizType = "locate";
+            startNewQuiz();
+          };
+          document.getElementById("btnQuizBuild").onclick = () => {
+            state.quizType = "build";
+            startNewQuiz();
+          };
+          document.getElementById("btnSkipQuiz").onclick = () => startNewQuiz();
+
+          if (state.quizType === "build") {
+            sidePanelBody.querySelectorAll(".yao-row-btn").forEach(btn => {
+              btn.onclick = () => {
+                const idx = Number(btn.dataset.yao);
+                state.quizYaos[idx] = state.quizYaos[idx] ? 0 : 1;
+                sound.playTone(idx + (state.quizYaos[idx] ? 3 : 0), 0.14);
+                renderSidePanel();
+              };
+            });
+            document.getElementById("btnSubmitBuild").onclick = checkBuildQuiz;
+          }
+        }
+
+        bindToggleEvents();
+      }
+
+      function renderInspector() {
+        const t = TRIGRAM_MAP[state.selectedId];
+        const opp = TRIGRAM_MAP[t.pairId];
+        inspectorBody.innerHTML = `
+          <div class="detail-hero">
+            <div class="detail-symbol-box">${t.symbol}</div>
+            <div>
+              <div style="font-family:var(--font-serif);font-size:20px;font-weight:700;color:#f0cf65;">
+                ${t.name}卦（先天數 ${t.number}）
+              </div>
+              <div style="font-size:13px;color:#9aa5b8;margin-top:2px;">
+                ${t.song} · 象「${t.nature}」
+              </div>
+            </div>
+          </div>
+          <div class="detail-meta-grid">
+            <div class="meta-cell"><div class="meta-k">先天方位</div><div class="meta-v">${t.direction}</div></div>
+            <div class="meta-cell"><div class="meta-k">五行 / 家族</div><div class="meta-v">${t.element} / ${t.family}</div></div>
+            <div class="meta-cell"><div class="meta-k">二進制 (初→上)</div><div class="meta-v">${t.binary}</div></div>
+            <div class="meta-cell"><div class="meta-k">對待錯卦</div><div class="meta-v">${opp.name}${opp.symbol}（${t.number}+${opp.number}=9）</div></div>
+          </div>
+          <div class="verse-box">
+            <p class="verse-line" style="font-size:14px;color:#f0cf65;">${t.pairVerse}</p>
+            <p class="verse-desc">${t.songDesc}</p>
+          </div>
+        `;
+      }
+
+      /* =========================================================================
+       * 9. 頂部按鈕與面板收合控制
+       * ========================================================================= */
+      document.querySelectorAll(".mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.mode = btn.dataset.mode;
+          if (state.mode === "quiz") {
+            startNewQuiz();
+          } else {
+            renderSidePanel();
+          }
+          sound.playTone(2, 0.16);
+        });
+      });
+
+      document.getElementById("btnOrientation").addEventListener("click", () => {
+        state.modernNorthUp = !state.modernNorthUp;
+        document.getElementById("lblOrientation").textContent = state.modernNorthUp ? "北上南下" : "南上北下";
+        document.getElementById("btnOrientation").classList.toggle("active", state.modernNorthUp);
+        sound.playTone(4, 0.18);
+      });
+
+      document.getElementById("btnAudio").addEventListener("click", () => {
+        sound.enabled = !sound.enabled;
+        const btn = document.getElementById("btnAudio");
+        btn.classList.toggle("active", sound.enabled);
+        if (sound.enabled) sound.playTone(5, 0.18);
+      });
+
+      document.getElementById("btnResetView").addEventListener("click", () => {
+        resetViewSmooth();
+        sound.playTone(0, 0.15);
+      });
+
+      document.getElementById("btnToggleSide").addEventListener("click", () => {
+        document.getElementById("sidePanel").classList.toggle("collapsed");
+      });
+
+      document.getElementById("btnToggleInspector").addEventListener("click", () => {
+        document.getElementById("inspectorPanel").classList.toggle("collapsed");
+      });
+
+      // 初始化面板
+      renderSidePanel();
+      renderInspector();
+
+      /* =========================================================================
+       * 10. requestAnimationFrame 主迴圈 (含 dt 上限保護)
+       * ========================================================================= */
+      let lastTime = performance.now();
+      function loop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(rawDt, 0.05);
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
