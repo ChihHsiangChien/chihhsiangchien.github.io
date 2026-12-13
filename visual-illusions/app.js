@@ -42,6 +42,11 @@
       lead: '圖中每一條灰色水平線其實都完全筆直且互相平行，但交錯的黑白磚塊會讓它們看起來嚴重傾斜！',
       note: '科學原理（局部明暗對比與邊緣整合）：當磚塊交錯半格且中間夾著適中亮度的灰線時，神經元對明暗交界處的局部方向偵測會產生微小的傾斜偏差，整排累積起來就變成明顯的斜線錯覺。'
     },
+    pinwheel: {
+      title: '黑白風扇傾斜錯覺（Pinwheel Tilt Illusion）',
+      lead: '所有大圓形與小風扇實際上都嚴格對齊於完全水平與垂直的網格線上，但交錯的黑白極性會讓行列看起來呈波浪傾斜狀！',
+      note: '科學原理（咖啡牆錯覺與弗雷澤螺旋變體）：當四等分黑白小風扇放置在黑白大圓的交界處時，相鄰扇形的黑白極性與大圓產生局部亮度融合，使視覺皮層的邊緣方向檢測神經元產生偏差，將筆直的行列解讀為波浪或傾斜狀。'
+    },
     stepping: {
       title: '步進方塊錯覺（Stepping Feet）',
       lead: '黃色與藍色方塊其實以「完全相同的等速」向右移動，但背景條紋卻讓它們看起來像一停一走！',
@@ -859,6 +864,179 @@
     });
   }
 
+  /* ================= 7.5 PINWHEEL TILT ================= */
+  const PW_DEFAULTS = {
+    cols: 12,
+    circleRadiusRatio: 0.82,
+    pinwheelSizeRatio: 0.26,
+    angleOffset: 0,
+    bgGray: 128,
+    showGrid: false,
+    showPinwheels: true,
+    showMainCircles: true
+  };
+  const pwState = { ...PW_DEFAULTS };
+
+  function drawPinwheel(cx, cy, r, invert, extraAngleRad) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(extraAngleRad + (invert ? Math.PI / 2 : 0));
+
+    for (let i = 0; i < 4; i++) {
+      const startAngle = (i * Math.PI) / 2 - Math.PI / 4;
+      const endAngle = startAngle + Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, startAngle, endAngle);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 === 1 ? '#000000' : '#ffffff';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function renderPinwheel() {
+    const w = canvas._cssW;
+    const h = canvas._cssH;
+    const grayColor = `rgb(${pwState.bgGray}, ${pwState.bgGray}, ${pwState.bgGray})`;
+    ctx.fillStyle = grayColor;
+    ctx.fillRect(0, 0, w, h);
+
+    const padding = 16;
+    const availW = w - padding * 2;
+    const availH = h - padding * 2;
+    const cols = pwState.cols;
+    const rawRows = Math.max(4, Math.round(cols * (availH / availW)));
+    const evenRows = rawRows % 2 === 0 ? rawRows : rawRows + 1;
+
+    const cellSize = Math.min(availW / cols, availH / evenRows);
+    const gridW = cellSize * cols;
+    const gridH = cellSize * evenRows;
+    const startX = (w - gridW) / 2;
+    const startY = (h - gridH) / 2;
+
+    const halfCols = cols / 2;
+    const halfRows = evenRows / 2;
+    const mainRadius = (cellSize / 2) * pwState.circleRadiusRatio;
+
+    if (pwState.showMainCircles) {
+      for (let r = 0; r < evenRows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = startX + (c + 0.5) * cellSize;
+          const cy = startY + (r + 0.5) * cellSize;
+          const blockX = Math.floor(c / halfCols);
+          const blockY = Math.floor(r / halfRows);
+          const localC = c % halfCols;
+          const localR = r % halfRows;
+          const isWhite = (localC + localR + blockX + blockY) % 2 === 1;
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, mainRadius, 0, Math.PI * 2);
+          ctx.fillStyle = isWhite ? '#ffffff' : '#000000';
+          ctx.fill();
+        }
+      }
+    }
+
+    if (pwState.showPinwheels) {
+      const pinwheelRadius = (cellSize / 2) * pwState.pinwheelSizeRatio;
+      const extraAngleRad = (pwState.angleOffset * Math.PI) / 180;
+
+      for (let r = 0; r < evenRows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          const px = startX + (c + 1) * cellSize;
+          const py = startY + (r + 1) * cellSize;
+          const blockX = Math.floor((c + 0.5) / halfCols);
+          const blockY = Math.floor((r + 0.5) / halfRows);
+          const invert = (c + r + blockX + blockY) % 2 === 1;
+
+          drawPinwheel(px, py, pinwheelRadius, invert, extraAngleRad);
+        }
+      }
+    }
+
+    if (pwState.showGrid) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+      ctx.lineWidth = 1.5;
+
+      for (let r = 0; r < evenRows - 1; r++) {
+        const py = startY + (r + 1) * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(startX, py);
+        ctx.lineTo(startX + gridW, py);
+        ctx.stroke();
+      }
+
+      for (let c = 0; c < cols - 1; c++) {
+        const px = startX + (c + 1) * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(px, startY);
+        ctx.lineTo(px, startY + gridH);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function syncPwUI() {
+    const gridBtn = document.getElementById('pwGrid');
+    gridBtn.textContent = `對齊輔助線：${pwState.showGrid ? '開' : '關'}`;
+    gridBtn.classList.toggle('is-on', pwState.showGrid);
+
+    const pwBtn = document.getElementById('pwPinwheels');
+    pwBtn.textContent = `風扇小圓：${pwState.showPinwheels ? '開' : '關'}`;
+    pwBtn.classList.toggle('is-on', pwState.showPinwheels);
+
+    const cBtn = document.getElementById('pwCircles');
+    cBtn.textContent = `背景大圓：${pwState.showMainCircles ? '開' : '關'}`;
+    cBtn.classList.toggle('is-on', pwState.showMainCircles);
+
+    document.getElementById('pwAngle').value = pwState.angleOffset;
+    document.getElementById('pwAngleVal').textContent = `${pwState.angleOffset}°${pwState.angleOffset === 0 ? ' (標準)' : ''}`;
+
+    const pwPct = Math.round(pwState.pinwheelSizeRatio * 100);
+    document.getElementById('pwPinwheelSize').value = pwPct;
+    document.getElementById('pwPinwheelSizeVal').textContent = pwPct;
+
+    const cPct = Math.round(pwState.circleRadiusRatio * 100);
+    document.getElementById('pwCircleRadius').value = cPct;
+    document.getElementById('pwCircleRadiusVal').textContent = cPct;
+
+    document.getElementById('pwCols').value = pwState.cols;
+    document.getElementById('pwColsVal').textContent = pwState.cols;
+
+    const grayPct = Math.round((pwState.bgGray / 255) * 100);
+    document.getElementById('pwBgGray').value = pwState.bgGray;
+    document.getElementById('pwBgGrayVal').textContent = `${pwState.bgGray} (${grayPct}%)`;
+
+    const statusEl = document.getElementById('pwStatus');
+    if (pwState.showGrid) {
+      statusEl.textContent = '驗證模式：紅線顯示行列完全筆直';
+    } else if (!pwState.showPinwheels || !pwState.showMainCircles) {
+      statusEl.textContent = '錯覺消失：缺少互動元素';
+    } else {
+      statusEl.textContent = '錯覺啟動中：行列呈波浪傾斜狀';
+    }
+  }
+
+  function bindPwControls() {
+    document.getElementById('pwGrid').addEventListener('click', () => { pwState.showGrid = !pwState.showGrid; syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwPinwheels').addEventListener('click', () => { pwState.showPinwheels = !pwState.showPinwheels; syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwCircles').addEventListener('click', () => { pwState.showMainCircles = !pwState.showMainCircles; syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwAngle').addEventListener('input', (e) => { pwState.angleOffset = Number(e.target.value); syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwPinwheelSize').addEventListener('input', (e) => { pwState.pinwheelSizeRatio = Number(e.target.value) / 100; syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwCircleRadius').addEventListener('input', (e) => { pwState.circleRadiusRatio = Number(e.target.value) / 100; syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwCols').addEventListener('input', (e) => { pwState.cols = Number(e.target.value); syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwBgGray').addEventListener('input', (e) => { pwState.bgGray = Number(e.target.value); syncPwUI(); renderPinwheel(); });
+    document.getElementById('pwReset').addEventListener('click', () => {
+      Object.assign(pwState, PW_DEFAULTS);
+      syncPwUI();
+      renderPinwheel();
+    });
+  }
+
   /* ================= 8. STEPPING FEET ================= */
   const sfState = { speed: 1.0, stripeW: 18, showBg: true, paused: false, x: 40, dir: 1 };
 
@@ -982,7 +1160,8 @@
     color: renderColorIllusion,
     geometry: renderGeometry,
     grid: renderGrid,
-    cafewall: renderCafeWall
+    cafewall: renderCafeWall,
+    pinwheel: renderPinwheel
   };
 
   function frame(ts) {
@@ -1060,6 +1239,7 @@
   bindGeoControls();
   bindGridControls();
   bindCwControls();
+  bindPwControls();
   bindSfControls();
   bindBsControls();
 
@@ -1070,6 +1250,7 @@
   syncGeoUI();
   syncGridUI();
   syncCwUI();
+  syncPwUI();
   syncSfUI();
 
   const initialTab = new URLSearchParams(window.location.search).get('tab') || 'color';
