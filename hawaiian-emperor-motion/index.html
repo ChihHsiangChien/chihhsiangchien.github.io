@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>夏威夷—皇帝海山鏈與海溝隱沒模擬器</title>
+  <style>
+    :root {
+      --bg-deep: #07111e;
+      --panel-bg: rgba(11, 23, 39, 0.86);
+      --panel-border: rgba(125, 185, 232, 0.24);
+      --text-main: #e6f0fa;
+      --text-muted: #93adc6;
+      --accent: #38bdf8;
+      --accent-warm: #f97316;
+      --accent-gold: #fbbf24;
+      --danger: #ef4444;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #simCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #simCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    /* 頂部標題與快速狀態列 */
+    .hud-top {
+      position: absolute;
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .title-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      max-width: 440px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .title-card h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .top-actions {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .icon-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .icon-btn:hover {
+      background: rgba(24, 48, 78, 0.92);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.97);
+    }
+
+    .icon-btn.active {
+      background: rgba(14, 116, 144, 0.85);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 控制面板 (右側可收合) */
+    .control-panel {
+      position: absolute;
+      top: calc(68px + var(--safe-top));
+      right: calc(12px + var(--safe-right));
+      width: min(330px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 160px - var(--safe-top) - var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    .control-panel.collapsed {
+      transform: translateX(calc(100% + 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .panel-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(125, 185, 232, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+
+    .panel-body {
+      padding: 12px 14px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .seg-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .seg-btn {
+      min-height: 44px;
+      border-radius: 8px;
+      border: 1px solid rgba(125, 185, 232, 0.22);
+      background: rgba(15, 31, 52, 0.7);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 6px;
+      transition: all 0.15s;
+    }
+
+    .seg-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-main);
+    }
+
+    .slider-val {
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-gold);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 36px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f172a;
+      margin-top: -9px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f172a;
+    }
+
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(15, 31, 52, 0.55);
+      border: 1px solid rgba(125, 185, 232, 0.14);
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--text-main);
+    }
+
+    .toggle-item input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* 底部時間軸控制列 */
+    .timeline-bar {
+      position: absolute;
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      bottom: calc(12px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 11;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    .time-readout {
+      min-width: 96px;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-gold);
+      text-align: center;
+    }
+
+    .time-slider-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .time-marks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: -6px;
+      pointer-events: none;
+    }
+
+    .speed-btn {
+      min-width: 48px;
+      min-height: 44px;
+      border-radius: 8px;
+      border: 1px solid var(--panel-border);
+      background: rgba(15, 31, 52, 0.8);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* 選取物件資訊卡 (左下角) */
+    .info-card {
+      position: absolute;
+      left: calc(12px + var(--safe-left));
+      bottom: calc(88px + var(--safe-bottom));
+      width: min(320px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      border-radius: 12px;
+      padding: 12px 14px;
+      z-index: 11;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+
+    .info-card.visible {
+      display: block;
+    }
+
+    .info-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .info-card-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--accent-gold);
+    }
+
+    .close-small {
+      min-width: 44px;
+      min-height: 44px;
+      margin: -10px -10px -10px 0;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 18px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    .info-item span {
+      display: block;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .info-item strong {
+      color: #f8fafc;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .info-desc {
+      font-size: 12px;
+      line-height: 1.45;
+      color: #cbd5e1;
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+      padding-top: 6px;
+    }
+
+    /* 距離-年齡圖表彈窗 */
+    .chart-card {
+      position: absolute;
+      left: calc(12px + var(--safe-left));
+      top: calc(82px + var(--safe-top));
+      width: min(330px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      z-index: 10;
+      display: none;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .chart-card.visible {
+      display: block;
+    }
+
+    #chartCanvas {
+      width: 100%;
+      height: 170px;
+      display: block;
+      margin-top: 6px;
+    }
+
+    @media (max-width: 640px) {
+      .title-sub {
+        display: none;
+      }
+      .title-card h1 {
+        font-size: 13px;
+      }
+      .btn-label {
+        display: none;
+      }
+      .time-readout {
+        min-width: 76px;
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="simCanvas"></canvas>
+
+    <!-- 頂部 HUD -->
+    <div class="hud-top">
+      <div class="title-card">
+        <h1>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 17l6-10 4 6 3-4 5 8H3z"/>
+            <path d="M2 20h20"/>
+          </svg>
+          夏威夷—皇帝海山鏈與海溝隱沒模擬器
+        </h1>
+        <div class="title-sub">固定熱柱與太平洋板塊移動（47 Ma 轉折）＋ 海洋板塊俯衝形成海溝與島弧火山</div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="icon-btn" id="btnChart" title="顯示距離與年齡關係圖">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18"/><path d="M7 15l4-4 4 2 5-6"/>
+          </svg>
+          <span class="btn-label">速率圖表</span>
+        </button>
+        <button type="button" class="icon-btn" id="btnResetView" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+          </svg>
+          <span class="btn-label">重置視角</span>
+        </button>
+        <button type="button" class="icon-btn active" id="btnTogglePanel" title="收合或展開控制面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+          </svg>
+          <span class="btn-label">控制面板</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 距離-年齡圖表卡 -->
+    <div class="chart-card" id="chartCard">
+      <div class="info-card-header">
+        <div class="info-card-title" style="color: #38bdf8;">海山距離熱點 vs. 年齡（斜率＝板塊速率）</div>
+        <button type="button" class="close-small" id="btnCloseChart" aria-label="關閉圖表">&times;</button>
+      </div>
+      <canvas id="chartCanvas"></canvas>
+    </div>
+
+    <!-- 右側可收合控制面板 -->
+    <aside class="control-panel" id="controlPanel" aria-label="模擬參數控制面板">
+      <div class="panel-header">
+        <span>地質參數與圖層設定</span>
+        <button type="button" class="close-small" id="btnCollapsePanel" aria-label="收合面板">&times;</button>
+      </div>
+      <div class="panel-body">
+        <div>
+          <div class="section-title">視圖模式</div>
+          <div class="seg-group" id="viewModeGroup">
+            <button type="button" class="seg-btn active" data-mode="both">雙視角</button>
+            <button type="button" class="seg-btn" data-mode="map">僅俯視</button>
+            <button type="button" class="seg-btn" data-mode="cross">僅剖面</button>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-label">
+            <span>太平洋板塊移動速率</span>
+            <span class="slider-val" id="valSpeed">8.5 cm/yr</span>
+          </div>
+          <input type="range" id="sliderSpeed" min="3.0" max="15.0" step="0.5" value="8.5">
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-label">
+            <span>47 Ma 後板塊轉向角</span>
+            <span class="slider-val" id="valBend">42° (西北西)</span>
+          </div>
+          <input type="range" id="sliderBend" min="0" max="75" step="3" value="42">
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-label">
+            <span>海溝隱沒帶俯衝傾角</span>
+            <span class="slider-val" id="valSubAngle">42°</span>
+          </div>
+          <input type="range" id="sliderSubAngle" min="25" max="65" step="1" value="42">
+        </div>
+
+        <div>
+          <div class="section-title">顯示圖層與標註</div>
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <span>顯示島嶼、海山與海溝標註</span>
+              <input type="checkbox" id="chkLabels" checked>
+            </label>
+            <label class="toggle-item">
+              <span>顯示板塊運動向量與年代尺規</span>
+              <input type="checkbox" id="chkVectors" checked>
+            </label>
+            <label class="toggle-item">
+              <span>顯示隱沒帶地震震源 (Benioff帶)</span>
+              <input type="checkbox" id="chkQuakes" checked>
+            </label>
+            <label class="toggle-item">
+              <span>顯示熱沈降海平面侵蝕效果</span>
+              <input type="checkbox" id="chkSubsidence" checked>
+            </label>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 物件資訊卡 -->
+    <div class="info-card" id="infoCard">
+      <div class="info-card-header">
+        <div class="info-card-title" id="infoTitle">夏威夷大島</div>
+        <button type="button" class="close-small" id="btnCloseInfo" aria-label="關閉資訊卡">&times;</button>
+      </div>
+      <div class="info-grid">
+        <div class="info-item"><span>形成年代 / 岩石年齡</span><strong id="infoAge">0.4 Ma</strong></div>
+        <div class="info-item"><span>距熱點距離</span><strong id="infoDist">0 km</strong></div>
+        <div class="info-item"><span>目前高度 / 水深</span><strong id="infoElev">+4,205 m</strong></div>
+        <div class="info-item"><span>地質演化階段</span><strong id="infoStage">活火山島</strong></div>
+      </div>
+      <div class="info-desc" id="infoDesc"></div>
+    </div>
+
+    <!-- 底部時間軸 -->
+    <div class="timeline-bar">
+      <button type="button" class="icon-btn" id="btnPlayPause" title="播放或暫停時間演化">
+        <svg id="iconPlay" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="6,4 20,12 6,20"/>
+        </svg>
+        <svg id="iconPause" viewBox="0 0 24 24" fill="currentColor" style="display:none;" aria-hidden="true">
+          <rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>
+        </svg>
+      </button>
+      <div class="time-readout" id="timeReadout">0.0 Ma (現代)</div>
+      <div class="time-slider-wrap">
+        <input type="range" id="sliderTime" min="-85" max="15" step="0.2" value="0" aria-label="地質時間軸">
+        <div class="time-marks">
+          <span>85 Ma (開始)</span>
+          <span>47 Ma (板塊轉向)</span>
+          <span>0 Ma (現代)</span>
+          <span>+15 Ma (未來)</span>
+        </div>
+      </div>
+      <button type="button" class="speed-btn" id="btnSpeedMul" title="切換時間播放倍率">1x</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 常數與參考地質資料 (真實夏威夷-皇帝海山鏈關鍵節點)
+      // =========================================================================
+      const KEY_LANDMARKS = [
+        { age: 82.0, name: '明治海山 (Meiji)', desc: '皇帝海山鏈最北端最老海山，正隨太平洋板塊俯衝進入阿留申—堪察加海溝隱沒帶。' },
+        { age: 76.0, name: '底特律海山 (Detroit)', desc: '白堊紀晚期形成的巨大平頂海山，頂部因海浪侵蝕與岩石圈冷卻下沉而低於海面。' },
+        { age: 65.0, name: '水戶/仁德海山 (Nintoku)', desc: '皇帝海山鏈中段代表性海山，古地磁證據顯示當時熱點緯度接近現今夏威夷。' },
+        { age: 47.5, name: '大覺寺海山 (Daikakuji / 轉折點)', desc: '約 47 Ma 太平洋板塊運動方向由北北西大幅轉為西北西，形成著名的夏威夷—皇帝轉折點。' },
+        { age: 27.7, name: '中途島 (Midway)', desc: '已熄滅並侵蝕為珊瑚環礁的古老火山島，見證板塊持續向西北西漂移。' },
+        { age: 5.1, name: '考艾島 (Kauai)', desc: '夏威夷群島現存主要島嶼中最古老的一座，火山活動早已停止，受溪流強烈侵蝕。' },
+        { age: 2.6, name: '歐胡島 (Oahu)', desc: '火奴魯魯所在島嶼，形成於約 260–370 萬年前，目前已無主要活火山。' },
+        { age: 0.4, name: '夏威夷大島 (Hawaii)', desc: '目前正位於夏威夷熱點上方，擁有基拉韋厄與冒納羅亞等極為活躍的盾狀火山。' }
+      ];
+
+      // 模擬狀態
+      const state = {
+        timeMa: 0.0,         // -85 (85 Ma) 到 +15 (未來 15 Ma)，0 為現代
+        playing: true,
+        playDirection: 1,
+        playSpeedMul: 1,
+        viewMode: 'both',    // 'both' | 'map' | 'cross'
+        plateSpeedCmYr: 8.5, // cm/yr (10 km/Ma * speed/1) -> 1 cm/yr = 10 km/Ma
+        bendAngleDeg: 42,    // 47 Ma 轉向角
+        subductionAngleDeg: 42,
+        showLabels: true,
+        showVectors: true,
+        showQuakes: true,
+        showSubsidence: true,
+        selectedId: null,
+        animPhase: 0
+      };
+
+      // 視口變換狀態 (標準 Viewport Transform)
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 0.35,
+        maxScale: 4.5
+      };
+
+      // 世界座標基準尺寸 (邏輯像素)
+      const WORLD = {
+        width: 1200,
+        height: 720,
+        hotspotX: 930,
+        hotspotMapY: 295,
+        trenchMapX: 250,
+        trenchMapY: 115,
+        crossSeaY: 505,
+        crossStartX: 110,
+        crossEndX: 1100
+      };
+
+      // =========================================================================
+      // 2. DOM 參照與 Canvas 高 DPI 初始化
+      // =========================================================================
+      const canvas = document.getElementById('simCanvas');
+      const ctx = canvas.getContext('2d');
+      const chartCanvas = document.getElementById('chartCanvas');
+      const chartCtx = chartCanvas.getContext('2d');
+
+      const ui = {
+        controlPanel: document.getElementById('controlPanel'),
+        btnTogglePanel: document.getElementById('btnTogglePanel'),
+        btnCollapsePanel: document.getElementById('btnCollapsePanel'),
+        btnResetView: document.getElementById('btnResetView'),
+        btnChart: document.getElementById('btnChart'),
+        btnCloseChart: document.getElementById('btnCloseChart'),
+        chartCard: document.getElementById('chartCard'),
+        viewModeGroup: document.getElementById('viewModeGroup'),
+        sliderSpeed: document.getElementById('sliderSpeed'),
+        valSpeed: document.getElementById('valSpeed'),
+        sliderBend: document.getElementById('sliderBend'),
+        valBend: document.getElementById('valBend'),
+        sliderSubAngle: document.getElementById('sliderSubAngle'),
+        valSubAngle: document.getElementById('valSubAngle'),
+        chkLabels: document.getElementById('chkLabels'),
+        chkVectors: document.getElementById('chkVectors'),
+        chkQuakes: document.getElementById('chkQuakes'),
+        chkSubsidence: document.getElementById('chkSubsidence'),
+        btnPlayPause: document.getElementById('btnPlayPause'),
+        iconPlay: document.getElementById('iconPlay'),
+        iconPause: document.getElementById('iconPause'),
+        sliderTime: document.getElementById('sliderTime'),
+        timeReadout: document.getElementById('timeReadout'),
+        btnSpeedMul: document.getElementById('btnSpeedMul'),
+        infoCard: document.getElementById('infoCard'),
+        btnCloseInfo: document.getElementById('btnCloseInfo'),
+        infoTitle: document.getElementById('infoTitle'),
+        infoAge: document.getElementById('infoAge'),
+        infoDist: document.getElementById('infoDist'),
+        infoElev: document.getElementById('infoElev'),
+        infoStage: document.getElementById('infoStage'),
+        infoDesc: document.getElementById('infoDesc')
+      };
+
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let viewWidth = window.innerWidth;
+      let viewHeight = window.innerHeight;
+
+      function resizeCanvas() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewWidth = window.innerWidth;
+        viewHeight = window.innerHeight;
+        canvas.width = Math.floor(viewWidth * dpr);
+        canvas.height = Math.floor(viewHeight * dpr);
+        canvas.style.width = `${viewWidth}px`;
+        canvas.style.height = `${viewHeight}px`;
+
+        if (ui.chartCard.classList.contains('visible')) {
+          drawChart();
+        }
+      }
+
+      function resetViewport() {
+        const scaleX = (viewWidth * 0.92) / WORLD.width;
+        const scaleY = (viewHeight * 0.78) / WORLD.height;
+        viewport.scale = Math.max(viewport.minScale, Math.min(1.4, Math.min(scaleX, scaleY)));
+        viewport.x = (viewWidth - WORLD.width * viewport.scale) * 0.5;
+        viewport.y = (viewHeight - WORLD.height * viewport.scale) * 0.48;
+      }
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewport.x) / viewport.scale,
+          y: (sy - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewport.x,
+          y: wy * viewport.scale + viewport.y
+        };
+      }
+
+      // =========================================================================
+      // 3. 地質運動學與海山/海溝計算模型
+      // =========================================================================
+      // 計算板塊速度向量 (單位: 邏輯世界座標 px / Ma)
+      // 基準: 8.5 cm/yr = 85 km/Ma; 整個鏈長約 6000 km 對應約 650 px
+      const KM_TO_PX = 0.105; // 1000 km = 105 px
+
+      function getPlateVelocityPxPerMa(epochMa) {
+        const speedKmPerMa = state.plateSpeedCmYr * 10; // 1 cm/yr = 10 km/Ma
+        const speedPx = speedKmPerMa * KM_TO_PX;
+        // epochMa: 負值代表過去 (如 -80 Ma)，0 代表現在
+        // -47 Ma 以前向北北西 (-108 度)，-47 Ma 以後順著轉向角往西北西 (-108 - bendAngle)
+        const baseAngleDeg = -108;
+        const angleDeg = epochMa < -47 ? baseAngleDeg : baseAngleDeg - state.bendAngleDeg;
+        const rad = (angleDeg * Math.PI) / 180;
+        return {
+          vx: Math.cos(rad) * speedPx,
+          vy: Math.sin(rad) * speedPx,
+          speedKmPerMa
+        };
+      }
+
+      // 積分計算某個「噴發誕生時刻 birthMa」在「目前時刻 nowMa」的世界俯視座標與累積距離
+      function computeSeamountAtTime(birthMa, nowMa) {
+        if (nowMa < birthMa) return null; // 尚未誕生
+
+        let x = WORLD.hotspotX;
+        let y = WORLD.hotspotMapY;
+        let distKm = 0;
+
+        const dtStep = 0.5;
+        let t = birthMa;
+        while (t < nowMa) {
+          const step = Math.min(dtStep, nowMa - t);
+          const v = getPlateVelocityPxPerMa(t + step * 0.5);
+          x += v.vx * step;
+          y += v.vy * step;
+          distKm += v.speedKmPerMa * step;
+          t += step;
+        }
+
+        const age = nowMa - birthMa; // Ma
+        // 計算距離海溝線的垂直距離 (海溝線為左上角斜線)
+        const trenchNormal = getTrenchNormal();
+        const signedDistToTrench =
+          (x - WORLD.trenchMapX) * trenchNormal.nx +
+          (y - WORLD.trenchMapY) * trenchNormal.ny;
+        // signedDistToTrench > 0 代表還在太平洋板塊上，<= 0 代表已經進入或通過海溝隱沒！
+
+        // 熱沈降計算 (Parsons & Sclater 簡化模型: 隨 sqrt(age) 下沉)
+        const initialHeightM = 4200; // 類似夏威夷大島海拔
+        const subsidenceM = state.showSubsidence ? Math.min(5400, 920 * Math.sqrt(Math.max(0, age))) : 0;
+        const elevationM = Math.round(initialHeightM - subsidenceM);
+
+        let stage = '活火山島';
+        if (signedDistToTrench <= 18 && signedDistToTrench > -45) {
+          stage = '進入海溝隱沒中';
+        } else if (signedDistToTrench <= -45) {
+          stage = '已隱沒入地函';
+        } else if (age < 0.2) {
+          stage = '海底新生火山';
+        } else if (age <= 1.2) {
+          stage = '活火山島';
+        } else if (elevationM > 0) {
+          stage = '死火山島 / 珊瑚環礁';
+        } else {
+          stage = '平頂海山 (Guyot)';
+        }
+
+        return {
+          birthMa,
+          age,
+          x,
+          y,
+          distKm,
+          signedDistToTrench,
+          elevationM,
+          stage
+        };
+      }
+
+      function getTrenchNormal() {
+        // 海溝在左上角，法向量指向東南 (太平洋板塊側)
+        const angle = (34 * Math.PI) / 180;
+        return { nx: Math.cos(angle), ny: Math.sin(angle) };
+      }
+
+      // 產生固定節奏的海山序列 (-82 Ma 到 +14 Ma，每 2.4 Ma 一個主要火山體，並融合真實地標)
+      function buildSeamountCatalog() {
+        const list = [];
+        const usedAges = new Set();
+
+        KEY_LANDMARKS.forEach((lm, idx) => {
+          list.push({
+            id: `lm-${idx}`,
+            birthMa: -lm.age,
+            name: lm.name,
+            desc: lm.desc,
+            isLandmark: true,
+            radiusScale: idx === KEY_LANDMARKS.length - 1 ? 1.35 : 1.15
+          });
+          usedAges.add(Math.round(-lm.age));
+        });
+
+        for (let b = -80; b <= 14; b += 2.5) {
+          const nearLandmark = KEY_LANDMARKS.some(lm => Math.abs(-lm.age - b) < 1.6);
+          if (nearLandmark) continue;
+          const ageLabel = b <= 0 ? `${Math.abs(b).toFixed(1)} Ma 火山` : `未來新生火山 (+${b.toFixed(1)} Ma)`;
+          list.push({
+            id: `sm-${b.toFixed(1)}`,
+            birthMa: b,
+            name: ageLabel,
+            desc: '隨太平洋板塊遠離夏威夷熱點而逐漸冷卻、受海浪侵蝕並因岩石圈熱沈降成為海底海山。',
+            isLandmark: false,
+            radiusScale: 0.85
+          });
+        }
+
+        // 依誕生順序排序 (最老在前)
+        list.sort((a, b) => a.birthMa - b.birthMa);
+        return list;
+      }
+
+      const seamountCatalog = buildSeamountCatalog();
+
+      // 儲存當前幀可點擊的 Hit-test 物件清單
+      let interactiveTargets = [];
+
+      // 地震震源粒子 (Benioff帶)
+      const quakeParticles = Array.from({ length: 26 }, (_, i) => ({
+        t: i / 26,
+        phase: Math.random() * Math.PI * 2,
+        offset: (Math.random() - 0.5) * 8
+      }));
+
+      // =========================================================================
+      // 4. 繪製函式：俯視圖 (Map View) & 地質剖面圖 (Cross-Section View)
+      // =========================================================================
+      function drawMapView(regionHeight) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, WORLD.width, regionHeight);
+        ctx.clip();
+
+        // 深海背景漸層
+        const bgGrad = ctx.createLinearGradient(0, 0, WORLD.width, regionHeight);
+        bgGrad.addColorStop(0, '#071b2e');
+        bgGrad.addColorStop(0.5, '#0a2540');
+        bgGrad.addColorStop(1, '#0d2e4d');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, WORLD.width, regionHeight);
+
+        // 經緯網格
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx <= WORLD.width; gx += 100) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, regionHeight);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy <= regionHeight; gy += 100) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(WORLD.width, gy);
+          ctx.stroke();
+        }
+
+        // 繪製左上角上盤板塊 (歐亞/北美板塊邊緣 + 阿留申/堪察加島弧) 與海溝
+        const n = getTrenchNormal();
+        const tx = WORLD.trenchMapX;
+        const ty = WORLD.trenchMapY;
+        const tangentX = -n.ny;
+        const tangentY = n.nx;
+
+        // 上盤板塊陰影區 (海溝西北側)
+        ctx.fillStyle = '#182b3a';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(tx + tangentX * -600, ty + tangentY * -600);
+        ctx.lineTo(tx + tangentX * 700, ty + tangentY * 700);
+        ctx.lineTo(0, regionHeight);
+        ctx.closePath();
+        ctx.fill();
+
+        // 海溝深槽 (Trench) 雙層暗帶
+        ctx.strokeStyle = '#030b14';
+        ctx.lineWidth = 26;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tx - tangentX * 500, ty - tangentY * 500);
+        ctx.lineTo(tx + tangentX * 500, ty + tangentY * 500);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#1e3a5f';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(tx - tangentX * 500, ty - tangentY * 500);
+        ctx.lineTo(tx + tangentX * 500, ty + tangentY * 500);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 島弧火山點 (位於海溝後方約 55 px)
+        for (let k = -3; k <= 3; k++) {
+          const ax = tx - n.nx * 58 + tangentX * (k * 65);
+          const ay = ty - n.ny * 58 + tangentY * (k * 65);
+          if (ax < 10 || ay < 10 || ay > regionHeight - 10) continue;
+          ctx.fillStyle = '#d97706';
+          ctx.beginPath();
+          ctx.moveTo(ax, ay - 7);
+          ctx.lineTo(ax - 7, ay + 5);
+          ctx.lineTo(ax + 7, ay + 5);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // 計算所有海山在目前時間的位置
+        const activeSeamounts = [];
+        for (const item of seamountCatalog) {
+          const pos = computeSeamountAtTime(item.birthMa, state.timeMa);
+          if (!pos) continue;
+          activeSeamounts.push({ ...item, ...pos });
+        }
+
+        // 繪製海山鏈軌跡連線 (僅連尚未完全隱沒的)
+        const visibleChain = activeSeamounts.filter(s => s.signedDistToTrench > -45);
+        if (visibleChain.length > 1) {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          visibleChain.forEach((s, i) => {
+            if (i === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.stroke();
+        }
+
+        // 繪製夏威夷固定熱點光暈
+        const pulse = 0.5 + 0.5 * Math.sin(state.animPhase * 3);
+        const hsGrad = ctx.createRadialGradient(
+          WORLD.hotspotX, WORLD.hotspotMapY, 2,
+          WORLD.hotspotX, WORLD.hotspotMapY, 34 + pulse * 10
+        );
+        hsGrad.addColorStop(0, 'rgba(255, 115, 29, 0.95)');
+        hsGrad.addColorStop(0.45, 'rgba(239, 68, 68, 0.45)');
+        hsGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = hsGrad;
+        ctx.beginPath();
+        ctx.arc(WORLD.hotspotX, WORLD.hotspotMapY, 44, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 熱點 Hit Target
+        interactiveTargets.push({
+          id: 'hotspot',
+          x: WORLD.hotspotX,
+          y: WORLD.hotspotMapY,
+          r: 22,
+          title: '夏威夷地函熱點 (Hotspot)',
+          age: '固定不動 (~100+ Ma)',
+          dist: '0 km',
+          elev: '地函深部熱柱',
+          stage: '岩漿持續供給源',
+          desc: '來自核函邊界或深部地函的熱柱，位置相對於地球深部幾乎固定，當太平洋板塊從上方滑過時便依序形成海山鏈。'
+        });
+
+        // 海溝 Hit Target
+        interactiveTargets.push({
+          id: 'trench',
+          x: tx,
+          y: ty + 35,
+          r: 36,
+          title: '阿留申—堪察加海溝 (Subduction Trench)',
+          age: '持續隱沒帶',
+          dist: '距熱點約 6,000 km',
+          elev: '-7,500 ~ -9,500 m',
+          stage: '海洋板塊俯衝消耗',
+          desc: '老舊冰冷的太平洋板塊在此向下彎曲隱沒至上盤板塊之下，形成深海溝、和達-貝尼奧夫地震帶與島弧火山，最老的海山亦在此被帶入地函。'
+        });
+
+        // 繪製每個海山
+        for (const s of activeSeamounts) {
+          if (s.signedDistToTrench <= -55) continue; // 完全隱沒消失
+
+          const isSubducting = s.signedDistToTrench <= 18;
+          const isSelected = state.selectedId === s.id;
+          const baseR = (s.isLandmark ? 8.5 : 5.5) * s.radiusScale;
+          const alpha = isSubducting ? Math.max(0.25, 1 + s.signedDistToTrench / 55) : 1;
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+
+          // 顏色依演化階段區分
+          if (s.age < 1.2) {
+            ctx.fillStyle = '#f97316'; // 活火山
+          } else if (s.elevationM > 0) {
+            ctx.fillStyle = '#84cc16'; // 露出的死火山島
+          } else if (isSubducting) {
+            ctx.fillStyle = '#64748b'; // 進入海溝隱沒中
+          } else {
+            ctx.fillStyle = '#38bdf8'; // 海底平頂海山
+          }
+
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, baseR, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (isSelected) {
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, baseR + 5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // 標註地標名稱
+          if (state.showLabels && s.isLandmark && s.signedDistToTrench > -25) {
+            ctx.fillStyle = s.age < 1.2 ? '#fed7aa' : '#e2e8f0';
+            ctx.font = '600 11px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`${s.name.split(' ')[0]} (${s.age.toFixed(1)} Ma)`, s.x + baseR + 6, s.y + 4);
+          }
+
+          ctx.restore();
+
+          // 註冊 Hit-test
+          interactiveTargets.push({
+            id: s.id,
+            x: s.x,
+            y: s.y,
+            r: Math.max(18, baseR + 10),
+            title: s.name,
+            age: `${s.age.toFixed(1)} Ma`,
+            dist: `${Math.round(s.distKm).toLocaleString()} km`,
+            elev: `${s.elevationM >= 0 ? '+' : ''}${s.elevationM.toLocaleString()} m`,
+            stage: s.stage,
+            desc: s.desc
+          });
+        }
+
+        // 繪製板塊運動方向向量箭頭
+        if (state.showVectors) {
+          const v = getPlateVelocityPxPerMa(state.timeMa);
+          const vLen = Math.hypot(v.vx, v.vy) || 1;
+          const ux = v.vx / vLen;
+          const uy = v.vy / vLen;
+          const ax = WORLD.hotspotX - 90;
+          const ay = WORLD.hotspotMapY + 60;
+          const arrowLen = 72;
+          const ex = ax + ux * arrowLen;
+          const ey = ay + uy * arrowLen;
+
+          ctx.strokeStyle = '#fbbf24';
+          ctx.fillStyle = '#fbbf24';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          const headAngle = Math.atan2(uy, ux);
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - 10 * Math.cos(headAngle - 0.45), ey - 10 * Math.sin(headAngle - 0.45));
+          ctx.lineTo(ex - 10 * Math.cos(headAngle + 0.45), ey - 10 * Math.sin(headAngle + 0.45));
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.font = '600 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`太平洋板塊 (${state.plateSpeedCmYr.toFixed(1)} cm/yr)`, ax, ay + 20);
+        }
+
+        // 俯視圖固定文字標註
+        if (state.showLabels) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '700 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('夏威夷熱點 (固定)', WORLD.hotspotX + 18, WORLD.hotspotMapY + 26);
+
+          ctx.fillStyle = '#93c5fd';
+          ctx.fillText('海溝隱沒帶 (Trench)', tx + 18, ty + 18);
+
+          ctx.fillStyle = '#fcd34d';
+          ctx.fillText('島弧火山 (Volcanic Arc)', tx - 145, ty - 28);
+        }
+
+        // 圖層標籤
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(14, 14, 152, 26);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(14, 14, 152, 26);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = '700 12px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('俯視圖 (太平洋板塊)', 24, 31);
+
+        ctx.restore();
+      }
+
+      function drawCrossSectionView(topY, regionHeight) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, topY, WORLD.width, regionHeight);
+        ctx.clip();
+
+        const seaY = topY + regionHeight * 0.34;
+        const trenchX = 270;
+        const hotspotX = 950;
+        const plateTopY = seaY + 34;
+
+        // 天空/海水/軟流圈背景
+        ctx.fillStyle = '#0c1b2e';
+        ctx.fillRect(0, topY, WORLD.width, seaY - topY);
+
+        const seaGrad = ctx.createLinearGradient(0, seaY, 0, topY + regionHeight);
+        seaGrad.addColorStop(0, '#0c4a6e');
+        seaGrad.addColorStop(0.28, '#082f49');
+        seaGrad.addColorStop(0.32, '#1e1b2e');
+        seaGrad.addColorStop(1, '#2b1015');
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(0, seaY, WORLD.width, topY + regionHeight - seaY);
+
+        // 海平面線
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, seaY);
+        ctx.lineTo(WORLD.width, seaY);
+        ctx.stroke();
+
+        // 軟流圈地函熱柱 (Mantle Plume)
+        const plumeGrad = ctx.createLinearGradient(hotspotX, topY + regionHeight, hotspotX, plateTopY);
+        plumeGrad.addColorStop(0, 'rgba(239, 68, 68, 0.9)');
+        plumeGrad.addColorStop(0.6, 'rgba(249, 115, 22, 0.85)');
+        plumeGrad.addColorStop(1, 'rgba(251, 191, 36, 0.95)');
+        ctx.fillStyle = plumeGrad;
+        ctx.beginPath();
+        ctx.moveTo(hotspotX - 42, topY + regionHeight);
+        ctx.quadraticCurveTo(hotspotX - 18, plateTopY + 75, hotspotX - 16, plateTopY + 28);
+        ctx.lineTo(hotspotX + 16, plateTopY + 28);
+        ctx.quadraticCurveTo(hotspotX + 18, plateTopY + 75, hotspotX + 42, topY + regionHeight);
+        ctx.closePath();
+        ctx.fill();
+
+        // 上盤大陸/島弧岩石圈 (左側)
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.moveTo(0, plateTopY - 8);
+        ctx.lineTo(trenchX - 24, plateTopY - 8);
+        ctx.quadraticCurveTo(trenchX - 6, plateTopY + 4, trenchX, plateTopY + 24);
+        ctx.lineTo(0, plateTopY + 55);
+        ctx.closePath();
+        ctx.fill();
+
+        // 島弧火山錐 (左側上盤)
+        const arcX = trenchX - 95;
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.moveTo(arcX - 28, plateTopY - 8);
+        ctx.lineTo(arcX - 4, seaY - 14);
+        ctx.lineTo(arcX + 4, seaY - 14);
+        ctx.lineTo(arcX + 28, plateTopY - 8);
+        ctx.closePath();
+        ctx.fill();
+
+        // 脫水部分熔融上升岩漿通道
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.7)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(arcX, plateTopY + 95);
+        ctx.lineTo(arcX, seaY - 12);
+        ctx.stroke();
+
+        // 俯衝中的海洋板塊 (右側向左上彎曲進入海溝並以 subductionAngleDeg 向下俯衝)
+        const subRad = (state.subductionAngleDeg * Math.PI) / 180;
+        const slabLen = 290;
+        const slabEndX = trenchX - Math.cos(subRad) * slabLen;
+        const slabEndY = plateTopY + 26 + Math.sin(subRad) * slabLen;
+        const plateThick = 34;
+
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(WORLD.width, plateTopY);
+        ctx.lineTo(trenchX + 60, plateTopY);
+        ctx.quadraticCurveTo(trenchX + 12, plateTopY + 6, trenchX, plateTopY + 26);
+        ctx.lineTo(slabEndX, slabEndY);
+        ctx.lineTo(slabEndX - Math.sin(subRad) * plateThick, slabEndY + Math.cos(subRad) * plateThick);
+        ctx.lineTo(trenchX - Math.sin(subRad) * plateThick * 0.4, plateTopY + 26 + plateThick);
+        ctx.quadraticCurveTo(trenchX + 16, plateTopY + plateThick + 6, trenchX + 60, plateTopY + plateThick);
+        ctx.lineTo(WORLD.width, plateTopY + plateThick);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // 繪製海溝水深凹槽標示
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.moveTo(trenchX - 24, plateTopY - 8);
+        ctx.lineTo(trenchX + 45, plateTopY);
+        ctx.quadraticCurveTo(trenchX + 8, plateTopY + 12, trenchX, plateTopY + 26);
+        ctx.closePath();
+        ctx.fill();
+
+        // 繪製剖面圖中的海山 (投影沿著鏈長從熱點到海溝)
+        const maxChainKm = 6100;
+        const pxPerKm = (hotspotX - trenchX) / maxChainKm;
+
+        for (const item of seamountCatalog) {
+          const pos = computeSeamountAtTime(item.birthMa, state.timeMa);
+          if (!pos || pos.signedDistToTrench <= -50) continue;
+
+          const sx = hotspotX - pos.distKm * pxPerKm;
+          let sy = plateTopY;
+          let rot = 0;
+
+          if (sx < trenchX + 60) {
+            // 隨板塊向下彎曲進入海溝
+            const past = trenchX + 60 - sx;
+            if (sx >= trenchX) {
+              const t = past / 60;
+              sy = plateTopY + t * t * 26;
+              rot = -t * subRad * 0.5;
+            } else {
+              const along = trenchX - sx;
+              sy = plateTopY + 26 + Math.tan(subRad) * along;
+              rot = -subRad;
+            }
+          }
+
+          if (sy > topY + regionHeight - 10) continue;
+
+          // 高度依熱沈降與侵蝕調整
+          const hPx = state.showSubsidence
+            ? Math.max(10, 48 - 7.2 * Math.sqrt(Math.max(0, pos.age)))
+            : 44;
+          const wPx = item.isLandmark ? 24 : 16;
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(rot);
+
+          ctx.fillStyle = pos.age < 1.2 ? '#ea580c' : (pos.elevationM > 0 ? '#65a30d' : '#334155');
+          ctx.beginPath();
+          ctx.moveTo(-wPx, 0);
+          if (pos.elevationM <= 0 && pos.age > 2) {
+            // 平頂海山 (Guyot)
+            ctx.lineTo(-wPx * 0.35, -hPx * 0.72);
+            ctx.lineTo(wPx * 0.35, -hPx * 0.72);
+          } else {
+            ctx.lineTo(-4, -hPx);
+            ctx.lineTo(4, -hPx);
+          }
+          ctx.lineTo(wPx, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          // 活火山噴發煙羽
+          if (pos.age < 0.9) {
+            ctx.fillStyle = 'rgba(251, 146, 60, 0.75)';
+            ctx.beginPath();
+            ctx.arc(0, -hPx - 8 - 3 * Math.sin(state.animPhase * 4), 7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        }
+
+        // 繪製 Benioff 地震帶震源閃爍
+        if (state.showQuakes) {
+          for (const q of quakeParticles) {
+            const qx = trenchX - Math.cos(subRad) * (q.t * slabLen * 0.9);
+            const qy = plateTopY + 26 + Math.sin(subRad) * (q.t * slabLen * 0.9) + 10 + q.offset;
+            if (qy > topY + regionHeight - 6) continue;
+            const blink = 0.35 + 0.65 * Math.abs(Math.sin(state.animPhase * 2.5 + q.phase));
+            ctx.fillStyle = `rgba(250, 204, 21, ${blink.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(qx, qy, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 剖面圖標註
+        if (state.showLabels) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '600 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('海平面 (0 m)', 16, seaY - 6);
+
+          ctx.fillStyle = '#fbbf24';
+          ctx.textAlign = 'center';
+          ctx.fillText('地函熱柱 (Mantle Plume)', hotspotX, topY + regionHeight - 14);
+
+          ctx.fillStyle = '#93c5fd';
+          ctx.fillText('海溝 (Trench)', trenchX + 18, plateTopY - 12);
+
+          ctx.fillStyle = '#fdba74';
+          ctx.fillText('島弧火山', arcX, seaY - 22);
+
+          if (state.showQuakes) {
+            ctx.fillStyle = '#fde047';
+            ctx.fillText(`和達-貝尼奧夫地震帶 (${state.subductionAngleDeg}°)`, trenchX - 110, plateTopY + 130);
+          }
+        }
+
+        // 圖層標籤
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(14, topY + 14, 168, 26);
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(14, topY + 14, 168, 26);
+        ctx.fillStyle = '#ffedd5';
+        ctx.font = '700 12px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('地質剖面圖 (熱柱與隱沒帶)', 24, topY + 31);
+
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.fillStyle = '#07111e';
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+        ctx.translate(viewport.x, viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        interactiveTargets = [];
+
+        if (state.viewMode === 'both') {
+          const mapH = 410;
+          const crossH = WORLD.height - mapH;
+          drawMapView(mapH);
+          drawCrossSectionView(mapH, crossH);
+
+          // 分隔線
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, mapH);
+          ctx.lineTo(WORLD.width, mapH);
+          ctx.stroke();
+        } else if (state.viewMode === 'map') {
+          drawMapView(WORLD.height);
+        } else {
+          drawCrossSectionView(0, WORLD.height);
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. 距離 vs. 年齡速率圖表繪製
+      // =========================================================================
+      function drawChart() {
+        const rect = chartCanvas.getBoundingClientRect();
+        if (rect.width === 0) return;
+        const cDpr = Math.min(window.devicePixelRatio || 1, 2);
+        chartCanvas.width = Math.floor(rect.width * cDpr);
+        chartCanvas.height = Math.floor(rect.height * cDpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        chartCtx.save();
+        chartCtx.scale(cDpr, cDpr);
+        chartCtx.clearRect(0, 0, w, h);
+
+        const padL = 42, padR = 14, padT = 12, padB = 28;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        // 座標軸
+        chartCtx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+        chartCtx.lineWidth = 1;
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, padT);
+        chartCtx.lineTo(padL, padT + plotH);
+        chartCtx.lineTo(padL + plotW, padT + plotH);
+        chartCtx.stroke();
+
+        chartCtx.fillStyle = '#94a3b8';
+        chartCtx.font = '10px sans-serif';
+        chartCtx.textAlign = 'center';
+        chartCtx.fillText('岩石年齡 (Ma)', padL + plotW * 0.5, h - 6);
+        chartCtx.save();
+        chartCtx.translate(12, padT + plotH * 0.5);
+        chartCtx.rotate(-Math.PI / 2);
+        chartCtx.fillText('距熱點 (km)', 0, 0);
+        chartCtx.restore();
+
+        // 理論線與目前資料點
+        const maxAge = 85;
+        const maxDist = 8000;
+        chartCtx.fillStyle = '#38bdf8';
+        for (const lm of KEY_LANDMARKS) {
+          const pos = computeSeamountAtTime(-lm.age, state.timeMa);
+          if (!pos || pos.signedDistToTrench <= -45) continue;
+          const px = padL + (Math.min(maxAge, pos.age) / maxAge) * plotW;
+          const py = padT + plotH - (Math.min(maxDist, pos.distKm) / maxDist) * plotH;
+          chartCtx.beginPath();
+          chartCtx.arc(px, py, 3.5, 0, Math.PI * 2);
+          chartCtx.fill();
+        }
+
+        // 速率標示
+        chartCtx.fillStyle = '#fbbf24';
+        chartCtx.font = '600 11px sans-serif';
+        chartCtx.textAlign = 'left';
+        chartCtx.fillText(`目前設定速率: ${state.plateSpeedCmYr.toFixed(1)} cm/yr`, padL + 8, padT + 14);
+        chartCtx.restore();
+      }
+
+      // =========================================================================
+      // 6. 主迴圈 (物理更新與繪製分離，dt 上限防呆)
+      // =========================================================================
+      let lastTime = performance.now();
+
+      function update(dt) {
+        state.animPhase += dt;
+
+        if (state.playing) {
+          // 基礎速度: 每秒前進 3.0 Ma * 倍率
+          state.timeMa += dt * 3.0 * state.playSpeedMul;
+          if (state.timeMa >= 15) {
+            state.timeMa = -85;
+          }
+          ui.sliderTime.value = state.timeMa.toFixed(1);
+          updateTimeReadout();
+          if (state.selectedId) {
+            refreshSelectedInfo();
+          }
+          if (ui.chartCard.classList.contains('visible')) {
+            drawChart();
+          }
+        }
+      }
+
+      function loop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(rawDt, 0.05); // 防止切換分頁後數值暴衝
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // =========================================================================
+      // 7. Pointer Events 統一滑鼠與多點觸控 (單指平移、雙指中心縮放、滾輪縮放)
+      // =========================================================================
+      const activePointers = new Map();
+      let pointerDownPos = null;
+      let hasMoved = false;
+      let lastPinchDist = null;
+      let lastPinchCenter = null;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 1) {
+          pointerDownPos = { x: e.clientX, y: e.clientY };
+          hasMoved = false;
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchCenter = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        const prev = activePointers.get(e.pointerId);
+        const curr = { x: e.clientX, y: e.clientY };
+        activePointers.set(e.pointerId, curr);
+
+        if (activePointers.size === 1) {
+          const dx = curr.x - prev.x;
+          const dy = curr.y - prev.y;
+          if (pointerDownPos && Math.hypot(curr.x - pointerDownPos.x, curr.y - pointerDownPos.y) > 6) {
+            hasMoved = true;
+          }
+          viewport.x += dx;
+          viewport.y += dy;
+        } else if (activePointers.size === 2) {
+          hasMoved = true;
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+
+          if (lastPinchDist && lastPinchCenter) {
+            // 先跟隨兩指中心移動
+            viewport.x += center.x - lastPinchCenter.x;
+            viewport.y += center.y - lastPinchCenter.y;
+
+            // 再以兩指中心為基準縮放 (Zoom-to-Center)
+            const zoomFactor = dist / lastPinchDist;
+            const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * zoomFactor));
+            const actualFactor = newScale / viewport.scale;
+            viewport.x = center.x - (center.x - viewport.x) * actualFactor;
+            viewport.y = center.y - (center.y - viewport.y) * actualFactor;
+            viewport.scale = newScale;
+          }
+          lastPinchDist = dist;
+          lastPinchCenter = center;
+        }
+      });
+
+      function handlePointerEnd(e) {
+        if (activePointers.size === 1 && !hasMoved && pointerDownPos) {
+          // 判定點擊 Hit-testing
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          let best = null;
+          let bestDist = Infinity;
+          for (const t of interactiveTargets) {
+            const d = Math.hypot(worldPt.x - t.x, worldPt.y - t.y);
+            if (d <= t.r && d < bestDist) {
+              best = t;
+              bestDist = d;
+            }
+          }
+          if (best) {
+            state.selectedId = best.id;
+            showInfoCard(best);
+          } else {
+            state.selectedId = null;
+            ui.infoCard.classList.remove('visible');
+          }
+        }
+
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+          lastPinchCenter = null;
+        }
+        if (activePointers.size === 0) {
+          pointerDownPos = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+
+      canvas.addEventListener('pointerup', handlePointerEnd);
+      canvas.addEventListener('pointercancel', handlePointerEnd);
+
+      // 滑鼠滾輪縮放 (以滑鼠游標為中心)
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const zoomIntensity = 0.0012;
+        const factor = Math.exp(-e.deltaY * zoomIntensity);
+        const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+        const actualFactor = newScale / viewport.scale;
+
+        viewport.x = e.clientX - (e.clientX - viewport.x) * actualFactor;
+        viewport.y = e.clientY - (e.clientY - viewport.y) * actualFactor;
+        viewport.scale = newScale;
+      }, { passive: false });
+
+      // 防止雙擊放大
+      document.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+      });
+
+      // =========================================================================
+      // 8. UI 互動綁定
+      // =========================================================================
+      function updateTimeReadout() {
+        const t = state.timeMa;
+        if (Math.abs(t) < 0.25) {
+          ui.timeReadout.textContent = '0.0 Ma (現代)';
+        } else if (t < 0) {
+          ui.timeReadout.textContent = `${Math.abs(t).toFixed(1)} Ma 前`;
+        } else {
+          ui.timeReadout.textContent = `+${t.toFixed(1)} Ma (未來)`;
+        }
+      }
+
+      function showInfoCard(target) {
+        ui.infoTitle.textContent = target.title;
+        ui.infoAge.textContent = target.age;
+        ui.infoDist.textContent = target.dist;
+        ui.infoElev.textContent = target.elev;
+        ui.infoStage.textContent = target.stage;
+        ui.infoDesc.textContent = target.desc;
+        ui.infoCard.classList.add('visible');
+      }
+
+      function refreshSelectedInfo() {
+        const hit = interactiveTargets.find(t => t.id === state.selectedId);
+        if (hit) showInfoCard(hit);
+      }
+
+      function syncPlayIcon() {
+        ui.iconPlay.style.display = state.playing ? 'none' : 'block';
+        ui.iconPause.style.display = state.playing ? 'block' : 'none';
+      }
+
+      ui.btnPlayPause.addEventListener('click', () => {
+        state.playing = !state.playing;
+        syncPlayIcon();
+      });
+
+      ui.sliderTime.addEventListener('input', (e) => {
+        state.playing = false;
+        syncPlayIcon();
+        state.timeMa = parseFloat(e.target.value);
+        updateTimeReadout();
+        if (state.selectedId) refreshSelectedInfo();
+        if (ui.chartCard.classList.contains('visible')) drawChart();
+      });
+
+      const speedMuls = [0.5, 1, 2, 4];
+      let speedMulIdx = 1;
+      ui.btnSpeedMul.addEventListener('click', () => {
+        speedMulIdx = (speedMulIdx + 1) % speedMuls.length;
+        state.playSpeedMul = speedMuls[speedMulIdx];
+        ui.btnSpeedMul.textContent = `${state.playSpeedMul}x`;
+      });
+
+      ui.btnTogglePanel.addEventListener('click', () => {
+        const collapsed = ui.controlPanel.classList.toggle('collapsed');
+        ui.btnTogglePanel.classList.toggle('active', !collapsed);
+      });
+
+      ui.btnCollapsePanel.addEventListener('click', () => {
+        ui.controlPanel.classList.add('collapsed');
+        ui.btnTogglePanel.classList.remove('active');
+      });
+
+      ui.btnResetView.addEventListener('click', () => {
+        resetViewport();
+      });
+
+      ui.btnChart.addEventListener('click', () => {
+        const visible = ui.chartCard.classList.toggle('visible');
+        ui.btnChart.classList.toggle('active', visible);
+        if (visible) drawChart();
+      });
+
+      ui.btnCloseChart.addEventListener('click', () => {
+        ui.chartCard.classList.remove('visible');
+        ui.btnChart.classList.remove('active');
+      });
+
+      ui.btnCloseInfo.addEventListener('click', () => {
+        state.selectedId = null;
+        ui.infoCard.classList.remove('visible');
+      });
+
+      ui.viewModeGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.viewMode = btn.dataset.mode;
+        ui.viewModeGroup.querySelectorAll('.seg-btn').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+
+      ui.sliderSpeed.addEventListener('input', (e) => {
+        state.plateSpeedCmYr = parseFloat(e.target.value);
+        ui.valSpeed.textContent = `${state.plateSpeedCmYr.toFixed(1)} cm/yr`;
+        if (ui.chartCard.classList.contains('visible')) drawChart();
+      });
+
+      ui.sliderBend.addEventListener('input', (e) => {
+        state.bendAngleDeg = parseInt(e.target.value, 10);
+        ui.valBend.textContent = state.bendAngleDeg === 0 ? '0° (無轉向)' : `${state.bendAngleDeg}° (西北西)`;
+      });
+
+      ui.sliderSubAngle.addEventListener('input', (e) => {
+        state.subductionAngleDeg = parseInt(e.target.value, 10);
+        ui.valSubAngle.textContent = `${state.subductionAngleDeg}°`;
+      });
+
+      ui.chkLabels.addEventListener('change', (e) => { state.showLabels = e.target.checked; });
+      ui.chkVectors.addEventListener('change', (e) => { state.showVectors = e.target.checked; });
+      ui.chkQuakes.addEventListener('change', (e) => { state.showQuakes = e.target.checked; });
+      ui.chkSubsidence.addEventListener('change', (e) => { state.showSubsidence = e.target.checked; });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // 啟動初始化
+      resizeCanvas();
+      resetViewport();
+      updateTimeReadout();
+      syncPlayIcon();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
