@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>5-9 雷射切割連通性與橋接點｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: crosshair;
+    }
+    #mainCanvas.pan-mode { cursor: grab; }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .explored-badge svg { width: 12px; height: 12px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .nav-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1 1 auto;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.accent-warm { background: rgba(245, 158, 11, 0.24); border-color: rgba(245, 158, 11, 0.6); color: #fde68a; font-weight: 700; }
+    .chip-btn.accent-rose { background: rgba(251, 113, 133, 0.2); border-color: rgba(251, 113, 133, 0.5); color: #fecdd3; }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong { display: block; font-size: 14px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-box strong.pass { color: var(--accent-emerald); }
+    .stat-box strong.fail { color: var(--accent-rose); }
+
+    .status-banner {
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .status-banner.pass {
+      background: rgba(52, 211, 153, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.48);
+      color: #6ee7b7;
+    }
+    .status-banner.fail {
+      background: rgba(251, 113, 133, 0.16);
+      border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #fda4af;
+    }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 390px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="2.5" width="19" height="19" rx="2" stroke="#38bdf8" stroke-width="2.2"/>
+            <rect x="8.5" y="8.5" width="7" height="7" stroke="#f59e0b" stroke-width="2"/>
+            <line x1="12" y1="2.5" x2="12" y2="8.5" stroke="#34d399" stroke-width="2.2"/>
+            <line x1="12" y1="15.5" x2="12" y2="21.5" stroke="#34d399" stroke-width="2.2"/>
+            <line x1="2.5" y1="12" x2="8.5" y2="12" stroke="#34d399" stroke-width="2.2"/>
+            <line x1="15.5" y1="12" x2="21.5" y2="12" stroke="#34d399" stroke-width="2.2"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>5-9 雷射切割連通性與橋接點</h1>
+            <span class="explored-badge" id="exploredBadge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <div class="nav-links">
+            <a class="nav-link" href="index.html#ch5">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+              章節目錄
+            </a>
+            <a class="nav-link" href="u5-8-jacquard-float.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              5-8 上一單元
+            </a>
+            <a class="nav-link" href="index.html#ch5">
+              完成第五章
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button class="tool-btn" id="btnResetView" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          重置視角
+        </button>
+        <button class="tool-btn is-active" id="btnToggleAnnot" title="切換輔助標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg>
+          標註
+        </button>
+        <button class="tool-btn" id="btnToggleBg" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          淺色底
+        </button>
+        <button class="tool-btn is-active" id="btnToggleSound" title="切換音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          音效
+        </button>
+        <button class="tool-btn is-primary" id="btnExportPng" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          匯出 PNG
+        </button>
+      </div>
+    </div>
+
+    <aside class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span class="panel-title">雷射雕花板連通設計</span>
+        <button class="panel-toggle-btn" id="btnPanelToggle">收合</button>
+      </div>
+      <div class="panel-body">
+        <div id="statusBanner" class="status-banner fail">
+          <span>偵測到孤島零件</span>
+          <strong id="bannerStatus">1 個孤島</strong>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">雕花關卡選擇</div>
+          <div class="btn-group">
+            <button class="chip-btn active" data-level="hui">經典回字紋</button>
+            <button class="chip-btn" data-level="coin">雙環銅錢紋</button>
+            <button class="chip-btn" data-level="window">幾何窗花</button>
+            <button class="chip-btn" data-level="sandbox">自由鏤空沙盒</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">編輯工具切換</div>
+          <div class="btn-group">
+            <button class="chip-btn active" data-tool="bridge">架設橋接點</button>
+            <button class="chip-btn" data-tool="cut">雕刻鏤空</button>
+            <button class="chip-btn" data-tool="pan">平移視角</button>
+          </div>
+          <div class="btn-group">
+            <button class="chip-btn active" id="btnSymmetry">四向對稱輔助：開</button>
+            <button class="chip-btn" id="btnResetLevel">重置關卡</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">物理掉落與光影測試</div>
+          <div class="btn-group">
+            <button class="chip-btn accent-warm" id="btnDropTest">模擬雷射切割掉落測試</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">2D BFS 連通分量分析</div>
+          <div class="stat-grid">
+            <div class="stat-box">未連通孤島數<strong id="statIslands" class="fail">1 座</strong></div>
+            <div class="stat-box">孤島零件格數<strong id="statIslandCells" class="fail">0 格</strong></div>
+            <div class="stat-box">外框連通面積<strong id="statConnected">0 格</strong></div>
+            <div class="stat-box">鏤空開孔率<strong id="statVoidRatio">0%</strong></div>
+          </div>
+          <p class="info-text" id="testHintText">點擊鏤空紅色縫隙處補回金屬橋接筋（Bridge），直到孤島數歸零後即可通過掉落測試並投射鏤空光影。</p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill">點擊鏤空缺口架設橋接筋；按「模擬雷射切割掉落測試」驗證結構連通性</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const UNIT_ID = 'u5-9';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+      let exploredMarked = false;
+
+      function initExploredState() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            const badge = document.getElementById('exploredBadge');
+            if (badge) badge.classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.05) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        },
+        playChord(freqs) {
+          freqs.forEach((f, idx) => {
+            setTimeout(() => this.playTone(f, 0.22, 'triangle', 0.045), idx * 55);
+          });
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+
+      function resetView() {
+        viewport.targetX = viewW < 768 ? 0 : -110;
+        viewport.targetY = 0;
+        viewport.targetScale = viewW < 768 ? 0.68 : 0.96;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      let isLightBg = false;
+      let showAnnotations = true;
+
+      // ---- Plate Grid State (25x25) ----
+      const N = 25;
+      const CELL = 18;
+      const PLATE_W = N * CELL; // 450
+      const PLATE_X = -PLATE_W * 0.5;
+      const PLATE_Y = -PLATE_W * 0.5;
+
+      // 1 = solid metal, 0 = laser cut void
+      let plate = Array.from({ length: N }, () => new Uint8Array(N));
+      let currentLevel = 'hui';
+      let toolMode = 'bridge'; // 'bridge' | 'cut' | 'pan'
+      let symmetryOn = true;
+
+      // BFS Analysis Output
+      let compId = Array.from({ length: N }, () => new Int16Array(N)); // 0 = void, 1 = root connected, >=2 = islands
+      let islands = []; // array of { id, cells: [[r,c]], cx, cy }
+      let connectedCount = 0;
+      let voidCount = 0;
+
+      // Laser Drop Test State Machine
+      // 'idle' | 'scanning' | 'falling' | 'passed'
+      let testPhase = 'idle';
+      let testTimer = 0;
+      let islandBodies = []; // { id, cells, yOffset, vy, rot, vrot }
+      let sparks = [];
+      let animTime = 0;
+
+      function buildLevel(levelName) {
+        currentLevel = levelName;
+        testPhase = 'idle';
+        islandBodies = [];
+        sparks = [];
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const isBorder = (r <= 1 || r >= N - 2 || c <= 1 || c >= N - 2);
+            if (isBorder) {
+              plate[r][c] = 1;
+              continue;
+            }
+            const dr = Math.abs(r - 12);
+            const dc = Math.abs(c - 12);
+            const dist = Math.hypot(r - 12, c - 12);
+            const cheb = Math.max(dr, dc);
+
+            if (levelName === 'hui') {
+              // Classic Hui square: outer frame + void moat + inner square ring + center void + core block
+              if (cheb >= 8 && cheb <= 9) plate[r][c] = 0;
+              else if (cheb >= 5 && cheb <= 7) plate[r][c] = 1;
+              else if (cheb >= 3 && cheb <= 4) plate[r][c] = 0;
+              else plate[r][c] = 1;
+            } else if (levelName === 'coin') {
+              // Double concentric rings (2 disconnected islands)
+              if (dist >= 8.2 && dist <= 10.2) plate[r][c] = 0;
+              else if (dist >= 5.2 && dist < 8.2) plate[r][c] = 1;
+              else if (dist >= 2.8 && dist < 5.2) plate[r][c] = 0;
+              else plate[r][c] = 1;
+            } else if (levelName === 'window') {
+              // Lattice window frame with 4 floating diamond medallions in corners
+              let v = 1;
+              if (cheb <= 9 && (dr === 0 || dc === 0)) v = 1; // central cross bars
+              if (cheb === 9 || cheb === 10) v = 0; // outer ring cut separating cross & medallions? Wait keep cross connected to border!
+              // Build clean 4-quadrant lattice cuts with 4 disconnected medallions
+              const qr = Math.abs(dr - 5.5);
+              const qc = Math.abs(dc - 5.5);
+              if (dr <= 9 && dc <= 9) {
+                if (dr <= 1 || dc <= 1) v = 1; // sturdy cross bar connected to border
+                else if (qr + qc <= 3.6 && qr + qc >= 1.9) v = 0; // moat around floating diamond
+                else v = 1;
+              }
+              plate[r][c] = v;
+            } else {
+              // Free sandbox: clean solid plate ready for laser cutting + simple starter cut
+              if (cheb >= 6 && cheb <= 7) plate[r][c] = 0;
+              else plate[r][c] = 1;
+            }
+          }
+        }
+        runConnectivityBFS();
+      }
+
+      function runConnectivityBFS() {
+        for (let r = 0; r < N; r++) compId[r].fill(0);
+        islands = [];
+        connectedCount = 0;
+        voidCount = 0;
+
+        const queue = [];
+        // Seed BFS from outer border solid cells (r=0, r=N-1, c=0, c=N-1)
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (plate[r][c] === 0) {
+              voidCount++;
+              continue;
+            }
+            if (r === 0 || r === N - 1 || c === 0 || c === N - 1) {
+              compId[r][c] = 1;
+              queue.push([r, c]);
+            }
+          }
+        }
+
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        let head = 0;
+        while (head < queue.length) {
+          const [r, c] = queue[head++];
+          connectedCount++;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < N && nc >= 0 && nc < N && plate[nr][nc] === 1 && compId[nr][nc] === 0) {
+              compId[nr][nc] = 1;
+              queue.push([nr, nc]);
+            }
+          }
+        }
+
+        // Group remaining unvisited solid cells into discrete island components
+        let nextId = 2;
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (plate[r][c] === 1 && compId[r][c] === 0) {
+              const cells = [];
+              const iq = [[r, c]];
+              compId[r][c] = nextId;
+              let ih = 0;
+              let sumR = 0;
+              let sumC = 0;
+              while (ih < iq.length) {
+                const [cr, cc] = iq[ih++];
+                cells.push([cr, cc]);
+                sumR += cr;
+                sumC += cc;
+                for (const [dr, dc] of dirs) {
+                  const nr = cr + dr;
+                  const nc = cc + dc;
+                  if (nr >= 0 && nr < N && nc >= 0 && nc < N && plate[nr][nc] === 1 && compId[nr][nc] === 0) {
+                    compId[nr][nc] = nextId;
+                    iq.push([nr, nc]);
+                  }
+                }
+              }
+              islands.push({
+                id: nextId,
+                index: islands.length + 1,
+                cells,
+                cx: PLATE_X + (sumC / cells.length + 0.5) * CELL,
+                cy: PLATE_Y + (sumR / cells.length + 0.5) * CELL
+              });
+              nextId++;
+            }
+          }
+        }
+
+        updateStatsUI();
+      }
+
+      function updateStatsUI() {
+        const islandCount = islands.length;
+        const islandCellTotal = islands.reduce((acc, isl) => acc + isl.cells.length, 0);
+        const voidPct = ((voidCount / (N * N)) * 100).toFixed(1);
+
+        const islEl = document.getElementById('statIslands');
+        islEl.textContent = `${islandCount} 座`;
+        islEl.className = islandCount === 0 ? 'pass' : 'fail';
+
+        const cellEl = document.getElementById('statIslandCells');
+        cellEl.textContent = `${islandCellTotal} 格`;
+        cellEl.className = islandCellTotal === 0 ? 'pass' : 'fail';
+
+        document.getElementById('statConnected').textContent = `${connectedCount} 格`;
+        document.getElementById('statVoidRatio').textContent = `${voidPct}%`;
+
+        const banner = document.getElementById('statusBanner');
+        const bannerStatus = document.getElementById('bannerStatus');
+        if (islandCount === 0) {
+          banner.className = 'status-banner pass';
+          banner.firstElementChild.textContent = '連通檢查通過：全板無孤島';
+          bannerStatus.textContent = '結構穩固';
+        } else {
+          banner.className = 'status-banner fail';
+          banner.firstElementChild.textContent = '警告：零件與外框完全切斷';
+          bannerStatus.textContent = `${islandCount} 座孤島`;
+        }
+      }
+
+      function applyCellEdit(r, c, val) {
+        // Keep outer 1-cell border permanently solid as root frame
+        if (r <= 0 || r >= N - 1 || c <= 0 || c >= N - 1) return false;
+        const coords = [[r, c]];
+        if (symmetryOn) {
+          coords.push([N - 1 - r, c], [r, N - 1 - c], [N - 1 - r, N - 1 - c]);
+        }
+        let changed = false;
+        for (const [cr, cc] of coords) {
+          if (cr <= 0 || cr >= N - 1 || cc <= 0 || cc >= N - 1) continue;
+          if (plate[cr][cc] !== val) {
+            plate[cr][cc] = val;
+            changed = true;
+          }
+        }
+        if (changed) {
+          testPhase = 'idle';
+          islandBodies = [];
+          runConnectivityBFS();
+        }
+        return changed;
+      }
+
+      function triggerDropTest() {
+        runConnectivityBFS();
+        testPhase = 'scanning';
+        testTimer = 0;
+        sparks = [];
+        islandBodies = [];
+        soundEngine.playTone(880, 0.14, 'sawtooth', 0.04);
+        markExplored();
+      }
+
+      // ---- Pointer & Zoom ----
+      const activePointers = new Map();
+      let lastPinchDist = null;
+      let lastPinchCenter = null;
+      let pointerAction = null; // 'edit' | 'pan'
+
+      function clearPointers() {
+        activePointers.clear();
+        lastPinchDist = null;
+        lastPinchCenter = null;
+        pointerAction = null;
+        canvas.classList.remove('dragging');
+      }
+
+      canvas.addEventListener('dblclick', e => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        soundEngine.unlock();
+        markExplored();
+        viewport.resetting = false;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const before = screenToWorld(sx, sy);
+        const zoomFactor = Math.exp(-e.deltaY * 0.0011);
+        viewport.scale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * zoomFactor));
+        viewport.x = sx - viewW * 0.5 - before.x * viewport.scale;
+        viewport.y = sy - viewH * 0.5 - before.y * viewport.scale;
+      }, { passive: false });
+
+      function hitCell(wx, wy) {
+        const c = Math.floor((wx - PLATE_X) / CELL);
+        const r = Math.floor((wy - PLATE_Y) / CELL);
+        if (r >= 0 && r < N && c >= 0 && c < N) return { r, c };
+        return null;
+      }
+
+      canvas.addEventListener('pointerdown', e => {
+        soundEngine.unlock();
+        markExplored();
+        canvas.setPointerCapture(e.pointerId);
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+
+        if (activePointers.size === 1) {
+          viewport.resetting = false;
+          const wp = screenToWorld(sx, sy);
+          const cell = hitCell(wp.x, wp.y);
+          if (cell && toolMode !== 'pan') {
+            pointerAction = 'edit';
+            const val = toolMode === 'bridge' ? 1 : 0;
+            if (applyCellEdit(cell.r, cell.c, val)) {
+              soundEngine.playTone(val ? 640 : 380, 0.05, 'triangle', 0.04);
+            }
+            return;
+          }
+          pointerAction = 'pan';
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          pointerAction = 'pinch';
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchCenter = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+        }
+      });
+
+      canvas.addEventListener('pointermove', e => {
+        if (!activePointers.has(e.pointerId)) return;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const prev = activePointers.get(e.pointerId);
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+          if (lastPinchDist && lastPinchCenter) {
+            const worldAtCenter = screenToWorld(lastPinchCenter.x, lastPinchCenter.y);
+            const ratio = dist / lastPinchDist;
+            viewport.scale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * ratio));
+            viewport.x = center.x - viewW * 0.5 - worldAtCenter.x * viewport.scale;
+            viewport.y = center.y - viewH * 0.5 - worldAtCenter.y * viewport.scale;
+          }
+          lastPinchDist = dist;
+          lastPinchCenter = center;
+          return;
+        }
+
+        if (pointerAction === 'edit') {
+          const wp = screenToWorld(sx, sy);
+          const cell = hitCell(wp.x, wp.y);
+          if (cell) {
+            const val = toolMode === 'bridge' ? 1 : 0;
+            if (applyCellEdit(cell.r, cell.c, val)) {
+              soundEngine.playTone(val ? 640 : 380, 0.035, 'triangle', 0.025);
+            }
+          }
+        } else if (pointerAction === 'pan') {
+          viewport.x += sx - prev.x;
+          viewport.y += sy - prev.y;
+        }
+      });
+
+      function endPointer(e) {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+          lastPinchCenter = null;
+        }
+        if (activePointers.size === 0) {
+          pointerAction = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // ---- Update & Render ----
+      function update(dt) {
+        animTime += dt;
+        if (viewport.resetting) {
+          const k = 1 - Math.exp(-10 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * k;
+          viewport.y += (viewport.targetY - viewport.y) * k;
+          viewport.scale += (viewport.targetScale - viewport.scale) * k;
+          if (
+            Math.abs(viewport.targetX - viewport.x) < 0.3 &&
+            Math.abs(viewport.targetY - viewport.y) < 0.3 &&
+            Math.abs(viewport.targetScale - viewport.scale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+
+        if (testPhase === 'scanning') {
+          testTimer += dt;
+          // Emit laser sparks along scan line
+          const scanY = PLATE_Y + (testTimer / 0.55) * PLATE_W;
+          for (let i = 0; i < 3; i++) {
+            sparks.push({
+              x: PLATE_X + Math.random() * PLATE_W,
+              y: scanY,
+              vx: (Math.random() - 0.5) * 140,
+              vy: (Math.random() - 0.8) * 120,
+              life: 0.35
+            });
+          }
+          if (testTimer >= 0.55) {
+            if (islands.length > 0) {
+              testPhase = 'falling';
+              testTimer = 0;
+              islandBodies = islands.map((isl, idx) => ({
+                ...isl,
+                yOffset: 0,
+                vy: 15 + idx * 10,
+                rot: 0,
+                vrot: (idx % 2 === 0 ? 1 : -1) * (0.25 + idx * 0.08)
+              }));
+              soundEngine.playTone(180, 0.25, 'sawtooth', 0.06);
+              document.getElementById('testHintText').textContent = `切割失敗：${islands.length} 座孤島因無橋接筋支撐而重力脫落！請補回橋接點再測。`;
+            } else {
+              testPhase = 'passed';
+              testTimer = 0;
+              soundEngine.playChord([523.25, 659.25, 783.99, 1046.5]);
+              document.getElementById('testHintText').textContent = '切割通過：0 處孤島！所有結構皆經橋接筋連通外框，呈現穩固鏤空投影光影。';
+            }
+          }
+        } else if (testPhase === 'falling') {
+          testTimer += dt;
+          for (const body of islandBodies) {
+            body.vy += 860 * dt;
+            body.yOffset += body.vy * dt;
+            body.rot += body.vrot * dt;
+          }
+          if (testTimer > 2.1) {
+            testPhase = 'idle';
+            islandBodies = [];
+          }
+        } else if (testPhase === 'passed') {
+          testTimer += dt;
+        }
+
+        // Update sparks
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.vy += 260 * dt;
+          s.life -= dt;
+          if (s.life <= 0) sparks.splice(i, 1);
+        }
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        // Backdrop shadow/projection board when passed
+        if (testPhase === 'passed') {
+          const prog = Math.min(1, testTimer / 0.5);
+          const offX = 24 * prog;
+          const offY = 26 * prog;
+          // Warm projected light backdrop behind plate
+          const glow = ctx.createRadialGradient(0, 0, 40, 0, 0, PLATE_W * 0.85);
+          glow.addColorStop(0, `rgba(251, 191, 36, ${0.32 * prog})`);
+          glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(PLATE_X - 80, PLATE_Y - 80, PLATE_W + 160, PLATE_W + 160);
+
+          // Cast shadow of solid metal + bright light patches through voids
+          ctx.save();
+          ctx.translate(offX, offY);
+          for (let r = 0; r < N; r++) {
+            for (let c = 0; c < N; c++) {
+              const x = PLATE_X + c * CELL;
+              const y = PLATE_Y + r * CELL;
+              if (plate[r][c] === 1) {
+                ctx.fillStyle = `rgba(2, 6, 23, ${0.55 * prog})`;
+                ctx.fillRect(x, y, CELL + 0.5, CELL + 0.5);
+              } else {
+                ctx.fillStyle = `rgba(253, 224, 71, ${0.38 * prog})`;
+                ctx.fillRect(x, y, CELL, CELL);
+              }
+            }
+          }
+          ctx.restore();
+        }
+
+        // Laser bed / void grid background
+        ctx.fillStyle = isLightBg ? '#dfd7c5' : '#0b1322';
+        ctx.fillRect(PLATE_X, PLATE_Y, PLATE_W, PLATE_W);
+
+        // Subtle honeycomb / laser bed lines inside voids
+        ctx.strokeStyle = isLightBg ? 'rgba(100, 116, 139, 0.2)' : 'rgba(56, 189, 248, 0.1)';
+        ctx.lineWidth = 0.8;
+        for (let i = 0; i <= N; i++) {
+          ctx.beginPath();
+          ctx.moveTo(PLATE_X + i * CELL, PLATE_Y);
+          ctx.lineTo(PLATE_X + i * CELL, PLATE_Y + PLATE_W);
+          ctx.moveTo(PLATE_X, PLATE_Y + i * CELL);
+          ctx.lineTo(PLATE_X + PLATE_W, PLATE_Y + i * CELL);
+          ctx.stroke();
+        }
+
+        // Draw connected solid metal (compId === 1)
+        const pulse = 0.55 + 0.35 * Math.sin(animTime * 4.5);
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const x = PLATE_X + c * CELL;
+            const y = PLATE_Y + r * CELL;
+            if (plate[r][c] === 0) continue;
+
+            if (compId[r][c] === 1) {
+              const isRoot = (r === 0 || r === N - 1 || c === 0 || c === N - 1);
+              if (testPhase === 'passed') {
+                ctx.fillStyle = isRoot ? '#b45309' : '#d97706';
+              } else {
+                ctx.fillStyle = isRoot ? '#334155' : '#475569';
+              }
+              ctx.fillRect(x + 0.4, y + 0.4, CELL - 0.8, CELL - 0.8);
+              // Metallic top bevel highlight
+              ctx.fillStyle = testPhase === 'passed' ? 'rgba(254, 243, 199, 0.28)' : 'rgba(226, 232, 240, 0.16)';
+              ctx.fillRect(x + 1, y + 1, CELL - 2, 3);
+            } else if (testPhase !== 'falling') {
+              // Disconnected island cell in idle/scanning mode -> pulsing red hazard
+              ctx.fillStyle = `rgba(251, 113, 133, ${pulse})`;
+              ctx.fillRect(x + 0.4, y + 0.4, CELL - 0.8, CELL - 0.8);
+              ctx.strokeStyle = '#fda4af';
+              ctx.lineWidth = 1.2;
+              ctx.strokeRect(x + 0.8, y + 0.8, CELL - 1.6, CELL - 1.6);
+            }
+          }
+        }
+
+        // Draw falling islands during drop test failure
+        if (testPhase === 'falling') {
+          for (const body of islandBodies) {
+            ctx.save();
+            ctx.translate(body.cx, body.cy + body.yOffset);
+            ctx.rotate(body.rot);
+            ctx.translate(-body.cx, -body.cy);
+            for (const [r, c] of body.cells) {
+              const x = PLATE_X + c * CELL;
+              const y = PLATE_Y + r * CELL;
+              ctx.fillStyle = '#fb7185';
+              ctx.fillRect(x + 0.4, y + 0.4, CELL - 0.8, CELL - 0.8);
+              ctx.strokeStyle = '#fecdd3';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x + 0.6, y + 0.6, CELL - 1.2, CELL - 1.2);
+            }
+            ctx.restore();
+          }
+        }
+
+        // Outer plate frame outline
+        ctx.strokeStyle = islands.length === 0 ? '#34d399' : '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(PLATE_X, PLATE_Y, PLATE_W, PLATE_W);
+
+        // Laser scan beam
+        if (testPhase === 'scanning') {
+          const scanY = PLATE_Y + (testTimer / 0.55) * PLATE_W;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(PLATE_X - 18, scanY);
+          ctx.lineTo(PLATE_X + PLATE_W + 18, scanY);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(251, 113, 133, 0.45)';
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.moveTo(PLATE_X - 14, scanY);
+          ctx.lineTo(PLATE_X + PLATE_W + 14, scanY);
+          ctx.stroke();
+        }
+
+        // Laser sparks
+        for (const s of sparks) {
+          ctx.fillStyle = `rgba(253, 224, 71, ${Math.min(1, s.life * 3)})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Annotations: island labels & status header
+        if (showAnnotations) {
+          if (testPhase !== 'falling') {
+            for (const isl of islands) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(9, 16, 29, 0.84)';
+              ctx.strokeStyle = '#fb7185';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.roundRect(isl.cx - 32, isl.cy - 12, 64, 24, 6);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#fecdd3';
+              ctx.font = '700 11px "Noto Sans TC", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(`孤島 #${isl.index}`, isl.cx, isl.cy);
+              ctx.restore();
+            }
+          }
+
+          ctx.fillStyle = isLightBg ? '#0f172a' : '#f8fafc';
+          ctx.font = '700 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('25 x 25 雷射切割雕花板（外框為母材根節點）', 0, PLATE_Y - 14);
+
+          if (testPhase === 'passed') {
+            ctx.fillStyle = '#34d399';
+            ctx.fillText('通過測試：結構完整連通，鏤空光影投影已啟動', 0, PLATE_Y + PLATE_W + 24);
+          } else if (testPhase === 'falling') {
+            ctx.fillStyle = '#fb7185';
+            ctx.fillText('結構失效：孤島未連接外框，受重力脫落！', 0, PLATE_Y + PLATE_W + 24);
+          } else if (islands.length > 0) {
+            ctx.fillStyle = '#fb7185';
+            ctx.fillText(`目前尚有 ${islands.length} 座紅色孤島，請架設橋接點連接至外框`, 0, PLATE_Y + PLATE_W + 24);
+          } else {
+            ctx.fillStyle = '#34d399';
+            ctx.fillText('已全數連通（0 孤島），請點擊「模擬雷射切割掉落測試」驗證', 0, PLATE_Y + PLATE_W + 24);
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // ---- UI Bindings ----
+      document.querySelectorAll('[data-level]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          buildLevel(btn.dataset.level);
+          document.querySelectorAll('[data-level]').forEach(b => b.classList.toggle('active', b === btn));
+          document.getElementById('testHintText').textContent = '點擊鏤空紅色縫隙處補回金屬橋接筋（Bridge），直到孤島數歸零後即可通過掉落測試並投射鏤空光影。';
+          soundEngine.playTone(580, 0.06, 'triangle', 0.04);
+          markExplored();
+        });
+      });
+
+      document.querySelectorAll('[data-tool]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          toolMode = btn.dataset.tool;
+          document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b === btn));
+          canvas.classList.toggle('pan-mode', toolMode === 'pan');
+          soundEngine.playTone(540, 0.05, 'sine', 0.04);
+          markExplored();
+        });
+      });
+
+      document.getElementById('btnSymmetry').addEventListener('click', e => {
+        symmetryOn = !symmetryOn;
+        e.currentTarget.classList.toggle('active', symmetryOn);
+        e.currentTarget.textContent = symmetryOn ? '四向對稱輔助：開' : '四向對稱輔助：關';
+        soundEngine.playTone(620, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnResetLevel').addEventListener('click', () => {
+        buildLevel(currentLevel);
+        soundEngine.playTone(460, 0.06, 'triangle', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnDropTest').addEventListener('click', () => {
+        triggerDropTest();
+      });
+
+      document.getElementById('btnResetView').addEventListener('click', () => {
+        resetView();
+        markExplored();
+      });
+
+      document.getElementById('btnToggleAnnot').addEventListener('click', e => {
+        showAnnotations = !showAnnotations;
+        e.currentTarget.classList.toggle('is-active', showAnnotations);
+        soundEngine.playTone(500, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleBg').addEventListener('click', e => {
+        isLightBg = !isLightBg;
+        document.body.style.background = isLightBg ? '#f6f3eb' : '#09101d';
+        e.currentTarget.classList.toggle('is-active', isLightBg);
+        e.currentTarget.lastChild.textContent = isLightBg ? '深色底' : '淺色底';
+        soundEngine.playTone(520, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleSound').addEventListener('click', e => {
+        soundEngine.enabled = !soundEngine.enabled;
+        e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+        if (soundEngine.enabled) soundEngine.playTone(620, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnExportPng').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      });
+
+      const sidePanel = document.getElementById('sidePanel');
+      const btnPanelToggle = document.getElementById('btnPanelToggle');
+      btnPanelToggle.addEventListener('click', () => {
+        const collapsed = sidePanel.classList.toggle('collapsed');
+        btnPanelToggle.textContent = collapsed ? '展開' : '收合';
+      });
+
+      initExploredState();
+      resizeCanvas();
+      buildLevel('hui');
+      viewport.x = viewW < 768 ? 0 : -110;
+      viewport.targetX = viewport.x;
+      viewport.scale = viewW < 768 ? 0.68 : 0.96;
+      viewport.targetScale = viewport.scale;
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

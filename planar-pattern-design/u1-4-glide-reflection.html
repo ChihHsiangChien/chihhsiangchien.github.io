@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>1-4 滑移反射｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.88);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .explored-badge svg { width: 12px; height: 12px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .nav-link svg { width: 14px; height: 14px; }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.warm.active { background: rgba(245, 158, 11, 0.28); border-color: var(--accent-warm); color: #fef3c7; }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; height: 44px; accent-color: var(--accent); cursor: pointer; }
+    .stage-pill {
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 385px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <canvas id="mainCanvas"></canvas>
+
+  <header class="hud-top">
+    <div class="title-card">
+      <div class="unit-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="2" y1="12" x2="22" y2="12" stroke="#f59e0b" stroke-dasharray="3 2 1 2"/>
+          <ellipse cx="7" cy="6.5" rx="2.4" ry="3.2" fill="rgba(56,189,248,0.4)" stroke="#38bdf8"/>
+          <ellipse cx="16.5" cy="17.5" rx="2.4" ry="3.2" fill="rgba(251,113,133,0.4)" stroke="#fb7185"/>
+        </svg>
+      </div>
+      <div class="title-meta">
+        <div class="title-row">
+          <h1>1-4 滑移反射（Glide Reflection）</h1>
+          <span class="explored-badge" id="exploredBadge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            已探索
+          </span>
+        </div>
+        <nav class="nav-links" aria-label="單元導覽">
+          <a class="nav-link" href="u1-3-rotation.html">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            上一單元
+          </a>
+          <a class="nav-link" href="index.html#ch1">目錄</a>
+          <a class="nav-link" href="u1-5-rosette-groups.html">
+            下一單元：1-5 玫瑰花結群
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          </a>
+        </nav>
+      </div>
+    </div>
+
+    <div class="top-toolbar">
+      <button type="button" class="tool-btn is-active" id="btnAnnotations">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3zM3 9h18M9 3v18"/></svg>
+        標註
+      </button>
+      <button type="button" class="tool-btn" id="btnTheme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        淺色底
+      </button>
+      <button type="button" class="tool-btn is-active" id="btnSound">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        音效
+      </button>
+      <button type="button" class="tool-btn" id="btnResetView">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        重置視角
+      </button>
+      <button type="button" class="tool-btn is-primary" id="btnExport">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        匯出 PNG
+      </button>
+    </div>
+  </header>
+
+  <aside class="side-panel" id="sidePanel">
+    <div class="panel-header">
+      <span class="panel-title">滑移反射拆解與節奏對比</span>
+      <button type="button" class="panel-toggle-btn" id="btnPanelToggle">收合</button>
+    </div>
+    <div class="panel-body">
+      <div class="ctrl-section">
+        <div class="ctrl-label">變換編排對比</div>
+        <div class="btn-group">
+          <button type="button" class="chip-btn active" data-compare="glide">滑移反射 (動態韻律)</button>
+          <button type="button" class="chip-btn" data-compare="trans">純平移 (單側跳躍)</button>
+          <button type="button" class="chip-btn" data-compare="mirror">純雙排鏡像 (靜止)</button>
+        </div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-label">非對稱基元</div>
+        <div class="btn-group">
+          <button type="button" class="chip-btn active" data-motif="footprint">雪地腳印</button>
+          <button type="button" class="chip-btn" data-motif="leaf">對稱脈絡樹葉</button>
+          <button type="button" class="chip-btn" data-motif="flag">非對稱旗標</button>
+        </div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-label">複合動作拆解動畫 (0 → 1)</div>
+        <div class="btn-group">
+          <button type="button" class="chip-btn warm" id="btnPlayAnim">自動播放</button>
+          <button type="button" class="chip-btn" id="btnResetAnim">歸零 t=0</button>
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>拆解進度 t</span><strong id="valT">0.65</strong></div>
+          <input type="range" id="rangeT" min="0" max="1" step="0.01" value="0.65">
+        </div>
+        <div class="stage-pill" id="stageDesc">第二階段 (0.5 → 1.0)：沿滑移軸平移半週期 T/2 至交替落足點</div>
+      </div>
+
+      <div class="ctrl-section">
+        <div class="ctrl-label">步幅與離軸距離</div>
+        <div class="slider-row">
+          <div class="slider-head"><span>完整週期步幅 T</span><strong id="valPeriod">210 px</strong></div>
+          <input type="range" id="rangePeriod" min="110" max="340" step="2" value="210">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>離軸垂直距離 d</span><strong id="valOffset">44 px</strong></div>
+          <input type="range" id="rangeOffset" min="16" max="115" step="1" value="44">
+        </div>
+        <p class="info-text">
+          滑移反射無法拆成「僅純平移」或「僅純鏡像」單獨達成，而是先沿軸鏡射翻轉、再沿軸平移半週期 T/2（兩步驟順序可交換）。
+        </p>
+      </div>
+    </div>
+  </aside>
+
+  <div class="hint-pill">拖曳滑移軸端點改傾角，或拖曳發光腳印調整離軸距離 d</div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const UNIT_ID = 'u1-4';
+  const PROGRESS_KEY = 'planar_pattern_explored_v1';
+  let exploredMarked = false;
+
+  function initExploredState() {
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      const data = raw ? JSON.parse(raw) : {};
+      if (data[UNIT_ID]) {
+        exploredMarked = true;
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+    } catch (e) {}
+  }
+
+  function markExplored() {
+    if (exploredMarked) return;
+    exploredMarked = true;
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      const data = raw ? JSON.parse(raw) : {};
+      data[UNIT_ID] = true;
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+    } catch (e) {}
+    const badge = document.getElementById('exploredBadge');
+    if (badge) badge.classList.add('is-done');
+  }
+
+  const soundEngine = {
+    ctx: null,
+    enabled: true,
+    unlock() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.045) {
+      if (!this.enabled) return;
+      this.unlock();
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+  };
+
+  const canvas = document.getElementById('mainCanvas');
+  const ctx = canvas.getContext('2d');
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const viewport = {
+    x: 0, y: 0, scale: 1,
+    targetX: 0, targetY: 0, targetScale: 1,
+    minScale: 0.25, maxScale: 5.0,
+    resetting: false
+  };
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+      y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+    };
+  }
+
+  function worldToScreen(wx, wy) {
+    return {
+      x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+      y: wy * viewport.scale + viewH * 0.5 + viewport.y
+    };
+  }
+
+  function resetView() {
+    viewport.targetX = 0;
+    viewport.targetY = 0;
+    viewport.targetScale = 1;
+    viewport.resetting = true;
+    soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+    markExplored();
+  }
+
+  let isLightBg = false;
+  let showAnnotations = true;
+  let compareMode = 'glide'; // 'glide' | 'trans' | 'mirror'
+  let motifKind = 'footprint'; // 'footprint' | 'leaf' | 'flag'
+  let animPlaying = false;
+
+  const state = {
+    axisCenter: { x: 0, y: 0 },
+    axisAngle: 0,
+    axisHalfLen: 260,
+    period: 210,
+    offsetDist: 44,
+    t: 0.65
+  };
+
+  let dragTarget = null; // 'h1' | 'h2' | 'motif' | 'pan' | null
+  let lastPanScreen = { x: 0, y: 0 };
+  let lastPinchDist = 0;
+  let lastPinchCenter = { x: 0, y: 0 };
+  const activePointers = new Map();
+
+  function resizeCanvas() {
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    canvas.style.width = viewW + 'px';
+    canvas.style.height = viewH + 'px';
+  }
+
+  function clearPointers() {
+    activePointers.clear();
+    dragTarget = null;
+    canvas.classList.remove('dragging');
+  }
+
+  function getAxisHandles() {
+    const ux = Math.cos(state.axisAngle);
+    const uy = Math.sin(state.axisAngle);
+    return {
+      h1: { x: state.axisCenter.x - ux * state.axisHalfLen, y: state.axisCenter.y - uy * state.axisHalfLen },
+      h2: { x: state.axisCenter.x + ux * state.axisHalfLen, y: state.axisCenter.y + uy * state.axisHalfLen },
+      ux, uy, nx: -uy, ny: ux
+    };
+  }
+
+  function getPrimaryMotifWorld() {
+    const ax = getAxisHandles();
+    return {
+      x: state.axisCenter.x - ax.ux * (state.period * 0.5) - ax.nx * state.offsetDist,
+      y: state.axisCenter.y - ax.uy * (state.period * 0.5) - ax.ny * state.offsetDist
+    };
+  }
+
+  function updateStageLabel() {
+    document.getElementById('valT').textContent = state.t.toFixed(2);
+    const el = document.getElementById('stageDesc');
+    if (compareMode !== 'glide') {
+      el.textContent = compareMode === 'trans'
+        ? '對比模式：純平移（無鏡像翻轉，呈現單腳跳躍的重複感）'
+        : '對比模式：純雙排鏡像（無錯位平移，呈現立正對齊的靜止感）';
+      return;
+    }
+    if (state.t <= 0.5) {
+      el.textContent = '第一階段 (0.0 → 0.5)：跨越滑移軸進行鏡像翻轉（左腳印轉為右腳印）';
+    } else {
+      el.textContent = '第二階段 (0.5 → 1.0)：沿滑移軸平移半週期 T/2 至交替落足點';
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    soundEngine.unlock();
+    markExplored();
+    canvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      dragTarget = null;
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      lastPinchCenter = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      return;
+    }
+
+    if (activePointers.size === 1) {
+      viewport.resetting = false;
+      const ax = getAxisHandles();
+      const s1 = worldToScreen(ax.h1.x, ax.h1.y);
+      const s2 = worldToScreen(ax.h2.x, ax.h2.y);
+      const pm = getPrimaryMotifWorld();
+      const sm = worldToScreen(pm.x, pm.y);
+
+      if (Math.hypot(e.clientX - s1.x, e.clientY - s1.y) <= 26) {
+        dragTarget = 'h1';
+        canvas.classList.add('dragging');
+      } else if (Math.hypot(e.clientX - s2.x, e.clientY - s2.y) <= 26) {
+        dragTarget = 'h2';
+        canvas.classList.add('dragging');
+      } else if (Math.hypot(e.clientX - sm.x, e.clientY - sm.y) <= 34) {
+        dragTarget = 'motif';
+        canvas.classList.add('dragging');
+      } else {
+        dragTarget = 'pan';
+        lastPanScreen = { x: e.clientX, y: e.clientY };
+        canvas.classList.add('dragging');
+      }
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const center = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      if (lastPinchDist > 1) {
+        const worldBefore = screenToWorld(center.x, center.y);
+        viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * (dist / lastPinchDist)));
+        const after = worldToScreen(worldBefore.x, worldBefore.y);
+        viewport.x += center.x - after.x + (center.x - lastPinchCenter.x);
+        viewport.y += center.y - after.y + (center.y - lastPinchCenter.y);
+      }
+      lastPinchDist = dist;
+      lastPinchCenter = center;
+      return;
+    }
+
+    if (activePointers.size !== 1) return;
+    const wp = screenToWorld(e.clientX, e.clientY);
+
+    if (dragTarget === 'h1' || dragTarget === 'h2') {
+      const ax = getAxisHandles();
+      const fixed = dragTarget === 'h1' ? ax.h2 : ax.h1;
+      const dx = dragTarget === 'h1' ? fixed.x - wp.x : wp.x - fixed.x;
+      const dy = dragTarget === 'h1' ? fixed.y - wp.y : wp.y - fixed.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 80) {
+        state.axisAngle = Math.atan2(dy, dx);
+        state.axisHalfLen = Math.max(140, Math.min(420, len * 0.5));
+        state.axisCenter = {
+          x: (wp.x + fixed.x) * 0.5,
+          y: (wp.y + fixed.y) * 0.5
+        };
+      }
+    } else if (dragTarget === 'motif') {
+      const ax = getAxisHandles();
+      const signedDist = -((wp.x - state.axisCenter.x) * ax.nx + (wp.y - state.axisCenter.y) * ax.ny);
+      state.offsetDist = Math.max(16, Math.min(115, Math.round(Math.abs(signedDist))));
+      document.getElementById('rangeOffset').value = state.offsetDist;
+      document.getElementById('valOffset').textContent = state.offsetDist + ' px';
+    } else if (dragTarget === 'pan') {
+      viewport.x += e.clientX - lastPanScreen.x;
+      viewport.y += e.clientY - lastPanScreen.y;
+      lastPanScreen = { x: e.clientX, y: e.clientY };
+    }
+  });
+
+  function endPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = 0;
+    if (activePointers.size === 0) {
+      dragTarget = null;
+      canvas.classList.remove('dragging');
+    }
+  }
+
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('dblclick', (e) => e.preventDefault());
+  window.addEventListener('blur', clearPointers);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    markExplored();
+    viewport.resetting = false;
+    const worldBefore = screenToWorld(e.clientX, e.clientY);
+    viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * Math.exp(-e.deltaY * 0.0012)));
+    const after = worldToScreen(worldBefore.x, worldBefore.y);
+    viewport.x += e.clientX - after.x;
+    viewport.y += e.clientY - after.y;
+  }, { passive: false });
+
+  // 繪製精美左右手性基元（在局部坐標系：+x 為前進方向，+y 為離軸外側）
+  function drawMotifShape(isMirrored, alpha = 1, isGhost = false) {
+    const mainFill = isMirrored
+      ? (isGhost ? 'rgba(251, 113, 133, 0.35)' : '#fb7185')
+      : (isGhost ? 'rgba(56, 189, 248, 0.35)' : '#38bdf8');
+    const accentFill = isMirrored ? '#fde047' : '#34d399';
+    const strokeCol = isLightBg ? '#0f172a' : '#f8fafc';
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (motifKind === 'footprint') {
+      // 精緻雪地腳印（鞋跟 + 內縮足弓 + 前掌 + 5 腳趾提示）
+      ctx.beginPath();
+      ctx.moveTo(-24, 2);
+      ctx.bezierCurveTo(-24, -10, -10, -11, -4, -7);
+      ctx.bezierCurveTo(4, -3, 12, -12, 22, -11);
+      ctx.bezierCurveTo(30, -9, 30, 7, 20, 11);
+      ctx.bezierCurveTo(10, 14, 1, 7, -6, 9);
+      ctx.bezierCurveTo(-15, 11, -24, 10, -24, 2);
+      ctx.closePath();
+      ctx.fillStyle = mainFill;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = strokeCol;
+      ctx.stroke();
+
+      // 鞋底紋路
+      ctx.strokeStyle = isLightBg ? 'rgba(15,23,42,0.45)' : 'rgba(9,16,29,0.55)';
+      ctx.lineWidth = 1.6;
+      for (const rx of [-14, -10, 8, 13, 18]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -5);
+        ctx.lineTo(rx, 5);
+        ctx.stroke();
+      }
+      // 拇趾側凸出圓點強化左右手性辨識
+      ctx.beginPath();
+      ctx.arc(24, -5.5, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = accentFill;
+      ctx.fill();
+    } else if (motifKind === 'leaf') {
+      ctx.beginPath();
+      ctx.moveTo(-26, 4);
+      ctx.quadraticCurveTo(-2, -16, 28, -2);
+      ctx.quadraticCurveTo(8, 16, -26, 4);
+      ctx.closePath();
+      ctx.fillStyle = mainFill;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = strokeCol;
+      ctx.stroke();
+
+      ctx.strokeStyle = accentFill;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-24, 4);
+      ctx.quadraticCurveTo(0, 1, 24, -1.5);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-22, 10);
+      ctx.lineTo(-22, -14);
+      ctx.lineTo(22, -6);
+      ctx.lineTo(-2, 4);
+      ctx.closePath();
+      ctx.fillStyle = mainFill;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = strokeCol;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(4, -5, 3, 0, Math.PI * 2);
+      ctx.fillStyle = accentFill;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function update(dt) {
+    if (animPlaying && compareMode === 'glide') {
+      state.t += dt * 0.36;
+      if (state.t > 1) state.t -= 1;
+      document.getElementById('rangeT').value = state.t.toFixed(2);
+      updateStageLabel();
+    }
+
+    if (viewport.resetting) {
+      const k = 1 - Math.exp(-12 * dt);
+      viewport.x += (viewport.targetX - viewport.x) * k;
+      viewport.y += (viewport.targetY - viewport.y) * k;
+      viewport.scale += (viewport.targetScale - viewport.scale) * k;
+      if (Math.abs(viewport.x - viewport.targetX) < 0.4 &&
+          Math.abs(viewport.y - viewport.targetY) < 0.4 &&
+          Math.abs(viewport.scale - viewport.targetScale) < 0.002) {
+        viewport.x = viewport.targetX;
+        viewport.y = viewport.targetY;
+        viewport.scale = viewport.targetScale;
+        viewport.resetting = false;
+      }
+    }
+  }
+
+  function render() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+    ctx.scale(viewport.scale, viewport.scale);
+
+    // 轉入沿滑移軸的局部座標系，方便精確對齊無限序列與動畫拆解
+    ctx.save();
+    ctx.translate(state.axisCenter.x, state.axisCenter.y);
+    ctx.rotate(state.axisAngle);
+
+    const T = state.period;
+    const d = state.offsetDist;
+
+    // 1. 滑移軸點劃線 / 鏡射線
+    if (showAnnotations) {
+      ctx.save();
+      ctx.strokeStyle = compareMode === 'trans'
+        ? 'rgba(56, 189, 248, 0.7)'
+        : (compareMode === 'mirror' ? '#34d399' : '#f59e0b');
+      ctx.lineWidth = 2.4 / viewport.scale;
+      if (compareMode === 'glide') {
+        ctx.setLineDash([14 / viewport.scale, 6 / viewport.scale, 3 / viewport.scale, 6 / viewport.scale]);
+      } else if (compareMode === 'trans') {
+        ctx.setLineDash([8 / viewport.scale, 8 / viewport.scale]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(-1800, 0);
+      ctx.lineTo(1800, 0);
+      ctx.stroke();
+
+      // 週期刻度與 T/2 標記
+      ctx.setLineDash([]);
+      ctx.strokeStyle = isLightBg ? 'rgba(15,23,42,0.18)' : 'rgba(148,163,184,0.22)';
+      ctx.lineWidth = 1.2 / viewport.scale;
+      for (let k = -6; k <= 6; k++) {
+        const x = k * (T * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x, -d - 32);
+        ctx.lineTo(x, d + 32);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. 無限重複序列
+    for (let k = -6; k <= 6; k++) {
+      const baseX = k * T;
+      const isPrimary = (k === 0);
+
+      // 上排原手性基元 (x = baseX - T/2, y = -d)
+      ctx.save();
+      ctx.translate(baseX - T * 0.5, -d);
+      drawMotifShape(false, isPrimary ? 1 : 0.78, false);
+      ctx.restore();
+
+      if (compareMode === 'glide') {
+        // 下排交替滑移鏡像 (x = baseX, y = +d, Y 翻轉)
+        ctx.save();
+        ctx.translate(baseX, d);
+        ctx.scale(1, -1);
+        drawMotifShape(true, isPrimary ? 0.95 : 0.78, false);
+        ctx.restore();
+      } else if (compareMode === 'mirror') {
+        // 純雙排鏡像：與上排對齊 (x = baseX - T/2, y = +d, Y 翻轉)
+        ctx.save();
+        ctx.translate(baseX - T * 0.5, d);
+        ctx.scale(1, -1);
+        drawMotifShape(true, isPrimary ? 0.95 : 0.78, false);
+        ctx.restore();
+      }
+    }
+
+    // 3. 滑移反射複合動作即時拆解指示器（由 k=0 的原基元 (-T/2, -d) 演化至 (0, +d)）
+    if (compareMode === 'glide') {
+      const startX = -T * 0.5;
+      const startY = -d;
+      const t = state.t;
+
+      let curX = startX;
+      let curY = startY;
+      let curScaleY = 1;
+
+      if (t <= 0.5) {
+        const u = t / 0.5; // 0 -> 1 跨軸鏡像翻轉
+        curY = startY * (1 - 2 * u);
+        curScaleY = 1 - 2 * u;
+      } else {
+        const u = (t - 0.5) / 0.5; // 0 -> 1 沿軸平移 T/2
+        curX = startX + u * (T * 0.5);
+        curY = d;
+        curScaleY = -1;
+      }
+
+      if (showAnnotations) {
+        // 拆解路徑箭頭
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.2 / viewport.scale;
+        ctx.setLineDash([4 / viewport.scale, 4 / viewport.scale]);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX, d);
+        ctx.lineTo(0, d);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = `700 ${11 / viewport.scale}px sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.fillText('1.鏡射翻轉', startX - 8, 0);
+        ctx.textAlign = 'center';
+        ctx.fillText('2.平移 T/2', startX * 0.5, d + 24);
+        ctx.restore();
+      }
+
+      // 移動中的動態拆解虛影
+      ctx.save();
+      ctx.translate(curX, curY);
+      ctx.scale(1, Math.abs(curScaleY) < 0.06 ? (curScaleY >= 0 ? 0.06 : -0.06) : curScaleY);
+      drawMotifShape(t > 0.25, 0.92, true);
+      ctx.restore();
+    }
+
+    // 高亮原基元操作把手與軸線端點
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(-T * 0.5, -d, 6 / viewport.scale, 0, Math.PI * 2);
+    ctx.fillStyle = '#34d399';
+    ctx.fill();
+    ctx.lineWidth = 2 / viewport.scale;
+    ctx.strokeStyle = isLightBg ? '#ffffff' : '#09101d';
+    ctx.stroke();
+    ctx.restore();
+
+    for (const hx of [-state.axisHalfLen, state.axisHalfLen]) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hx, 0, 9 / viewport.scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fill();
+      ctx.lineWidth = 2.4 / viewport.scale;
+      ctx.strokeStyle = isLightBg ? '#ffffff' : '#09101d';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // UI 事件
+  document.getElementById('btnAnnotations').addEventListener('click', (e) => {
+    showAnnotations = !showAnnotations;
+    e.currentTarget.classList.toggle('is-active', showAnnotations);
+    soundEngine.playTone(showAnnotations ? 580 : 420, 0.05);
+    markExplored();
+  });
+
+  document.getElementById('btnTheme').addEventListener('click', (e) => {
+    isLightBg = !isLightBg;
+    e.currentTarget.classList.toggle('is-active', isLightBg);
+    e.currentTarget.childNodes[e.currentTarget.childNodes.length - 1].textContent = isLightBg ? ' 深色底' : ' 淺色底';
+    soundEngine.playTone(540, 0.05);
+    markExplored();
+  });
+
+  document.getElementById('btnSound').addEventListener('click', (e) => {
+    soundEngine.enabled = !soundEngine.enabled;
+    e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+    if (soundEngine.enabled) soundEngine.playTone(620, 0.06);
+    markExplored();
+  });
+
+  document.getElementById('btnResetView').addEventListener('click', resetView);
+
+  document.getElementById('btnExport').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = `${UNIT_ID}-pattern.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    soundEngine.playTone(784, 0.09, 'sine', 0.05);
+    markExplored();
+  });
+
+  const sidePanel = document.getElementById('sidePanel');
+  const btnPanelToggle = document.getElementById('btnPanelToggle');
+  if (window.innerWidth < 768) {
+    sidePanel.classList.add('collapsed');
+    btnPanelToggle.textContent = '展開';
+  }
+  btnPanelToggle.addEventListener('click', () => {
+    const collapsed = sidePanel.classList.toggle('collapsed');
+    btnPanelToggle.textContent = collapsed ? '展開' : '收合';
+    clearPointers();
+    markExplored();
+  });
+
+  document.querySelectorAll('[data-compare]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      compareMode = btn.dataset.compare;
+      document.querySelectorAll('[data-compare]').forEach((b) => b.classList.toggle('active', b === btn));
+      updateStageLabel();
+      soundEngine.playTone(550, 0.05);
+      markExplored();
+    });
+  });
+
+  document.querySelectorAll('[data-motif]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      motifKind = btn.dataset.motif;
+      document.querySelectorAll('[data-motif]').forEach((b) => b.classList.toggle('active', b === btn));
+      soundEngine.playTone(590, 0.05);
+      markExplored();
+    });
+  });
+
+  const btnPlayAnim = document.getElementById('btnPlayAnim');
+  btnPlayAnim.addEventListener('click', () => {
+    animPlaying = !animPlaying;
+    btnPlayAnim.classList.toggle('active', animPlaying);
+    btnPlayAnim.textContent = animPlaying ? '暫停播放' : '自動播放';
+    soundEngine.playTone(animPlaying ? 640 : 440, 0.05);
+    markExplored();
+  });
+
+  document.getElementById('btnResetAnim').addEventListener('click', () => {
+    animPlaying = false;
+    btnPlayAnim.classList.remove('active');
+    btnPlayAnim.textContent = '自動播放';
+    state.t = 0;
+    document.getElementById('rangeT').value = '0';
+    updateStageLabel();
+    markExplored();
+  });
+
+  document.getElementById('rangeT').addEventListener('input', (e) => {
+    animPlaying = false;
+    btnPlayAnim.classList.remove('active');
+    btnPlayAnim.textContent = '自動播放';
+    state.t = parseFloat(e.target.value);
+    updateStageLabel();
+    markExplored();
+  });
+
+  document.getElementById('rangePeriod').addEventListener('input', (e) => {
+    state.period = parseInt(e.target.value, 10);
+    document.getElementById('valPeriod').textContent = state.period + ' px';
+    markExplored();
+  });
+
+  document.getElementById('rangeOffset').addEventListener('input', (e) => {
+    state.offsetDist = parseInt(e.target.value, 10);
+    document.getElementById('valOffset').textContent = state.offsetDist + ' px';
+    markExplored();
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+  initExploredState();
+  resizeCanvas();
+  updateStageLabel();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

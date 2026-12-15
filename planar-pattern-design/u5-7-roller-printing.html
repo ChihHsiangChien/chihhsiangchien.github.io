@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>5-7 滾筒印刷圓周模數｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .explored-badge svg { width: 12px; height: 12px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .nav-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1 1 auto;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.snap-btn { background: rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.42); color: #a7f3d0; }
+    .chip-btn.snap-btn.active { background: rgba(52, 211, 153, 0.34); border-color: #34d399; color: #ffffff; }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong { display: block; font-size: 14px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-box strong.pass { color: var(--accent-emerald); }
+    .stat-box strong.fail { color: var(--accent-rose); }
+
+    .status-banner {
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .status-banner.pass {
+      background: rgba(52, 211, 153, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.48);
+      color: #6ee7b7;
+    }
+    .status-banner.fail {
+      background: rgba(251, 113, 133, 0.16);
+      border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #fda4af;
+    }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 390px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="9" r="6" stroke="#38bdf8" stroke-width="1.8"/>
+            <circle cx="12" cy="9" r="2" fill="#f59e0b"/>
+            <path d="M2 18h20" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M5 18c2-2 4 2 6 0s4 2 6 0 2 1 3 0" stroke="#34d399" stroke-width="1.6" stroke-linecap="round"/>
+            <line x1="12" y1="15" x2="12" y2="21.5" stroke="#fb7185" stroke-width="1.6" stroke-dasharray="2 1.5"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>5-7 滾筒印刷圓周模數</h1>
+            <span class="explored-badge" id="exploredBadge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <div class="nav-links">
+            <a class="nav-link" href="index.html#ch5">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+              章節目錄
+            </a>
+            <a class="nav-link" href="u5-6-figure-ground-allover.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              5-6 上一單元
+            </a>
+            <a class="nav-link" href="u5-8-jacquard-float.html">
+              5-8 下一單元
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button class="tool-btn" id="btnResetView" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          重置視角
+        </button>
+        <button class="tool-btn is-active" id="btnToggleAnnot" title="切換輔助標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg>
+          標註
+        </button>
+        <button class="tool-btn" id="btnToggleBg" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          淺色底
+        </button>
+        <button class="tool-btn is-active" id="btnToggleSound" title="切換音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          音效
+        </button>
+        <button class="tool-btn is-primary" id="btnExportPng" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          匯出 PNG
+        </button>
+      </div>
+    </div>
+
+    <aside class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span class="panel-title">滾筒圓周與模數控制</span>
+        <button class="panel-toggle-btn" id="btnPanelToggle">收合</button>
+      </div>
+      <div class="panel-body">
+        <div id="statusBanner" class="status-banner fail">
+          <span>接縫警示：錯位斷裂</span>
+          <strong id="bannerDelta">誤差 120 mm</strong>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">滾筒圓周長 C 與圖案高度 H</div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>滾筒圓周長 C (480~960 mm)</span>
+              <strong id="valCircumference">640 mm</strong>
+            </div>
+            <input type="range" id="sliderC" min="480" max="960" step="10" value="640">
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>圖案重複高度 H (80~480 mm)</span>
+              <strong id="valRepeatH">200 mm</strong>
+            </div>
+            <input type="range" id="sliderH" min="80" max="480" step="1" value="200">
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">一鍵吸附整數模數（C / n）</div>
+          <div class="btn-group">
+            <button class="chip-btn snap-btn" data-div="1">C / 1</button>
+            <button class="chip-btn snap-btn" data-div="2">C / 2</button>
+            <button class="chip-btn snap-btn" data-div="3">C / 3</button>
+            <button class="chip-btn snap-btn" data-div="4">C / 4</button>
+            <button class="chip-btn snap-btn" data-div="5">C / 5</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">雕花紋樣與運轉速度</div>
+          <div class="btn-group">
+            <button class="chip-btn active" data-motif="wave">連續波浪藤蔓</button>
+            <button class="chip-btn" data-motif="diamond">菱形幾何鎖鏈</button>
+            <button class="chip-btn" data-motif="floral">圓徽章花飾</button>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>滾筒轉速</span>
+              <strong id="valSpeed">1.0 x</strong>
+            </div>
+            <input type="range" id="sliderSpeed" min="0" max="2.5" step="0.1" value="1.0">
+          </div>
+          <div class="btn-group">
+            <button class="chip-btn active" id="btnPlayPause">暫停運轉</button>
+            <button class="chip-btn" id="btnResetBelt">歸零對位</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">圓周模數驗證數值</div>
+          <div class="stat-grid">
+            <div class="stat-box">單圈循環比 (C / H)<strong id="statRatio">3.20 圈</strong></div>
+            <div class="stat-box">接縫餘數誤差 (C mod H)<strong id="statMod" class="fail">40 mm</strong></div>
+          </div>
+          <p class="info-text">圓網與凹版滾筒印製連續布匹／壁紙時，圖案重複高度 H 必須整除滾筒圓周長 C（即 C = n x H），否則每轉一圈在接縫處必會產生斷裂錯位。</p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill">拖曳平移視角，滾輪或雙指縮放；調整 C 與 H 觀察圓周接縫處的無縫對位或錯位警示</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const UNIT_ID = 'u5-7';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+      let exploredMarked = false;
+
+      function initExploredState() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            const badge = document.getElementById('exploredBadge');
+            if (badge) badge.classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.05) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+
+      function resetView() {
+        viewport.targetX = viewW < 768 ? 0 : -110;
+        viewport.targetY = 0;
+        viewport.targetScale = viewW < 768 ? 0.62 : 0.92;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      let isLightBg = false;
+      let showAnnotations = true;
+
+      // Simulation parameters (mm -> world px scale)
+      const MM_TO_PX = 0.72;
+      let circumferenceMm = 640;
+      let repeatHMm = 200;
+      let speedMult = 1.0;
+      let isPlaying = true;
+      let motifStyle = 'wave'; // 'wave' | 'diamond' | 'floral'
+      let printedDistanceMm = 0;
+      let lastSeamTick = 0;
+
+      function getModulusInfo() {
+        const ratio = circumferenceMm / repeatHMm;
+        const nearestN = Math.max(1, Math.round(ratio));
+        const rem = circumferenceMm % repeatHMm;
+        // Consider exact match when remainder is 0 or within 0.01 mm
+        const isSeamless = rem < 0.01 || Math.abs(rem - repeatHMm) < 0.01;
+        const errorMm = isSeamless ? 0 : Math.min(rem, repeatHMm - rem);
+        return { ratio, nearestN, rem, errorMm, isSeamless };
+      }
+
+      function updateStatusUI() {
+        const info = getModulusInfo();
+        document.getElementById('valCircumference').textContent = `${circumferenceMm} mm`;
+        document.getElementById('valRepeatH').textContent = `${repeatHMm} mm`;
+        document.getElementById('statRatio').textContent = `${info.ratio.toFixed(2)} 圈`;
+
+        const modEl = document.getElementById('statMod');
+        const banner = document.getElementById('statusBanner');
+        const deltaEl = document.getElementById('bannerDelta');
+
+        if (info.isSeamless) {
+          modEl.textContent = '0 mm (整除)';
+          modEl.className = 'pass';
+          banner.className = 'status-banner pass';
+          banner.firstElementChild.textContent = `通過：完美無縫銜接 (C = ${info.nearestN} x H)`;
+          deltaEl.textContent = '誤差 0 mm';
+        } else {
+          modEl.textContent = `餘 ${info.rem} mm (偏差 ${info.errorMm} mm)`;
+          modEl.className = 'fail';
+          banner.className = 'status-banner fail';
+          banner.firstElementChild.textContent = '警示：圓周接縫斷裂錯位';
+          deltaEl.textContent = `錯位 ${info.errorMm} mm`;
+        }
+
+        document.querySelectorAll('.snap-btn').forEach(btn => {
+          const div = parseInt(btn.dataset.div, 10);
+          const targetH = circumferenceMm / div;
+          btn.classList.toggle('active', Math.abs(repeatHMm - targetH) < 0.5);
+        });
+      }
+
+      // Draw a single repeat tile at position u in [0, H) along a path or flat belt
+      function drawMotifOnBelt(startX, yTop, beltH, tileWidthPx, clipLeftX, clipRightX, phaseOffsetPx, isErrorZone) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipLeftX, yTop, clipRightX - clipLeftX, beltH);
+        ctx.clip();
+
+        // Subtle alternating background tint for each repeat unit
+        const midY = yTop + beltH * 0.5;
+        const amp = beltH * 0.28;
+        const primary = isErrorZone ? '#fb7185' : '#38bdf8';
+        const secondary = isErrorZone ? '#fda4af' : '#f59e0b';
+
+        // Draw periodic pattern from startX across clip range
+        const firstK = Math.floor((clipLeftX - startX) / tileWidthPx) - 1;
+        const lastK = Math.ceil((clipRightX - startX) / tileWidthPx) + 1;
+
+        for (let k = firstK; k <= lastK; k++) {
+          const x0 = startX + k * tileWidthPx;
+          const x1 = x0 + tileWidthPx;
+
+          // Tile divider tick
+          if (showAnnotations) {
+            ctx.strokeStyle = isLightBg ? 'rgba(51, 65, 85, 0.25)' : 'rgba(148, 163, 184, 0.24)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x0, yTop);
+            ctx.lineTo(x0, yTop + beltH);
+            ctx.stroke();
+          }
+
+          if (motifStyle === 'wave') {
+            ctx.strokeStyle = primary;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            const steps = 20;
+            for (let s = 0; s <= steps; s++) {
+              const t = s / steps;
+              const px = x0 + t * tileWidthPx;
+              const py = midY - Math.sin(t * Math.PI * 2) * amp;
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+
+            ctx.strokeStyle = secondary;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+              const t = s / steps;
+              const px = x0 + t * tileWidthPx;
+              const py = midY + Math.cos(t * Math.PI * 2) * (amp * 0.72);
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          } else if (motifStyle === 'diamond') {
+            const xm = (x0 + x1) * 0.5;
+            ctx.strokeStyle = primary;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(x0, midY);
+            ctx.lineTo(xm, midY - amp);
+            ctx.lineTo(x1, midY);
+            ctx.lineTo(xm, midY + amp);
+            ctx.closePath();
+            ctx.stroke();
+
+            ctx.fillStyle = secondary;
+            ctx.beginPath();
+            ctx.arc(xm, midY, Math.min(10, tileWidthPx * 0.14), 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // floral rosette
+            const xm = (x0 + x1) * 0.5;
+            const r = Math.min(amp * 0.9, tileWidthPx * 0.34);
+            ctx.strokeStyle = primary;
+            ctx.lineWidth = 2.4;
+            for (let p = 0; p < 6; p++) {
+              const ang = (p * Math.PI) / 3;
+              ctx.beginPath();
+              ctx.ellipse(
+                xm + Math.cos(ang) * r * 0.45,
+                midY + Math.sin(ang) * r * 0.45,
+                r * 0.42, r * 0.22, ang, 0, Math.PI * 2
+              );
+              ctx.stroke();
+            }
+            ctx.fillStyle = secondary;
+            ctx.beginPath();
+            ctx.arc(xm, midY, Math.max(4, r * 0.26), 0, Math.PI * 2);
+            ctx.fill();
+            // Connector vine to edges
+            ctx.strokeStyle = primary;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(x0, midY - amp * 0.45);
+            ctx.quadraticCurveTo(xm, midY - amp * 0.15, x1, midY - amp * 0.45);
+            ctx.moveTo(x0, midY + amp * 0.45);
+            ctx.quadraticCurveTo(xm, midY + amp * 0.15, x1, midY + amp * 0.45);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Draw cylinder engraved surface ring
+      function drawCylinder(cx, cy, radiusPx, angleRad, info) {
+        const ringWidth = 22;
+        const innerR = Math.max(24, radiusPx - ringWidth);
+
+        ctx.save();
+        // Cylinder shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy + 6, radiusPx + 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Main drum body
+        const grad = ctx.createRadialGradient(cx - radiusPx * 0.25, cy - radiusPx * 0.25, 10, cx, cy, radiusPx);
+        if (isLightBg) {
+          grad.addColorStop(0, '#e2e8f0');
+          grad.addColorStop(1, '#94a3b8');
+        } else {
+          grad.addColorStop(0, '#334155');
+          grad.addColorStop(1, '#1e293b');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Engraved outer rubber/copper sleeve
+        ctx.strokeStyle = isLightBg ? '#475569' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Draw repeat arcs wrapped around cylinder perimeter starting at seam angle
+        // Bottom contact point is +PI/2 in canvas coords. Seam rotates clockwise/counter-clockwise so fabric moves left.
+        // When printedDistanceMm = 0, seam is at bottom (+PI/2). As fabric moves left, cylinder rotates clockwise:
+        // Wait: if bottom of cylinder moves LEFT, cylinder rotates CLOCKWISE (+angle in canvas coords)!
+        const seamAngle = Math.PI * 0.5 + (printedDistanceMm / circumferenceMm) * Math.PI * 2;
+        const totalArc = Math.PI * 2;
+        const tileArc = (repeatHMm / circumferenceMm) * totalArc;
+        const fullCount = Math.floor(circumferenceMm / repeatHMm);
+        const midR = (radiusPx + innerR) * 0.5;
+
+        // Draw each complete H-arc + partial remainder arc
+        const segCount = info.isSeamless ? fullCount : fullCount + 1;
+        for (let i = 0; i < segCount; i++) {
+          const a0 = seamAngle + i * tileArc;
+          const isRemainder = !info.isSeamless && i === fullCount;
+          const span = isRemainder ? (totalArc - fullCount * tileArc) : tileArc;
+          const a1 = a0 + span;
+
+          // Colored sleeve segment
+          ctx.beginPath();
+          ctx.arc(cx, cy, radiusPx - 2, a0, a1);
+          ctx.arc(cx, cy, innerR + 2, a1, a0, true);
+          ctx.closePath();
+          ctx.fillStyle = isRemainder
+            ? 'rgba(251, 113, 133, 0.52)'
+            : (i % 2 === 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(245, 158, 11, 0.32)');
+          ctx.fill();
+
+          // Engraved wave curve along arc
+          ctx.strokeStyle = isRemainder ? '#fda4af' : '#f8fafc';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          const steps = Math.max(6, Math.round((span / Math.PI) * 28));
+          for (let s = 0; s <= steps; s++) {
+            const frac = s / steps;
+            const localPhase = frac * (span / tileArc);
+            const ang = a0 + frac * span;
+            const radialOsc = Math.sin(localPhase * Math.PI * 2) * (ringWidth * 0.24);
+            const rr = midR + radialOsc;
+            const px = cx + Math.cos(ang) * rr;
+            const py = cy + Math.sin(ang) * rr;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          // Boundary tick between repeat units
+          ctx.strokeStyle = isRemainder ? '#fb7185' : 'rgba(255,255,255,0.6)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a0) * innerR, cy + Math.sin(a0) * innerR);
+          ctx.lineTo(cx + Math.cos(a0) * radiusPx, cy + Math.sin(a0) * radiusPx);
+          ctx.stroke();
+        }
+
+        // Highlight cylinder 0/C Seam Line
+        ctx.strokeStyle = info.isSeamless ? '#34d399' : '#fb7185';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(seamAngle) * (innerR - 8), cy + Math.sin(seamAngle) * (innerR - 8));
+        ctx.lineTo(cx + Math.cos(seamAngle) * (radiusPx + 10), cy + Math.sin(seamAngle) * (radiusPx + 10));
+        ctx.stroke();
+
+        // Radial spokes inside hub
+        ctx.strokeStyle = isLightBg ? 'rgba(30,41,59,0.35)' : 'rgba(148,163,184,0.35)';
+        ctx.lineWidth = 2;
+        for (let k = 0; k < 6; k++) {
+          const sa = seamAngle + (k * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(sa) * 16, cy + Math.sin(sa) * 16);
+          ctx.lineTo(cx + Math.cos(sa) * (innerR - 4), cy + Math.sin(sa) * (innerR - 4));
+          ctx.stroke();
+        }
+
+        // Hub axle
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (showAnnotations) {
+          ctx.fillStyle = isLightBg ? '#0f172a' : '#f8fafc';
+          ctx.font = '700 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`滾筒圓周 C = ${circumferenceMm} mm`, cx, cy - radiusPx - 16);
+          ctx.fillStyle = isLightBg ? '#475569' : '#94a3b8';
+          ctx.font = '600 11px "Noto Sans TC", sans-serif';
+          ctx.fillText(`半徑 R = ${(circumferenceMm / (2 * Math.PI)).toFixed(1)} mm`, cx, cy + 28);
+
+          // Seam tag
+          const sx = cx + Math.cos(seamAngle) * (radiusPx + 24);
+          const sy = cy + Math.sin(seamAngle) * (radiusPx + 24);
+          ctx.fillStyle = info.isSeamless ? '#34d399' : '#fb7185';
+          ctx.fillText('接縫起點', sx, sy);
+        }
+        ctx.restore();
+      }
+
+      function renderScene() {
+        const info = getModulusInfo();
+        const radiusPx = (circumferenceMm * MM_TO_PX) / (Math.PI * 2);
+        const nipX = 0;
+        const nipY = 48;
+        const cylX = nipX;
+        const cylY = nipY - radiusPx;
+
+        const beltH = 110;
+        const beltTopY = nipY;
+        const beltLeftX = -460;
+        const beltRightX = 460;
+
+        // Draw support roller below nip
+        ctx.save();
+        ctx.fillStyle = isLightBg ? '#cbd5e1' : '#1e293b';
+        ctx.strokeStyle = isLightBg ? '#475569' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(nipX, beltTopY + beltH + 28, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.arc(nipX, beltTopY + beltH + 28, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Draw fabric belt base
+        ctx.save();
+        ctx.fillStyle = isLightBg ? '#efe8d8' : '#132036';
+        ctx.fillRect(beltLeftX, beltTopY, beltRightX - beltLeftX, beltH);
+
+        // Unprinted right side (beyond nipX)
+        ctx.fillStyle = isLightBg ? '#e2dac6' : '#0f172a';
+        ctx.fillRect(nipX, beltTopY, beltRightX - nipX, beltH);
+
+        // Draw each revolution chunk [n * C, (n+1) * C] along printed left side (x <= nipX)
+        // At printedDistanceMm, revolution `rev` starts at screen x = nipX - (printedDistanceMm - rev * C) * MM_TO_PX
+        const cPx = circumferenceMm * MM_TO_PX;
+        const hPx = repeatHMm * MM_TO_PX;
+        const minRev = Math.floor((printedDistanceMm - (nipX - beltLeftX) / MM_TO_PX) / circumferenceMm) - 1;
+        const maxRev = Math.ceil(printedDistanceMm / circumferenceMm);
+
+        for (let rev = Math.max(0, minRev); rev <= maxRev; rev++) {
+          const revStartX = nipX - (printedDistanceMm - rev * circumferenceMm) * MM_TO_PX;
+          const revEndX = Math.min(nipX, revStartX + cPx);
+          const clipL = Math.max(beltLeftX, revStartX);
+          const clipR = Math.min(nipX, revEndX);
+          if (clipR <= clipL) continue;
+
+          // Highlight the mismatched tail region of each revolution if not seamless
+          const fullUnitsW = Math.floor(circumferenceMm / repeatHMm) * hPx;
+          if (!info.isSeamless && revStartX + fullUnitsW < clipR) {
+            const errL = Math.max(clipL, revStartX + fullUnitsW);
+            ctx.fillStyle = 'rgba(251, 113, 133, 0.16)';
+            ctx.fillRect(errL, beltTopY, clipR - errL, beltH);
+          }
+
+          drawMotifOnBelt(revStartX, beltTopY, beltH, hPx, clipL, clipR, 0, false);
+
+          // Draw seam vertical line at revStartX (and revStartX + cPx)
+          if (revStartX >= beltLeftX && revStartX <= nipX && rev > 0) {
+            ctx.save();
+            ctx.strokeStyle = info.isSeamless ? '#34d399' : '#fb7185';
+            ctx.lineWidth = info.isSeamless ? 2 : 3;
+            ctx.setLineDash(info.isSeamless ? [5, 5] : []);
+            ctx.beginPath();
+            ctx.moveTo(revStartX, beltTopY - 10);
+            ctx.lineTo(revStartX, beltTopY + beltH + 14);
+            ctx.stroke();
+
+            if (!info.isSeamless) {
+              // Red fracture zig-zag at seam
+              ctx.strokeStyle = '#fb7185';
+              ctx.lineWidth = 2.4;
+              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.moveTo(revStartX - 5, beltTopY + 12);
+              ctx.lineTo(revStartX + 5, beltTopY + beltH * 0.35);
+              ctx.lineTo(revStartX - 5, beltTopY + beltH * 0.65);
+              ctx.lineTo(revStartX + 5, beltTopY + beltH - 12);
+              ctx.stroke();
+            }
+
+            if (showAnnotations) {
+              ctx.fillStyle = info.isSeamless ? '#34d399' : '#fb7185';
+              ctx.font = '700 11px "Noto Sans TC", sans-serif';
+              ctx.textAlign = 'center';
+              const tag = info.isSeamless
+                ? `第 ${rev} 圈接縫：無縫對齊`
+                : `第 ${rev} 圈接縫：錯位 ${info.errorMm} mm`;
+              ctx.fillText(tag, revStartX, beltTopY + beltH + 28);
+            }
+            ctx.restore();
+          }
+        }
+
+        // Belt border
+        ctx.strokeStyle = isLightBg ? '#334155' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(beltLeftX, beltTopY, beltRightX - beltLeftX, beltH);
+
+        // Nip contact registration laser line
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(nipX, beltTopY - 24);
+        ctx.lineTo(nipX, beltTopY + beltH + 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (showAnnotations) {
+          ctx.fillStyle = '#f59e0b';
+          ctx.font = '700 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('壓印接觸線 (Nip)', nipX + 8, beltTopY - 12);
+
+          ctx.fillStyle = isLightBg ? '#475569' : '#94a3b8';
+          ctx.fillText('待印素布進入方向 <--', nipX + 18, beltTopY + beltH * 0.5 + 4);
+          ctx.textAlign = 'right';
+          ctx.fillText(`圖案週期 H = ${repeatHMm} mm`, beltLeftX + 165, beltTopY - 12);
+        }
+        ctx.restore();
+
+        // Draw rotating printing cylinder on top of nip
+        drawCylinder(cylX, cylY, radiusPx, 0, info);
+
+        // Overall pass/fail HUD stamp in canvas world
+        if (showAnnotations) {
+          ctx.save();
+          const badgeY = beltTopY + beltH + 56;
+          ctx.fillStyle = info.isSeamless ? 'rgba(52, 211, 153, 0.16)' : 'rgba(251, 113, 133, 0.16)';
+          ctx.strokeStyle = info.isSeamless ? '#34d399' : '#fb7185';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(-210, badgeY, 420, 34, 9);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = info.isSeamless ? '#34d399' : '#fb7185';
+          ctx.font = '700 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const msg = info.isSeamless
+            ? `通過驗證：C (${circumferenceMm}) / H (${repeatHMm}) = ${info.nearestN} 整數倍，接縫完美銜接`
+            : `錯位警告：C (${circumferenceMm}) mod H (${repeatHMm}) = ${info.rem} mm，每圈產生接縫斷裂`;
+          ctx.fillText(msg, 0, badgeY + 17);
+          ctx.restore();
+        }
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+        renderScene();
+        ctx.restore();
+      }
+
+      function update(dt) {
+        if (viewport.resetting) {
+          const k = 1 - Math.exp(-10 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * k;
+          viewport.y += (viewport.targetY - viewport.y) * k;
+          viewport.scale += (viewport.targetScale - viewport.scale) * k;
+          if (
+            Math.abs(viewport.targetX - viewport.x) < 0.3 &&
+            Math.abs(viewport.targetY - viewport.y) < 0.3 &&
+            Math.abs(viewport.targetScale - viewport.scale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+
+        if (isPlaying && speedMult > 0) {
+          printedDistanceMm += 130 * speedMult * dt;
+          const seamIndex = Math.floor(printedDistanceMm / circumferenceMm);
+          if (seamIndex > lastSeamTick) {
+            lastSeamTick = seamIndex;
+            const info = getModulusInfo();
+            if (!info.isSeamless) {
+              soundEngine.playTone(210, 0.07, 'sawtooth', 0.025);
+            } else {
+              soundEngine.playTone(680, 0.04, 'sine', 0.02);
+            }
+          }
+        }
+      }
+
+      // ---- Pointer & Zoom ----
+      const activePointers = new Map();
+      let lastPinchDist = null;
+      let lastPinchCenter = null;
+
+      function clearPointers() {
+        activePointers.clear();
+        lastPinchDist = null;
+        lastPinchCenter = null;
+        canvas.classList.remove('dragging');
+      }
+
+      canvas.addEventListener('dblclick', e => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        soundEngine.unlock();
+        markExplored();
+        viewport.resetting = false;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const before = screenToWorld(sx, sy);
+        const zoomFactor = Math.exp(-e.deltaY * 0.0011);
+        viewport.scale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * zoomFactor));
+        viewport.x = sx - viewW * 0.5 - before.x * viewport.scale;
+        viewport.y = sy - viewH * 0.5 - before.y * viewport.scale;
+      }, { passive: false });
+
+      canvas.addEventListener('pointerdown', e => {
+        soundEngine.unlock();
+        markExplored();
+        canvas.setPointerCapture(e.pointerId);
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+        viewport.resetting = false;
+        if (activePointers.size === 1) {
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchCenter = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+        }
+      });
+
+      canvas.addEventListener('pointermove', e => {
+        if (!activePointers.has(e.pointerId)) return;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const prev = activePointers.get(e.pointerId);
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+          if (lastPinchDist && lastPinchCenter) {
+            const worldAtCenter = screenToWorld(lastPinchCenter.x, lastPinchCenter.y);
+            const ratio = dist / lastPinchDist;
+            viewport.scale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * ratio));
+            viewport.x = center.x - viewW * 0.5 - worldAtCenter.x * viewport.scale;
+            viewport.y = center.y - viewH * 0.5 - worldAtCenter.y * viewport.scale;
+          }
+          lastPinchDist = dist;
+          lastPinchCenter = center;
+        } else if (activePointers.size === 1) {
+          viewport.x += sx - prev.x;
+          viewport.y += sy - prev.y;
+        }
+      });
+
+      function endPointer(e) {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+          lastPinchCenter = null;
+        }
+        if (activePointers.size === 0) {
+          canvas.classList.remove('dragging');
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // ---- Resize & Loop ----
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // ---- UI Bindings ----
+      const sliderC = document.getElementById('sliderC');
+      const sliderH = document.getElementById('sliderH');
+
+      sliderC.addEventListener('input', e => {
+        circumferenceMm = parseInt(e.target.value, 10);
+        updateStatusUI();
+        markExplored();
+      });
+
+      sliderH.addEventListener('input', e => {
+        repeatHMm = parseInt(e.target.value, 10);
+        updateStatusUI();
+        markExplored();
+      });
+
+      document.querySelectorAll('.snap-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const div = parseInt(btn.dataset.div, 10);
+          if (div === 1 && circumferenceMm > 480) {
+            circumferenceMm = 480;
+            sliderC.value = '480';
+          }
+          repeatHMm = Math.round(circumferenceMm / div);
+          sliderH.value = String(repeatHMm);
+          updateStatusUI();
+          soundEngine.playTone(760, 0.08, 'triangle', 0.05);
+          markExplored();
+        });
+      });
+
+      document.querySelectorAll('[data-motif]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          motifStyle = btn.dataset.motif;
+          document.querySelectorAll('[data-motif]').forEach(b => b.classList.toggle('active', b === btn));
+          soundEngine.playTone(540, 0.05, 'sine', 0.04);
+          markExplored();
+        });
+      });
+
+      document.getElementById('sliderSpeed').addEventListener('input', e => {
+        speedMult = parseFloat(e.target.value);
+        document.getElementById('valSpeed').textContent = `${speedMult.toFixed(1)} x`;
+        markExplored();
+      });
+
+      document.getElementById('btnPlayPause').addEventListener('click', e => {
+        isPlaying = !isPlaying;
+        e.currentTarget.classList.toggle('active', isPlaying);
+        e.currentTarget.textContent = isPlaying ? '暫停運轉' : '繼續運轉';
+        soundEngine.playTone(isPlaying ? 600 : 420, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnResetBelt').addEventListener('click', () => {
+        printedDistanceMm = 0;
+        lastSeamTick = 0;
+        soundEngine.playTone(500, 0.06, 'triangle', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnResetView').addEventListener('click', () => {
+        resetView();
+        markExplored();
+      });
+
+      document.getElementById('btnToggleAnnot').addEventListener('click', e => {
+        showAnnotations = !showAnnotations;
+        e.currentTarget.classList.toggle('is-active', showAnnotations);
+        soundEngine.playTone(500, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleBg').addEventListener('click', e => {
+        isLightBg = !isLightBg;
+        document.body.style.background = isLightBg ? '#f6f3eb' : '#09101d';
+        e.currentTarget.classList.toggle('is-active', isLightBg);
+        e.currentTarget.lastChild.textContent = isLightBg ? '深色底' : '淺色底';
+        soundEngine.playTone(520, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleSound').addEventListener('click', e => {
+        soundEngine.enabled = !soundEngine.enabled;
+        e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+        if (soundEngine.enabled) soundEngine.playTone(620, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnExportPng').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      });
+
+      const sidePanel = document.getElementById('sidePanel');
+      const btnPanelToggle = document.getElementById('btnPanelToggle');
+      btnPanelToggle.addEventListener('click', () => {
+        const collapsed = sidePanel.classList.toggle('collapsed');
+        btnPanelToggle.textContent = collapsed ? '展開' : '收合';
+      });
+
+      initExploredState();
+      resizeCanvas();
+      updateStatusUI();
+      viewport.x = viewW < 768 ? 0 : -110;
+      viewport.targetX = viewport.x;
+      viewport.scale = viewW < 768 ? 0.62 : 0.92;
+      viewport.targetScale = viewport.scale;
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

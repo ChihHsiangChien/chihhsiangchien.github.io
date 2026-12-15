@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>4-9 泊松圓盤採樣｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(540px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(355px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.warn { background: rgba(245, 158, 11, 0.22); border-color: rgba(245, 158, 11, 0.6); color: #fde68a; }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong { display: block; font-size: 14px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 385px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas" aria-label="泊松圓盤採樣互動畫布"></canvas>
+
+    <header class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="7" cy="7" r="4.5" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="1.8 1.5"/>
+            <circle cx="7" cy="7" r="1.7" fill="#38bdf8"/>
+            <circle cx="17" cy="8.5" r="4.5" stroke="#34d399" stroke-width="1.2" stroke-dasharray="1.8 1.5"/>
+            <circle cx="17" cy="8.5" r="1.7" fill="#34d399"/>
+            <circle cx="10.5" cy="17" r="4.5" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="1.8 1.5"/>
+            <circle cx="10.5" cy="17" r="1.7" fill="#fb7185"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>4-9 泊松圓盤採樣</h1>
+            <span class="explored-badge" id="exploredBadge">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <nav class="nav-links" aria-label="單元導覽">
+            <a class="nav-link" href="index.html#ch4">目錄</a>
+            <a class="nav-link" href="u4-8-wfc.html">上一單元</a>
+            <a class="nav-link" href="u4-10-wang-tiles.html">下一單元</a>
+          </nav>
+        </div>
+      </div>
+
+      <div class="top-toolbar" role="toolbar" aria-label="畫布操作工具">
+        <button class="tool-btn is-active" id="soundBtn" type="button" title="切換音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <span>音效</span>
+        </button>
+        <button class="tool-btn is-active" id="annotBtn" type="button" title="切換輔助標註與網格">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>標註</span>
+        </button>
+        <button class="tool-btn" id="themeBtn" type="button" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <span>淺色底</span>
+        </button>
+        <button class="tool-btn" id="resetViewBtn" type="button" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+          <span>重置視角</span>
+        </button>
+        <button class="tool-btn is-primary" id="exportBtn" type="button" title="匯出 PNG 圖檔">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>匯出 PNG</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span class="panel-title">Bridson 泊松採樣控制台</span>
+        <button class="panel-toggle-btn" id="panelToggleBtn" type="button">收合</button>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-section">
+          <div class="ctrl-label">演化演示控制</div>
+          <div class="btn-group">
+            <button class="chip-btn warn" id="stepBtn" type="button">單步演示</button>
+            <button class="chip-btn active" id="autoBtn" type="button">暫停演化</button>
+            <button class="chip-btn" id="instantBtn" type="button">瞬間完成</button>
+            <button class="chip-btn" id="resetSimBtn" type="button">重新採樣</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">演算法參數</div>
+          <div class="slider-row">
+            <div class="slider-head"><span>最小排斥半徑 r</span><strong id="rVal">26 px</strong></div>
+            <input type="range" id="rSlider" min="14" max="50" step="1" value="26">
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>候選試驗次數 k</span><strong id="kVal">20 次</strong></div>
+            <input type="range" id="kSlider" min="5" max="40" step="1" value="20">
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>動畫速度</span><strong id="speedVal">18 步/秒</strong></div>
+            <input type="range" id="speedSlider" min="1" max="50" step="1" value="18">
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">視覺對照與分析圖層</div>
+          <div class="btn-group">
+            <button class="chip-btn active" id="ringsBtn" type="button">排斥圓圈 (r)</button>
+            <button class="chip-btn active" id="histBtn" type="button">最鄰近距離長條圖</button>
+            <button class="chip-btn" id="motifBtn" type="button">圖元：幾何圓點</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">同點數分佈品質統計</div>
+          <div class="stat-grid">
+            <div class="stat-box">雙方採樣總點數<strong id="statCount">1</strong></div>
+            <div class="stat-box">活躍種子數（紅）<strong id="statActive">1</strong></div>
+            <div class="stat-box">純隨機最小間距<strong id="statRandMin">--</strong></div>
+            <div class="stat-box">泊松最小間距<strong id="statPoisMin">--</strong></div>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">演算法與布料設計原理</div>
+          <p class="info-text">
+            純隨機撒點會產生視覺上的「聚團（Clumping）」與大塊空洞；而 Bridson (2007) 演算法利用格網邊長 r/√2 的空間索引，讓活躍點（紅）在 [r, 2r] 環帶內投射 k 個候選點，僅需檢查 5x5 鄰格即可在 O(N) 時間完成均勻藍雜訊分佈。切換「小碎花圖元」可直觀驗證碎花織物如何自然滿版不重疊。
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill" id="hintPill">左欄：純隨機撒點｜右欄：泊松圓盤採樣（紅點為活躍種子，虛線環為 [r, 2r] 投射帶）；雙指或滾輪縮放平移</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const UNIT_ID = 'u4-9';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+      let exploredMarked = false;
+
+      function initExplored() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            document.getElementById('exploredBadge').classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.045, type = 'sine', gainVal = 0.04) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+
+      function resetView() {
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = 1;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+      }
+
+      // ============ Bridson 採樣模擬狀態 ============
+      let isLightBg = false;
+      let showAnnotations = true;
+      let showRings = true;
+      let showHistogram = true;
+      let motifMode = 'dots'; // 'dots' | 'floral'
+
+      let minRadius = 26;
+      let candK = 20;
+      let animSpeed = 18;
+      let autoRunning = true;
+      let autoAcc = 0;
+
+      const BOX_SIZE = 280;
+      const PANEL_GAP = 32;
+
+      let cellSize = 1;
+      let gridCols = 1;
+      let gridRows = 1;
+      let accelGrid = [];
+      let poissonSamples = [];
+      let randomSamples = [];
+      let activeList = [];
+      let lastProbe = null; // { originIdx, candidates: [{ x, y, ok, blockerIdx }], age }
+      let nnStats = { randHist: [], poisHist: [], randMin: 0, poisMin: 0, maxBinVal: 1 };
+
+      const FLOWER_PALETTE = ['#fb7185', '#f59e0b', '#a78bfa', '#38bdf8', '#f472b6', '#34d399'];
+
+      function makePointProps(x, y) {
+        return {
+          x, y,
+          color: FLOWER_PALETTE[Math.floor(Math.random() * FLOWER_PALETTE.length)],
+          rot: Math.random() * Math.PI * 2,
+          petals: Math.random() < 0.5 ? 5 : 6,
+          scale: 0.85 + Math.random() * 0.3
+        };
+      }
+
+      function initSimulation() {
+        cellSize = minRadius / Math.SQRT2;
+        gridCols = Math.ceil(BOX_SIZE / cellSize);
+        gridRows = Math.ceil(BOX_SIZE / cellSize);
+        accelGrid = new Int32Array(gridCols * gridRows).fill(-1);
+        poissonSamples = [];
+        randomSamples = [];
+        activeList = [];
+        lastProbe = null;
+
+        // 種子點放在中心附近
+        const sx = BOX_SIZE * (0.35 + Math.random() * 0.3);
+        const sy = BOX_SIZE * (0.35 + Math.random() * 0.3);
+        addPoissonSample(sx, sy);
+        addRandomSample();
+        recomputeNearestStats();
+      }
+
+      function addRandomSample() {
+        const margin = 4;
+        const x = margin + Math.random() * (BOX_SIZE - margin * 2);
+        const y = margin + Math.random() * (BOX_SIZE - margin * 2);
+        randomSamples.push(makePointProps(x, y));
+      }
+
+      function addPoissonSample(x, y) {
+        const idx = poissonSamples.length;
+        poissonSamples.push(makePointProps(x, y));
+        activeList.push(idx);
+        const gc = Math.floor(x / cellSize);
+        const gr = Math.floor(y / cellSize);
+        if (gc >= 0 && gc < gridCols && gr >= 0 && gr < gridRows) {
+          accelGrid[gr * gridCols + gc] = idx;
+        }
+        return idx;
+      }
+
+      function checkPoissonCandidate(x, y) {
+        if (x < 4 || x >= BOX_SIZE - 4 || y < 4 || y >= BOX_SIZE - 4) {
+          return { ok: false, blockerIdx: -1 };
+        }
+        const gc = Math.floor(x / cellSize);
+        const gr = Math.floor(y / cellSize);
+        const r2 = minRadius * minRadius;
+        let closestBlocker = -1;
+        let closestD2 = Infinity;
+
+        for (let dr = -2; dr <= 2; dr++) {
+          const rr = gr + dr;
+          if (rr < 0 || rr >= gridRows) continue;
+          for (let dc = -2; dc <= 2; dc++) {
+            const cc = gc + dc;
+            if (cc < 0 || cc >= gridCols) continue;
+            const neighborIdx = accelGrid[rr * gridCols + cc];
+            if (neighborIdx !== -1) {
+              const np = poissonSamples[neighborIdx];
+              const dx = x - np.x;
+              const dy = y - np.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < r2 && d2 < closestD2) {
+                closestD2 = d2;
+                closestBlocker = neighborIdx;
+              }
+            }
+          }
+        }
+        if (closestBlocker !== -1) {
+          return { ok: false, blockerIdx: closestBlocker };
+        }
+        return { ok: true, blockerIdx: -1 };
+      }
+
+      function stepBridson(playSound = true) {
+        if (activeList.length === 0) {
+          autoRunning = false;
+          syncAutoBtn();
+          return false;
+        }
+
+        const listPos = Math.floor(Math.random() * activeList.length);
+        const originIdx = activeList[listPos];
+        const origin = poissonSamples[originIdx];
+        const tested = [];
+        let accepted = false;
+
+        for (let attempt = 0; attempt < candK; attempt++) {
+          const angle = Math.random() * Math.PI * 2;
+          // 在 [r, 2r] 環帶內均勻採樣面積：sqrt(u*(3) + 1)*r，或經典均勻半徑 [r, 2r]
+          const dist = minRadius * (1 + Math.random());
+          const cx = origin.x + Math.cos(angle) * dist;
+          const cy = origin.y + Math.sin(angle) * dist;
+          const chk = checkPoissonCandidate(cx, cy);
+          tested.push({ x: cx, y: cy, ok: chk.ok, blockerIdx: chk.blockerIdx });
+          if (chk.ok) {
+            addPoissonSample(cx, cy);
+            addRandomSample();
+            accepted = true;
+            break;
+          }
+        }
+
+        if (!accepted) {
+          activeList.splice(listPos, 1);
+        }
+
+        lastProbe = { originIdx, candidates: tested, accepted, age: 0 };
+        recomputeNearestStats();
+
+        if (playSound) {
+          if (accepted) soundEngine.playTone(540 + (poissonSamples.length % 10) * 25, 0.035, 'sine', 0.03);
+          else if (activeList.length === 0) soundEngine.playTone(760, 0.1, 'triangle', 0.05);
+        }
+        return true;
+      }
+
+      function runInstant() {
+        autoRunning = false;
+        syncAutoBtn();
+        let guard = 0;
+        while (activeList.length > 0 && guard < 8000) {
+          stepBridson(false);
+          guard++;
+        }
+        lastProbe = null;
+        recomputeNearestStats();
+        soundEngine.playTone(740, 0.1, 'triangle', 0.05);
+      }
+
+      function computeNearestDistances(arr) {
+        const res = [];
+        let globalMin = Infinity;
+        for (let i = 0; i < arr.length; i++) {
+          let best = Infinity;
+          for (let j = 0; j < arr.length; j++) {
+            if (i === j) continue;
+            const dx = arr[i].x - arr[j].x;
+            const dy = arr[i].y - arr[j].y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < best) best = d2;
+          }
+          if (isFinite(best)) {
+            const d = Math.sqrt(best);
+            res.push(d);
+            if (d < globalMin) globalMin = d;
+          }
+        }
+        return { dists: res, minDist: isFinite(globalMin) ? globalMin : 0 };
+      }
+
+      function recomputeNearestStats() {
+        const numBins = 16;
+        const maxRange = minRadius * 2.4;
+        const randH = new Array(numBins).fill(0);
+        const poisH = new Array(numBins).fill(0);
+
+        const rRes = computeNearestDistances(randomSamples);
+        const pRes = computeNearestDistances(poissonSamples);
+
+        for (const d of rRes.dists) {
+          const b = Math.min(numBins - 1, Math.floor((d / maxRange) * numBins));
+          randH[b]++;
+        }
+        for (const d of pRes.dists) {
+          const b = Math.min(numBins - 1, Math.floor((d / maxRange) * numBins));
+          poisH[b]++;
+        }
+
+        let maxBin = 1;
+        for (let i = 0; i < numBins; i++) {
+          if (randH[i] > maxBin) maxBin = randH[i];
+          if (poisH[i] > maxBin) maxBin = poisH[i];
+        }
+
+        nnStats = { randHist: randH, poisHist: poisH, randMin: rRes.minDist, poisMin: pRes.minDist, maxBinVal: maxBin, maxRange };
+
+        document.getElementById('statCount').textContent = String(poissonSamples.length);
+        document.getElementById('statActive').textContent = String(activeList.length);
+        document.getElementById('statRandMin').textContent = randomSamples.length > 1 ? `${rRes.minDist.toFixed(1)} px` : '--';
+        document.getElementById('statPoisMin').textContent = poissonSamples.length > 1 ? `${pRes.minDist.toFixed(1)} px` : '--';
+      }
+
+      // ============ Pointer Events 縮放與平移 ============
+      const activePointers = new Map();
+      let pointerDownInfo = null;
+      let lastPinchDist = 0;
+      let lastPinchCenter = null;
+
+      function clearPointers() {
+        activePointers.clear();
+        pointerDownInfo = null;
+        lastPinchDist = 0;
+        lastPinchCenter = null;
+        canvas.classList.remove('dragging');
+      }
+
+      function getPinchMetrics() {
+        const pts = Array.from(activePointers.values());
+        return {
+          dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+          cx: (pts[0].x + pts[1].x) * 0.5,
+          cy: (pts[0].y + pts[1].y) * 0.5
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        soundEngine.unlock();
+        viewport.resetting = false;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          pointerDownInfo = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          pointerDownInfo = null;
+          const m = getPinchMetrics();
+          lastPinchDist = m.dist;
+          lastPinchCenter = { x: m.cx, y: m.cy };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          const m = getPinchMetrics();
+          if (lastPinchCenter && lastPinchDist > 1) {
+            viewport.x += m.cx - lastPinchCenter.x;
+            viewport.y += m.cy - lastPinchCenter.y;
+            const worldBefore = screenToWorld(m.cx, m.cy);
+            const factor = m.dist / lastPinchDist;
+            viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+            const screenAfter = worldToScreen(worldBefore.x, worldBefore.y);
+            viewport.x += m.cx - screenAfter.x;
+            viewport.y += m.cy - screenAfter.y;
+          }
+          lastPinchDist = m.dist;
+          lastPinchCenter = { x: m.cx, y: m.cy };
+          markExplored();
+          return;
+        }
+
+        if (activePointers.size === 1 && pointerDownInfo && pointerDownInfo.id === e.pointerId) {
+          viewport.x += e.clientX - pointerDownInfo.lastX;
+          viewport.y += e.clientY - pointerDownInfo.lastY;
+          pointerDownInfo.lastX = e.clientX;
+          pointerDownInfo.lastY = e.clientY;
+          markExplored();
+        }
+      });
+
+      function onPointerEnd(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = 0;
+          lastPinchCenter = null;
+        }
+        if (activePointers.size === 0) {
+          pointerDownInfo = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+
+      canvas.addEventListener('pointerup', onPointerEnd);
+      canvas.addEventListener('pointercancel', onPointerEnd);
+      canvas.addEventListener('dblclick', (e) => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        viewport.resetting = false;
+        const factor = Math.exp(-e.deltaY * 0.0014);
+        const worldBefore = screenToWorld(e.clientX, e.clientY);
+        viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+        const screenAfter = worldToScreen(worldBefore.x, worldBefore.y);
+        viewport.x += e.clientX - screenAfter.x;
+        viewport.y += e.clientY - screenAfter.y;
+        markExplored();
+      }, { passive: false });
+
+      // ============ 繪製輔助與主迴圈 ============
+      function drawFloralMotif(wx, wy, pt, size) {
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.rotate(pt.rot);
+        const r = size * pt.scale;
+        // 葉片
+        ctx.fillStyle = isLightBg ? '#15803d' : '#22c55e';
+        ctx.beginPath();
+        ctx.ellipse(r * 0.72, r * 0.55, r * 0.45, r * 0.2, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 花瓣
+        ctx.fillStyle = pt.color;
+        for (let i = 0; i < pt.petals; i++) {
+          const ang = (i / pt.petals) * Math.PI * 2;
+          const px = Math.cos(ang) * r * 0.52;
+          const py = Math.sin(ang) * r * 0.52;
+          ctx.beginPath();
+          ctx.ellipse(px, py, r * 0.42, r * 0.28, ang, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // 花芯
+        ctx.fillStyle = isLightBg ? '#fef08a' : '#fde047';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function update(dt) {
+        if (viewport.resetting) {
+          const t = 1 - Math.exp(-12 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * t;
+          viewport.y += (viewport.targetY - viewport.y) * t;
+          viewport.scale += (viewport.targetScale - viewport.scale) * t;
+          if (
+            Math.abs(viewport.x - viewport.targetX) < 0.25 &&
+            Math.abs(viewport.y - viewport.targetY) < 0.25 &&
+            Math.abs(viewport.scale - viewport.targetScale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+
+        if (autoRunning && activeList.length > 0) {
+          autoAcc += dt * animSpeed;
+          while (autoAcc >= 1 && activeList.length > 0) {
+            autoAcc -= 1;
+            stepBridson(true);
+          }
+        }
+        if (lastProbe) lastProbe.age += dt;
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.setTransform(
+          dpr * viewport.scale, 0, 0,
+          dpr * viewport.scale,
+          dpr * (viewW * 0.5 + viewport.x),
+          dpr * (viewH * 0.5 + viewport.y)
+        );
+
+        const topOffset = showHistogram ? -54 : 0;
+        const leftX = -BOX_SIZE - PANEL_GAP * 0.5;
+        const rightX = PANEL_GAP * 0.5;
+        const topY = -BOX_SIZE * 0.5 + topOffset;
+
+        const boxFill = isLightBg ? '#ebe5d5' : '#0f172a';
+        const boxStroke = isLightBg ? 'rgba(15, 23, 42, 0.35)' : 'rgba(148, 163, 184, 0.35)';
+        const titleColor = isLightBg ? '#0f172a' : '#f1f5f9';
+        const subColor = isLightBg ? '#475569' : '#94a3b8';
+
+        // 繪製左右兩框底板
+        ctx.fillStyle = boxFill;
+        ctx.fillRect(leftX, topY, BOX_SIZE, BOX_SIZE);
+        ctx.fillRect(rightX, topY, BOX_SIZE, BOX_SIZE);
+
+        // 右框 Bridson 加速網格線
+        if (showAnnotations) {
+          ctx.save();
+          ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.08)' : 'rgba(56, 189, 248, 0.09)';
+          ctx.lineWidth = 0.8 / viewport.scale;
+          ctx.beginPath();
+          for (let c = 1; c < gridCols; c++) {
+            const gx = rightX + c * cellSize;
+            ctx.moveTo(gx, topY);
+            ctx.lineTo(gx, topY + BOX_SIZE);
+          }
+          for (let r = 1; r < gridRows; r++) {
+            const gy = topY + r * cellSize;
+            ctx.moveTo(rightX, gy);
+            ctx.lineTo(rightX + BOX_SIZE, gy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // ============ 左欄：純隨機撒點 ============
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(leftX, topY, BOX_SIZE, BOX_SIZE);
+        ctx.clip();
+
+        // 排斥圓圈與過近碰撞連線
+        if (showRings) {
+          const r2 = minRadius * minRadius;
+          ctx.strokeStyle = isLightBg ? 'rgba(225, 29, 72, 0.35)' : 'rgba(251, 113, 133, 0.42)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          for (let i = 0; i < randomSamples.length; i++) {
+            for (let j = i + 1; j < randomSamples.length; j++) {
+              const dx = randomSamples[i].x - randomSamples[j].x;
+              const dy = randomSamples[i].y - randomSamples[j].y;
+              if (dx * dx + dy * dy < r2) {
+                ctx.moveTo(leftX + randomSamples[i].x, topY + randomSamples[i].y);
+                ctx.lineTo(leftX + randomSamples[j].x, topY + randomSamples[j].y);
+              }
+            }
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = isLightBg ? 'rgba(100, 116, 139, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+          ctx.setLineDash([3, 3]);
+          for (const pt of randomSamples) {
+            ctx.beginPath();
+            ctx.arc(leftX + pt.x, topY + pt.y, minRadius * 0.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
+
+        for (const pt of randomSamples) {
+          if (motifMode === 'floral') {
+            drawFloralMotif(leftX + pt.x, topY + pt.y, pt, Math.max(6.5, minRadius * 0.36));
+          } else {
+            ctx.fillStyle = isLightBg ? '#334155' : '#cbd5e1';
+            ctx.beginPath();
+            ctx.arc(leftX + pt.x, topY + pt.y, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // ============ 右欄：泊松圓盤採樣 ============
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rightX, topY, BOX_SIZE, BOX_SIZE);
+        ctx.clip();
+
+        const activeSet = new Set(activeList);
+
+        if (showRings) {
+          ctx.strokeStyle = isLightBg ? 'rgba(2, 132, 199, 0.34)' : 'rgba(56, 189, 248, 0.28)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          for (const pt of poissonSamples) {
+            ctx.beginPath();
+            ctx.arc(rightX + pt.x, topY + pt.y, minRadius * 0.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
+
+        // 繪製最近一次 Bridson 投射過程（活躍點 [r, 2r] 環帶與候選點淘汰線）
+        if (lastProbe && showAnnotations) {
+          const op = poissonSamples[lastProbe.originIdx];
+          if (op) {
+            const ox = rightX + op.x;
+            const oy = topY + op.y;
+
+            // [r, 2r] 環帶底色
+            ctx.fillStyle = isLightBg ? 'rgba(217, 119, 6, 0.08)' : 'rgba(245, 158, 11, 0.09)';
+            ctx.beginPath();
+            ctx.arc(ox, oy, minRadius * 2, 0, Math.PI * 2);
+            ctx.arc(ox, oy, minRadius, 0, Math.PI * 2, true);
+            ctx.fill();
+
+            ctx.strokeStyle = isLightBg ? 'rgba(217, 119, 6, 0.55)' : 'rgba(245, 158, 11, 0.55)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.arc(ox, oy, minRadius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(ox, oy, minRadius * 2, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 繪製測試候選點
+            for (const c of lastProbe.candidates) {
+              const cx = rightX + c.x;
+              const cy = topY + c.y;
+              if (c.ok) {
+                ctx.strokeStyle = '#34d399';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+                ctx.stroke();
+              } else {
+                if (c.blockerIdx >= 0) {
+                  const bp = poissonSamples[c.blockerIdx];
+                  ctx.strokeStyle = 'rgba(251, 113, 133, 0.45)';
+                  ctx.lineWidth = 0.9;
+                  ctx.beginPath();
+                  ctx.moveTo(cx, cy);
+                  ctx.lineTo(rightX + bp.x, topY + bp.y);
+                  ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.moveTo(cx - 2.4, cy - 2.4);
+                ctx.lineTo(cx + 2.4, cy + 2.4);
+                ctx.moveTo(cx + 2.4, cy - 2.4);
+                ctx.lineTo(cx - 2.4, cy + 2.4);
+                ctx.stroke();
+              }
+            }
+          }
+        }
+
+        for (let i = 0; i < poissonSamples.length; i++) {
+          const pt = poissonSamples[i];
+          const px = rightX + pt.x;
+          const py = topY + pt.y;
+          const isAct = activeSet.has(i);
+          if (motifMode === 'floral') {
+            drawFloralMotif(px, py, pt, Math.max(6.5, minRadius * 0.36));
+            if (isAct && showAnnotations) {
+              ctx.strokeStyle = '#fb7185';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.arc(px, py, minRadius * 0.46, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else {
+            ctx.fillStyle = isAct ? '#fb7185' : (isLightBg ? '#0284c7' : '#38bdf8');
+            ctx.beginPath();
+            ctx.arc(px, py, isAct ? 4.2 : 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // 框線與標題
+        ctx.strokeStyle = boxStroke;
+        ctx.lineWidth = 1.6 / viewport.scale;
+        ctx.strokeRect(leftX, topY, BOX_SIZE, BOX_SIZE);
+        ctx.strokeRect(rightX, topY, BOX_SIZE, BOX_SIZE);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = titleColor;
+        ctx.font = '700 13px sans-serif';
+        ctx.fillText(`純隨機撒點（${randomSamples.length} 點）`, leftX + BOX_SIZE * 0.5, topY - 22);
+        ctx.fillText(`泊松圓盤採樣（${poissonSamples.length} 點）`, rightX + BOX_SIZE * 0.5, topY - 22);
+
+        ctx.fillStyle = subColor;
+        ctx.font = '500 11px sans-serif';
+        ctx.fillText('易產生聚團重疊與大塊空白', leftX + BOX_SIZE * 0.5, topY - 7);
+        ctx.fillText(`保證任意兩點距離 >= r (${minRadius}px)`, rightX + BOX_SIZE * 0.5, topY - 7);
+
+        // ============ 最鄰近距離分佈長條圖 ============
+        if (showHistogram) {
+          const histW = BOX_SIZE * 2 + PANEL_GAP;
+          const histH = 88;
+          const histX = leftX;
+          const histY = topY + BOX_SIZE + 26;
+
+          ctx.fillStyle = isLightBg ? 'rgba(235, 229, 213, 0.85)' : 'rgba(15, 23, 42, 0.82)';
+          ctx.fillRect(histX, histY, histW, histH);
+          ctx.strokeStyle = boxStroke;
+          ctx.lineWidth = 1.2 / viewport.scale;
+          ctx.strokeRect(histX, histY, histW, histH);
+
+          const padL = 34;
+          const padR = 16;
+          const padT = 22;
+          const padB = 18;
+          const plotW = histW - padL - padR;
+          const plotH = histH - padT - padB;
+          const bins = nnStats.randHist.length;
+          const binW = plotW / bins;
+
+          for (let i = 0; i < bins; i++) {
+            const x0 = histX + padL + i * binW;
+            const hRand = (nnStats.randHist[i] / nnStats.maxBinVal) * plotH;
+            const hPois = (nnStats.poisHist[i] / nnStats.maxBinVal) * plotH;
+
+            ctx.fillStyle = isLightBg ? 'rgba(100, 116, 139, 0.55)' : 'rgba(148, 163, 184, 0.45)';
+            ctx.fillRect(x0 + 1, histY + padT + plotH - hRand, binW * 0.45, hRand);
+
+            ctx.fillStyle = isLightBg ? 'rgba(2, 132, 199, 0.85)' : 'rgba(56, 189, 248, 0.85)';
+            ctx.fillRect(x0 + binW * 0.48, histY + padT + plotH - hPois, binW * 0.45, hPois);
+          }
+
+          // x = r 警戒線
+          const rLineX = histX + padL + (minRadius / nnStats.maxRange) * plotW;
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.moveTo(rLineX, histY + padT);
+          ctx.lineTo(rLineX, histY + padT + plotH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = titleColor;
+          ctx.font = '700 11px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('最鄰近距離分佈長條圖（灰：純隨機｜藍：泊松）', histX + 10, histY + 14);
+
+          ctx.fillStyle = '#fb7185';
+          ctx.textAlign = 'left';
+          ctx.fillText('r', rLineX + 3, histY + padT + 9);
+
+          ctx.fillStyle = subColor;
+          ctx.font = '500 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('0', histX + padL, histY + histH - 5);
+          ctx.fillText(`${(minRadius * 2).toFixed(0)}px (2r)`, histX + padL + (minRadius * 2 / nnStats.maxRange) * plotW, histY + histH - 5);
+        }
+      }
+
+      // ============ UI 控制綁定 ============
+      function syncAutoBtn() {
+        const btn = document.getElementById('autoBtn');
+        btn.classList.toggle('active', autoRunning);
+        btn.textContent = autoRunning ? '暫停演化' : '繼續自動演化';
+      }
+
+      document.getElementById('stepBtn').addEventListener('click', () => {
+        autoRunning = false;
+        syncAutoBtn();
+        stepBridson(true);
+        markExplored();
+      });
+
+      document.getElementById('autoBtn').addEventListener('click', () => {
+        if (activeList.length === 0) initSimulation();
+        autoRunning = !autoRunning;
+        syncAutoBtn();
+        soundEngine.playTone(autoRunning ? 620 : 420, 0.06, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('instantBtn').addEventListener('click', () => {
+        runInstant();
+        markExplored();
+      });
+
+      document.getElementById('resetSimBtn').addEventListener('click', () => {
+        initSimulation();
+        autoRunning = true;
+        syncAutoBtn();
+        soundEngine.playTone(580, 0.07, 'triangle', 0.04);
+        markExplored();
+      });
+
+      const rSlider = document.getElementById('rSlider');
+      rSlider.addEventListener('input', () => {
+        minRadius = Number(rSlider.value);
+        document.getElementById('rVal').textContent = `${minRadius} px`;
+        initSimulation();
+        markExplored();
+      });
+
+      const kSlider = document.getElementById('kSlider');
+      kSlider.addEventListener('input', () => {
+        candK = Number(kSlider.value);
+        document.getElementById('kVal').textContent = `${candK} 次`;
+        markExplored();
+      });
+
+      const speedSlider = document.getElementById('speedSlider');
+      speedSlider.addEventListener('input', () => {
+        animSpeed = Number(speedSlider.value);
+        document.getElementById('speedVal').textContent = `${animSpeed} 步/秒`;
+        markExplored();
+      });
+
+      document.getElementById('ringsBtn').addEventListener('click', (e) => {
+        showRings = !showRings;
+        e.currentTarget.classList.toggle('active', showRings);
+        soundEngine.playTone(540, 0.05, 'sine', 0.035);
+        markExplored();
+      });
+
+      document.getElementById('histBtn').addEventListener('click', (e) => {
+        showHistogram = !showHistogram;
+        e.currentTarget.classList.toggle('active', showHistogram);
+        soundEngine.playTone(540, 0.05, 'sine', 0.035);
+        markExplored();
+      });
+
+      document.getElementById('motifBtn').addEventListener('click', (e) => {
+        motifMode = motifMode === 'dots' ? 'floral' : 'dots';
+        e.currentTarget.classList.toggle('active', motifMode === 'floral');
+        e.currentTarget.textContent = motifMode === 'floral' ? '圖元：小碎花布料' : '圖元：幾何圓點';
+        soundEngine.playTone(660, 0.06, 'triangle', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('soundBtn').addEventListener('click', (e) => {
+        soundEngine.enabled = !soundEngine.enabled;
+        e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+        if (soundEngine.enabled) soundEngine.playTone(660, 0.06, 'sine', 0.04);
+      });
+
+      document.getElementById('annotBtn').addEventListener('click', (e) => {
+        showAnnotations = !showAnnotations;
+        e.currentTarget.classList.toggle('is-active', showAnnotations);
+        soundEngine.playTone(520, 0.05, 'sine', 0.035);
+        markExplored();
+      });
+
+      document.getElementById('themeBtn').addEventListener('click', (e) => {
+        isLightBg = !isLightBg;
+        e.currentTarget.classList.toggle('is-active', isLightBg);
+        e.currentTarget.querySelector('span').textContent = isLightBg ? '深色底' : '淺色底';
+        document.body.style.background = isLightBg ? '#f6f3eb' : '#09101d';
+        soundEngine.playTone(560, 0.05, 'sine', 0.035);
+        markExplored();
+      });
+
+      document.getElementById('resetViewBtn').addEventListener('click', resetView);
+
+      document.getElementById('exportBtn').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      });
+
+      const sidePanel = document.getElementById('sidePanel');
+      const panelToggleBtn = document.getElementById('panelToggleBtn');
+      panelToggleBtn.addEventListener('click', () => {
+        sidePanel.classList.toggle('collapsed');
+        panelToggleBtn.textContent = sidePanel.classList.contains('collapsed') ? '展開' : '收合';
+      });
+      if (window.innerWidth < 768) {
+        sidePanel.classList.add('collapsed');
+        panelToggleBtn.textContent = '展開';
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+      initExplored();
+      initSimulation();
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

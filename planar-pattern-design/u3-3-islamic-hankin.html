@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>3-3 伊斯蘭幾何：多邊形接觸法｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.88);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 30px; height: 30px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(375px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.58);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.78);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.3); border-color: var(--accent); color: #ffffff; }
+    .slider-row { display: flex; flex-direction: column; gap: 3px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong {
+      display: block;
+      font-size: 13px;
+      color: #f8fafc;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .info-text { font-size: 12px; line-height: 1.55; color: #cbd5e1; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 405px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12,2 20.6,7 20.6,17 12,22 3.4,17 3.4,7" stroke="#fb7185" stroke-dasharray="2 1.5"/>
+            <polygon points="12,4.5 14,9 18.5,8.2 16,12 18.5,15.8 14,15 12,19.5 10,15 5.5,15.8 8,12 5.5,8.2 10,9" stroke="#38bdf8" fill="rgba(56,189,248,0.2)"/>
+            <circle cx="12" cy="12" r="2" fill="#f59e0b" stroke="none"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>3-3 伊斯蘭幾何：多邊形接觸法</h1>
+            <span id="exploredBadge" class="explored-badge">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <div class="nav-links">
+            <a class="nav-link" href="index.html#ch3">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+              總覽
+            </a>
+            <a class="nav-link" href="u3-2-owen-jones-grammar.html">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+              3-2 歐文・瓊斯文法
+            </a>
+            <a class="nav-link" href="u3-4-islamic-girih.html">
+              3-4 Girih 五種磚系統
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button id="btnResetView" class="tool-btn" type="button" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+          重置視角
+        </button>
+        <button id="btnTheme" class="tool-btn" type="button" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          深淺底色
+        </button>
+        <button id="btnAnnot" class="tool-btn is-active" type="button" title="顯示或隱藏輔助標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          標註
+        </button>
+        <button id="btnSound" class="tool-btn is-active" type="button" title="切換音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          音效
+        </button>
+        <button id="btnExport" class="tool-btn is-primary" type="button" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          匯出 PNG
+        </button>
+      </div>
+    </div>
+
+    <aside id="sidePanel" class="side-panel">
+      <div class="panel-header">
+        <span class="panel-title">Hankin 接觸射線參數面板</span>
+        <button id="btnPanelToggle" class="panel-toggle-btn" type="button">收合</button>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-section">
+          <div class="ctrl-label">底層多邊形鑲嵌網格</div>
+          <div class="btn-group">
+            <button class="chip-btn" type="button" data-grid="square">正方形 (p4m)</button>
+            <button class="chip-btn" type="button" data-grid="hex">正六邊形 (p6m)</button>
+            <button class="chip-btn" type="button" data-grid="tri">正三角形</button>
+            <button class="chip-btn active" type="button" data-grid="488">阿基米德 4.8.8</button>
+          </div>
+          <div class="btn-group">
+            <button id="btnRedGrid" class="chip-btn active" type="button">紅線多邊形輔助骨架</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">接觸射線角與交點階數</div>
+          <div class="slider-row">
+            <div class="slider-head"><span>接觸射線角 (theta)</span><strong id="angleVal">67.5 deg</strong></div>
+            <input id="angleSlider" type="range" min="15" max="80" step="0.5" value="67.5">
+          </div>
+          <div class="btn-group">
+            <button class="chip-btn" type="button" data-angle="30">30 deg</button>
+            <button class="chip-btn" type="button" data-angle="45">45 deg</button>
+            <button class="chip-btn" type="button" data-angle="60">60 deg</button>
+            <button class="chip-btn active" type="button" data-angle="67.5">67.5 deg</button>
+          </div>
+          <div class="ctrl-label" style="margin-top:4px;">星芒交點階數（射線求交裁剪深度）</div>
+          <div class="btn-group">
+            <button class="chip-btn active" type="button" data-order="1">八角星 (一階)</button>
+            <button class="chip-btn" type="button" data-order="2">十二角星 (二階)</button>
+            <button class="chip-btn" type="button" data-order="3">十六角玫瑰星</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">雙層交織彩帶與釉彩配色</div>
+          <div class="slider-row">
+            <div class="slider-head"><span>交織彩帶寬度</span><strong id="strapVal">5.5 px</strong></div>
+            <input id="strapSlider" type="range" min="2" max="12" step="0.5" value="5.5">
+          </div>
+          <div class="btn-group">
+            <button class="chip-btn active" type="button" data-pal="lapis">青金石藍</button>
+            <button class="chip-btn" type="button" data-pal="turquoise">綠松石</button>
+            <button class="chip-btn" type="button" data-pal="gold">泥金</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-box">多邊形數<strong id="statPolys">0</strong></div>
+            <div class="stat-box">裁剪射線段<strong id="statSegs">0</strong></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill">單指／左鍵拖曳平移・雙指捏合或滾輪縮放・拖動接觸射線角即時運算所有多邊形內部射線求交</div>
+  </div>
+
+  <script>
+    const UNIT_ID = 'u3-3';
+    const PROGRESS_KEY = 'planar_pattern_explored_v1';
+    let exploredMarked = false;
+    function markExplored() {
+      if (exploredMarked) return;
+      exploredMarked = true;
+      try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        const data = raw ? JSON.parse(raw) : {};
+        data[UNIT_ID] = true;
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+      } catch (e) {}
+      const badge = document.getElementById('exploredBadge');
+      if (badge) badge.classList.add('is-done');
+    }
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      if (raw && JSON.parse(raw)[UNIT_ID]) {
+        exploredMarked = true;
+        document.getElementById('exploredBadge').classList.add('is-done');
+      }
+    } catch (e) {}
+
+    const soundEngine = {
+      ctx: null,
+      enabled: true,
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+      playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.04) {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+    };
+
+    const PALETTES = {
+      lapis: {
+        bgFill: '#0e244c',
+        bgAlt: '#15346b',
+        starFill: '#b8860b',
+        ribbon: '#f8fafc',
+        grout: '#071126',
+        lightBgFill: '#1e3a8a',
+        lightStarFill: '#d97706',
+        lightRibbon: '#ffffff'
+      },
+      turquoise: {
+        bgFill: '#0b3b42',
+        bgAlt: '#0e5259',
+        starFill: '#0d9488',
+        ribbon: '#f0fdfa',
+        grout: '#042024',
+        lightBgFill: '#0f766e',
+        lightStarFill: '#059669',
+        lightRibbon: '#ffffff'
+      },
+      gold: {
+        bgFill: '#1c1917',
+        bgAlt: '#292524',
+        starFill: '#92400e',
+        ribbon: '#fbbf24',
+        grout: '#0c0a09',
+        lightBgFill: '#451a03',
+        lightStarFill: '#b45309',
+        lightRibbon: '#fef3c7'
+      }
+    };
+
+    const state = {
+      grid: '488', // 'square' | 'hex' | 'tri' | '488'
+      thetaDeg: 67.5,
+      order: 1, // 1 | 2 | 3 (rosette)
+      strapWidth: 5.5,
+      palette: 'lapis',
+      showRedGrid: true,
+      showAnnotations: true,
+      isLightBg: false
+    };
+
+    // 幾何 Cache（僅在網格、角度、階數變更時重新計算精確射線求交）
+    let cachedPolys = [];
+    let cachedSegments = [];
+    let cachedCrossings = [];
+
+    function rayRayHit(p1, d1, p2, d2) {
+      const det = d1.x * d2.y - d1.y * d2.x;
+      if (Math.abs(det) < 1e-6) return null;
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const t1 = (dx * d2.y - dy * d2.x) / det;
+      const t2 = (dx * d1.y - dy * d1.x) / det;
+      if (t1 > 1e-3 && t2 > 1e-3) {
+        return { t1, t2, x: p1.x + t1 * d1.x, y: p1.y + t1 * d1.y };
+      }
+      return null;
+    }
+
+    function raySegExit(p, d, a, b) {
+      const s = { x: b.x - a.x, y: b.y - a.y };
+      const det = d.x * s.y - d.y * s.x;
+      if (Math.abs(det) < 1e-7) return Infinity;
+      const dx = a.x - p.x;
+      const dy = a.y - p.y;
+      const t = (dx * s.y - dy * s.x) / det;
+      const u = (dx * d.y - dy * d.x) / det;
+      if (t > 1e-3 && u >= -1e-4 && u <= 1 + 1e-4) return t;
+      return Infinity;
+    }
+
+    function buildBasePolygons() {
+      const polys = [];
+      if (state.grid === 'square') {
+        const S = 110;
+        for (let r = -4; r <= 4; r++) {
+          for (let c = -4; c <= 4; c++) {
+            const x = c * S, y = r * S;
+            polys.push({
+              kind: 'sq',
+              cx: x + S * 0.5, cy: y + S * 0.5,
+              pts: [{ x, y }, { x: x + S, y }, { x: x + S, y: y + S }, { x, y: y + S }]
+            });
+          }
+        }
+      } else if (state.grid === 'hex') {
+        const R = 74;
+        const dx = 1.5 * R;
+        const dy = Math.sqrt(3) * R;
+        for (let c = -4; c <= 4; c++) {
+          for (let r = -4; r <= 4; r++) {
+            const cx = c * dx;
+            const cy = r * dy + ((c & 1) ? dy * 0.5 : 0);
+            const pts = [];
+            for (let i = 0; i < 6; i++) {
+              const a = (i * Math.PI) / 3;
+              pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) });
+            }
+            polys.push({ kind: 'hex', cx, cy, pts });
+          }
+        }
+      } else if (state.grid === 'tri') {
+        const S = 104;
+        const h = S * Math.sqrt(3) / 2;
+        for (let r = -4; r <= 4; r++) {
+          for (let c = -5; c <= 5; c++) {
+            const x0 = c * (S * 0.5);
+            const y0 = r * h;
+            const up = ((r + c) % 2 + 2) % 2 === 0;
+            const pts = up
+              ? [{ x: x0, y: y0 + h }, { x: x0 + S * 0.5, y: y0 }, { x: x0 - S * 0.5, y: y0 }]
+              : [{ x: x0, y: y0 }, { x: x0 + S * 0.5, y: y0 + h }, { x: x0 - S * 0.5, y: y0 + h }];
+            const cx = (pts[0].x + pts[1].x + pts[2].x) / 3;
+            const cy = (pts[0].y + pts[1].y + pts[2].y) / 3;
+            polys.push({ kind: 'tri', cx, cy, pts });
+          }
+        }
+      } else {
+        // 阿基米德 4.8.8：正八邊形＋傾斜正方形
+        const s = 66;
+        const apothem = s * 0.5 * (1 + Math.SQRT2);
+        const step = apothem * 2;
+        const r8 = s / (2 * Math.sin(Math.PI / 8));
+        for (let r = -3; r <= 3; r++) {
+          for (let c = -3; c <= 3; c++) {
+            const cx = c * step;
+            const cy = r * step;
+            const oct = [];
+            for (let i = 0; i < 8; i++) {
+              const a = (i * Math.PI) / 4 + Math.PI / 8;
+              oct.push({ x: cx + r8 * Math.cos(a), y: cy + r8 * Math.sin(a) });
+            }
+            polys.push({ kind: 'oct', cx, cy, pts: oct });
+
+            // 每個八角方塊右下角的 45° 傾斜正方形
+            if (r < 3 && c < 3) {
+              const scx = cx + apothem;
+              const scy = cy + apothem;
+              const diag = s / Math.SQRT2;
+              polys.push({
+                kind: 'sq45',
+                cx: scx, cy: scy,
+                pts: [
+                  { x: scx + diag, y: scy },
+                  { x: scx, y: scy + diag },
+                  { x: scx - diag, y: scy },
+                  { x: scx, y: scy - diag }
+                ]
+              });
+            }
+          }
+        }
+      }
+      return polys;
+    }
+
+    function solveHankinForPolygon(poly, thetaRad, orderMode) {
+      const pts = poly.pts;
+      const K = pts.length;
+      const rays = [];
+
+      for (let i = 0; i < K; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % K];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const ex = b.x - a.x, ey = b.y - a.y;
+        const elen = Math.hypot(ex, ey);
+        const tx = ex / elen, ty = ey / elen;
+        let nx = -ty, ny = tx;
+        if ((poly.cx - mx) * nx + (poly.cy - my) * ny < 0) {
+          nx = -nx; ny = -ny;
+        }
+        const cosT = Math.cos(thetaRad);
+        const sinT = Math.sin(thetaRad);
+        rays.push({
+          edgeIdx: i, side: 1, isSecondary: false,
+          o: { x: mx, y: my },
+          d: { x: cosT * tx + sinT * nx, y: cosT * ty + sinT * ny }
+        });
+        rays.push({
+          edgeIdx: i, side: -1, isSecondary: false,
+          o: { x: mx, y: my },
+          d: { x: -cosT * tx + sinT * nx, y: -cosT * ty + sinT * ny }
+        });
+      }
+
+      const clipRayAgainstList = (ray, targetRays, hitDepth) => {
+        let tExit = Infinity;
+        for (let i = 0; i < K; i++) {
+          if (i === ray.edgeIdx) continue;
+          const te = raySegExit(ray.o, ray.d, pts[i], pts[(i + 1) % K]);
+          if (te < tExit) tExit = te;
+        }
+        const hits = [];
+        for (const other of targetRays) {
+          if (other === ray) continue;
+          if (other.edgeIdx === ray.edgeIdx && !other.isSecondary && !ray.isSecondary) continue;
+          const h = rayRayHit(ray.o, ray.d, other.o, other.d);
+          if (h && h.t1 <= tExit + 0.5) {
+            hits.push(h);
+          }
+        }
+        hits.sort((u, v) => u.t1 - v.t1);
+        const uniqueHits = [];
+        for (const h of hits) {
+          if (uniqueHits.length === 0 || h.t1 - uniqueHits[uniqueHits.length - 1].t1 > 0.8) {
+            uniqueHits.push(h);
+          }
+        }
+        if (uniqueHits.length === 0) {
+          const endT = isFinite(tExit) ? tExit : 40;
+          return { x1: ray.o.x, y1: ray.o.y, x2: ray.o.x + ray.d.x * endT, y2: ray.o.y + ray.d.y * endT, side: ray.side, hits: [] };
+        }
+        const pickIdx = Math.min(hitDepth - 1, uniqueHits.length - 1);
+        const target = uniqueHits[pickIdx];
+        return {
+          x1: ray.o.x, y1: ray.o.y, x2: target.x, y2: target.y,
+          side: ray.side,
+          hits: uniqueHits.slice(0, pickIdx + 1)
+        };
+      };
+
+      const depth = orderMode === 1 ? 1 : (K >= 6 ? 2 : 1);
+      const segs = rays.map(r => clipRayAgainstList(r, rays, depth));
+
+      // 若為十六角玫瑰星（orderMode === 3），針對邊數 >= 6 的主多邊形追加第二層花瓣切角射線
+      if (orderMode === 3 && K >= 6) {
+        const theta2 = Math.max(12 * Math.PI / 180, thetaRad - 22 * Math.PI / 180);
+        const cos2 = Math.cos(theta2), sin2 = Math.sin(theta2);
+        const secRays = [];
+        for (let i = 0; i < K; i++) {
+          const a = pts[i], b = pts[(i + 1) % K];
+          const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5;
+          const ex = b.x - a.x, ey = b.y - a.y;
+          const elen = Math.hypot(ex, ey);
+          const tx = ex / elen, ty = ey / elen;
+          let nx = -ty, ny = tx;
+          if ((poly.cx - mx) * nx + (poly.cy - my) * ny < 0) { nx = -nx; ny = -ny; }
+          secRays.push({ edgeIdx: i, side: 1, isSecondary: true, o: { x: mx, y: my }, d: { x: cos2 * tx + sin2 * nx, y: cos2 * ty + sin2 * ny } });
+          secRays.push({ edgeIdx: i, side: -1, isSecondary: true, o: { x: mx, y: my }, d: { x: -cos2 * tx + sin2 * nx, y: -cos2 * ty + sin2 * ny } });
+        }
+        for (const sr of secRays) {
+          segs.push(clipRayAgainstList(sr, rays, 1));
+        }
+      }
+
+      // 找出多邊形內線段交點供雙層 Over-Under 編織渲染
+      const crossings = [];
+      for (let i = 0; i < segs.length; i++) {
+        for (let j = i + 1; j < segs.length; j++) {
+          const s1 = segs[i], s2 = segs[j];
+          // 排除同一中點共起點
+          if (Math.hypot(s1.x1 - s2.x1, s1.y1 - s2.y1) < 1) continue;
+          const d1 = { x: s1.x2 - s1.x1, y: s1.y2 - s1.y1 };
+          const d2 = { x: s2.x2 - s2.x1, y: s2.y2 - s2.y1 };
+          const det = d1.x * d2.y - d1.y * d2.x;
+          if (Math.abs(det) < 1e-4) continue;
+          const dx = s2.x1 - s1.x1, dy = s2.y1 - s1.y1;
+          const u = (dx * d2.y - dy * d2.x) / det;
+          const v = (dx * d1.y - dy * d1.x) / det;
+          if (u > 0.04 && u < 0.96 && v > 0.04 && v < 0.96) {
+            const overSeg = ((i + j) % 2 === 0) ? s1 : s2;
+            crossings.push({
+              x: s1.x1 + u * d1.x,
+              y: s1.y1 + u * d1.y,
+              overSeg
+            });
+          }
+        }
+      }
+
+      return { segs, crossings };
+    }
+
+    function rebuildGeometry() {
+      cachedPolys = buildBasePolygons();
+      cachedSegments = [];
+      cachedCrossings = [];
+      const thetaRad = (state.thetaDeg * Math.PI) / 180;
+      for (const poly of cachedPolys) {
+        const res = solveHankinForPolygon(poly, thetaRad, state.order);
+        cachedSegments.push(...res.segs);
+        cachedCrossings.push(...res.crossings);
+      }
+      document.getElementById('statPolys').textContent = cachedPolys.length;
+      document.getElementById('statSegs').textContent = cachedSegments.length;
+    }
+
+    // UI 事件
+    document.querySelectorAll('.chip-btn[data-grid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.grid = btn.dataset.grid;
+        document.querySelectorAll('.chip-btn[data-grid]').forEach(b => b.classList.toggle('active', b === btn));
+        rebuildGeometry();
+        soundEngine.playTone(540, 0.06, 'triangle', 0.04);
+        markExplored();
+      });
+    });
+
+    document.getElementById('btnRedGrid').addEventListener('click', (e) => {
+      state.showRedGrid = !state.showRedGrid;
+      e.currentTarget.classList.toggle('active', state.showRedGrid);
+      soundEngine.playTone(500, 0.05, 'sine', 0.04);
+      markExplored();
+    });
+
+    const angleSlider = document.getElementById('angleSlider');
+    function setAngle(val) {
+      state.thetaDeg = val;
+      angleSlider.value = val;
+      document.getElementById('angleVal').textContent = val.toFixed(1) + ' deg';
+      document.querySelectorAll('.chip-btn[data-angle]').forEach(b => {
+        b.classList.toggle('active', Math.abs(Number(b.dataset.angle) - val) < 0.1);
+      });
+      rebuildGeometry();
+    }
+    angleSlider.addEventListener('input', () => {
+      setAngle(Number(angleSlider.value));
+      markExplored();
+    });
+    document.querySelectorAll('.chip-btn[data-angle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setAngle(Number(btn.dataset.angle));
+        soundEngine.playTone(620, 0.06, 'sine', 0.045);
+        markExplored();
+      });
+    });
+
+    document.querySelectorAll('.chip-btn[data-order]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.order = Number(btn.dataset.order);
+        document.querySelectorAll('.chip-btn[data-order]').forEach(b => b.classList.toggle('active', b === btn));
+        rebuildGeometry();
+        soundEngine.playTone(580, 0.06, 'triangle', 0.04);
+        markExplored();
+      });
+    });
+
+    const strapSlider = document.getElementById('strapSlider');
+    strapSlider.addEventListener('input', () => {
+      state.strapWidth = Number(strapSlider.value);
+      document.getElementById('strapVal').textContent = state.strapWidth.toFixed(1) + ' px';
+      markExplored();
+    });
+
+    document.querySelectorAll('.chip-btn[data-pal]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.palette = btn.dataset.pal;
+        document.querySelectorAll('.chip-btn[data-pal]').forEach(b => b.classList.toggle('active', b === btn));
+        soundEngine.playTone(660, 0.06, 'sine', 0.04);
+        markExplored();
+      });
+    });
+
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    let viewW = 1280;
+    let viewH = 720;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const viewport = {
+      x: 0, y: 0, scale: 1,
+      targetX: 0, targetY: 0, targetScale: 1,
+      minScale: 0.25, maxScale: 5.0,
+      resetting: false
+    };
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+        y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+      };
+    }
+    function worldToScreen(wx, wy) {
+      return {
+        x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+        y: wy * viewport.scale + viewH * 0.5 + viewport.y
+      };
+    }
+    function resetView() {
+      viewport.targetX = viewW >= 768 ? -135 : 0;
+      viewport.targetY = 0;
+      viewport.targetScale = 1;
+      viewport.resetting = true;
+      soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+    }
+
+    function resizeCanvas() {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      canvas.style.width = viewW + 'px';
+      canvas.style.height = viewH + 'px';
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+    viewport.x = viewW >= 768 ? -135 : 0;
+
+    document.getElementById('btnResetView').addEventListener('click', () => { resetView(); markExplored(); });
+    document.getElementById('btnTheme').addEventListener('click', () => {
+      state.isLightBg = !state.isLightBg;
+      document.body.style.background = state.isLightBg ? '#f6f3eb' : '#09101d';
+      soundEngine.playTone(580, 0.05, 'sine', 0.04);
+      markExplored();
+    });
+    document.getElementById('btnAnnot').addEventListener('click', (e) => {
+      state.showAnnotations = !state.showAnnotations;
+      e.currentTarget.classList.toggle('is-active', state.showAnnotations);
+      soundEngine.playTone(500, 0.05, 'sine', 0.04);
+      markExplored();
+    });
+    document.getElementById('btnSound').addEventListener('click', (e) => {
+      soundEngine.enabled = !soundEngine.enabled;
+      e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+      if (soundEngine.enabled) soundEngine.playTone(640, 0.06, 'sine', 0.04);
+    });
+    document.getElementById('btnExport').addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `${UNIT_ID}-hankin-${state.grid}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      soundEngine.playTone(784, 0.09, 'sine', 0.05);
+      markExplored();
+    });
+
+    const sidePanel = document.getElementById('sidePanel');
+    const btnPanelToggle = document.getElementById('btnPanelToggle');
+    btnPanelToggle.addEventListener('click', () => {
+      const collapsed = sidePanel.classList.toggle('collapsed');
+      btnPanelToggle.textContent = collapsed ? '展開' : '收合';
+    });
+
+    const activePointers = new Map();
+    let prevPinchDist = null;
+    let prevPinchCenter = null;
+
+    function clearPointers() {
+      activePointers.clear();
+      prevPinchDist = null;
+      prevPinchCenter = null;
+      canvas.classList.remove('dragging');
+    }
+    window.addEventListener('blur', clearPointers);
+    canvas.addEventListener('dblclick', e => e.preventDefault());
+
+    canvas.addEventListener('pointerdown', (e) => {
+      soundEngine.unlock();
+      viewport.resetting = false;
+      canvas.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 1) {
+        canvas.classList.add('dragging');
+      } else if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        prevPinchCenter = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+      }
+      markExplored();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      const prev = activePointers.get(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 1) {
+        viewport.x += e.clientX - prev.x;
+        viewport.y += e.clientY - prev.y;
+      } else if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const center = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+        if (prevPinchDist && prevPinchDist > 1 && prevPinchCenter) {
+          viewport.x += center.x - prevPinchCenter.x;
+          viewport.y += center.y - prevPinchCenter.y;
+          const worldCenter = screenToWorld(center.x, center.y);
+          const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * (dist / prevPinchDist)));
+          viewport.scale = nextScale;
+          viewport.x = center.x - viewW * 0.5 - worldCenter.x * nextScale;
+          viewport.y = center.y - viewH * 0.5 - worldCenter.y * nextScale;
+        }
+        prevPinchDist = dist;
+        prevPinchCenter = center;
+      }
+    });
+
+    function onPointerEnd(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) { prevPinchDist = null; prevPinchCenter = null; }
+      if (activePointers.size === 0) canvas.classList.remove('dragging');
+    }
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      viewport.resetting = false;
+      const factor = Math.exp(-e.deltaY * 0.0011);
+      const worldBefore = screenToWorld(e.clientX, e.clientY);
+      const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+      viewport.scale = nextScale;
+      viewport.x = e.clientX - viewW * 0.5 - worldBefore.x * nextScale;
+      viewport.y = e.clientY - viewH * 0.5 - worldBefore.y * nextScale;
+      markExplored();
+    }, { passive: false });
+
+    let lastTs = performance.now();
+    function update(dt) {
+      if (viewport.resetting) {
+        const k = 1 - Math.exp(-dt * 12);
+        viewport.x += (viewport.targetX - viewport.x) * k;
+        viewport.y += (viewport.targetY - viewport.y) * k;
+        viewport.scale += (viewport.targetScale - viewport.scale) * k;
+        if (Math.hypot(viewport.targetX - viewport.x, viewport.targetY - viewport.y) < 0.4 &&
+            Math.abs(viewport.targetScale - viewport.scale) < 0.002) {
+          viewport.x = viewport.targetX;
+          viewport.y = viewport.targetY;
+          viewport.scale = viewport.targetScale;
+          viewport.resetting = false;
+        }
+      }
+    }
+
+    function render() {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = state.isLightBg ? '#f6f3eb' : '#09101d';
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+      ctx.scale(viewport.scale, viewport.scale);
+
+      const pal = PALETTES[state.palette];
+      const bgFill = state.isLightBg ? pal.lightBgFill : pal.bgFill;
+      const starFill = state.isLightBg ? pal.lightStarFill : pal.starFill;
+      const ribbonCol = state.isLightBg ? pal.lightRibbon : pal.ribbon;
+      const groutCol = state.isLightBg ? '#1e293b' : pal.grout;
+
+      // 1. 釉彩底盤填色（中心星芒放射漸層與幾何鑲板）
+      for (const poly of cachedPolys) {
+        ctx.beginPath();
+        poly.pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.closePath();
+        ctx.fillStyle = poly.kind === 'sq45' ? starFill : bgFill;
+        ctx.fill();
+
+        // 多邊形內心星徽釉色（模擬伊斯蘭星盤花心）
+        if (poly.kind !== 'sq45') {
+          const rIn = Math.hypot(poly.pts[0].x - poly.cx, poly.pts[0].y - poly.cy) * 0.42;
+          ctx.beginPath();
+          const K = poly.pts.length;
+          for (let i = 0; i < K * 2; i++) {
+            const a = (i * Math.PI) / K;
+            const rr = (i % 2 === 0) ? rIn : rIn * 0.52;
+            const px = poly.cx + Math.cos(a) * rr;
+            const py = poly.cy + Math.sin(a) * rr;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = starFill;
+          ctx.fill();
+        }
+      }
+
+      // 2. 雙層交織彩帶 Pass 1：全體底槽邊線與彩帶主體
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = groutCol;
+      ctx.lineWidth = state.strapWidth + 3.8;
+      ctx.beginPath();
+      for (const s of cachedSegments) {
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x2, s.y2);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = ribbonCol;
+      ctx.lineWidth = state.strapWidth;
+      ctx.beginPath();
+      for (const s of cachedSegments) {
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x2, s.y2);
+      }
+      ctx.stroke();
+
+      // 3. 雙層交織彩帶 Pass 2：局部裁切圓內覆蓋上方編織條，產生真實上下交織陰影
+      const clipR = state.strapWidth * 1.45;
+      for (const cr of cachedCrossings) {
+        const s = cr.overSeg;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cr.x, cr.y, clipR, 0, Math.PI * 2);
+        ctx.clip();
+
+        ctx.strokeStyle = groutCol;
+        ctx.lineWidth = state.strapWidth + 3.8;
+        ctx.beginPath();
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x2, s.y2);
+        ctx.stroke();
+
+        ctx.strokeStyle = ribbonCol;
+        ctx.lineWidth = state.strapWidth;
+        ctx.beginPath();
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x2, s.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. 紅線多邊形輔助骨架與邊中點標記
+      if (state.showAnnotations && state.showRedGrid) {
+        ctx.save();
+        ctx.strokeStyle = state.isLightBg ? 'rgba(220, 38, 38, 0.85)' : 'rgba(251, 113, 133, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]);
+        for (const poly of cachedPolys) {
+          ctx.beginPath();
+          poly.pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fb7185';
+        for (const poly of cachedPolys) {
+          const K = poly.pts.length;
+          for (let i = 0; i < K; i++) {
+            const a = poly.pts[i], b = poly.pts[(i + 1) % K];
+            ctx.beginPath();
+            ctx.arc((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    function loop(now) {
+      const dt = Math.min((now - lastTs) / 1000, 0.05);
+      lastTs = now;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    rebuildGeometry();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>5-6 圖底反轉與無方向性構圖｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+    #mainCanvas.drawing { cursor: crosshair; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .explored-badge svg { width: 12px; height: 12px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .nav-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+      transition: transform 0.22s ease;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1 1 auto;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.accent-warm { background: rgba(245, 158, 11, 0.22); border-color: rgba(245, 158, 11, 0.58); color: #fde68a; }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong { display: block; font-size: 14px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-box strong.good { color: var(--accent-emerald); }
+    .stat-box strong.warn { color: var(--accent-rose); }
+    .tab-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .hidden { display: none !important; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 390px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="2.5" width="9" height="9" fill="#38bdf8" fill-opacity="0.9"/>
+            <polygon points="11.5,2.5 14.5,2.5 14.5,0.8 17.5,2.5 14.5,5.5 11.5,5.5" fill="#38bdf8"/>
+            <polygon points="11.5,8.5 14.5,11.5 11.5,11.5" fill="#38bdf8"/>
+            <rect x="13" y="13" width="8.5" height="8.5" rx="1.5" stroke="#f59e0b" stroke-width="1.4"/>
+            <polygon points="17.2,14.4 18.8,17.2 15.6,17.2" fill="#f59e0b"/>
+            <polygon points="15.2,19.8 18.4,18.2 17.8,20.8" fill="#34d399"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>5-6 圖底反轉與無方向性構圖</h1>
+            <span class="explored-badge" id="exploredBadge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <div class="nav-links">
+            <a class="nav-link" href="index.html#ch5">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+              章節目錄
+            </a>
+            <a class="nav-link" href="u5-5-visual-alleys.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              5-5 上一單元
+            </a>
+            <a class="nav-link" href="u5-7-roller-printing.html">
+              5-7 下一單元
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button class="tool-btn" id="btnResetView" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          重置視角
+        </button>
+        <button class="tool-btn is-active" id="btnToggleAnnot" title="切換輔助標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg>
+          標註
+        </button>
+        <button class="tool-btn" id="btnToggleBg" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          淺色底
+        </button>
+        <button class="tool-btn is-active" id="btnToggleSound" title="切換音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          音效
+        </button>
+        <button class="tool-btn is-primary" id="btnExportPng" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          匯出 PNG
+        </button>
+      </div>
+    </div>
+
+    <aside class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span class="panel-title">圖底反轉與排版參數</span>
+        <button class="panel-toggle-btn" id="btnPanelToggle">收合</button>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-section">
+          <div class="ctrl-label">實驗分頁切換</div>
+          <div class="tab-bar">
+            <button class="chip-btn active" id="tabFigureGround">圖底反轉實驗</button>
+            <button class="chip-btn" id="tabCutting">裁切耗損模擬</button>
+          </div>
+        </div>
+
+        <div id="fgControls">
+          <div class="ctrl-section">
+            <div class="ctrl-label">正負等價幾何變形</div>
+            <div class="btn-group">
+              <button class="chip-btn active" data-fg-shape="houndstooth">經典千鳥格</button>
+              <button class="chip-btn" data-fg-shape="wave">正負等價波浪磚</button>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head">
+                <span>方格互補變形度 t</span>
+                <strong id="valMorphT">1.00</strong>
+              </div>
+              <input type="range" id="sliderMorphT" min="0" max="1" step="0.01" value="1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head">
+                <span>單元磚尺寸</span>
+                <strong id="valCellSize">72 px</strong>
+              </div>
+              <input type="range" id="sliderCellSize" min="40" max="120" step="2" value="72">
+            </div>
+            <div class="btn-group">
+              <button class="chip-btn accent-warm" id="btnInvertColors">正負色彩瞬間反轉</button>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="ctrl-label">色彩對比組合</div>
+            <div class="btn-group">
+              <button class="chip-btn active" data-palette="ink">墨黑 / 象牙白</button>
+              <button class="chip-btn" data-palette="cobalt">靛藍 / 暖沙</button>
+              <button class="chip-btn" data-palette="crimson">緋紅 / 深灰</button>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="ctrl-label">正負空間 50% : 50% 面積驗證</div>
+            <div class="stat-grid">
+              <div class="stat-box">正空間（圖）面積<strong id="statPosArea" class="good">50.0%</strong></div>
+              <div class="stat-box">負空間（底）面積<strong id="statNegArea" class="good">50.0%</strong></div>
+            </div>
+            <p class="info-text">反對稱邊界位移使每側凸出面積精準等於對側凹入面積，圖形與背景在任意 t 值下皆嚴格維持 1:1 全等互鎖。</p>
+          </div>
+        </div>
+
+        <div id="cutControls" class="hidden">
+          <div class="ctrl-section">
+            <div class="ctrl-label">布料紋樣方向限制</div>
+            <div class="btn-group">
+              <button class="chip-btn active" id="btnDirOneWay">單向限制（不可倒置）</button>
+              <button class="chip-btn" id="btnDirAllOver">360 度無方向（可互鎖）</button>
+            </div>
+            <div class="btn-group">
+              <button class="chip-btn accent-warm" id="btnAutoNest">一鍵緊密排版</button>
+              <button class="chip-btn" id="btnRotate90">旋轉 90 度</button>
+              <button class="chip-btn" id="btnRotate180">旋轉 180 度</button>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="ctrl-label">150 cm 固定幅寬排版統計</div>
+            <div class="stat-grid">
+              <div class="stat-box">所需布長<strong id="statCutLen">0 cm</strong></div>
+              <div class="stat-box">布料利用率<strong id="statUtil">0.0%</strong></div>
+              <div class="stat-box">裁切耗損率<strong id="statWaste">0.0%</strong></div>
+              <div class="stat-box">無方向節省損耗<strong id="statSaved" class="good">基準模式</strong></div>
+            </div>
+            <p class="info-text" id="cutHintText">拖曳裁片於布匹內擺放；切換「360 度無方向」後可旋轉裁片頭尾互鎖，顯著縮短用布長度。</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill" id="hintPill">雙指捏合或滾輪縮放視角；空白處拖曳平移；切換實驗分頁比較圖底等價與裁切利用率</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const UNIT_ID = 'u5-6';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+      let exploredMarked = false;
+
+      function initExploredState() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            const badge = document.getElementById('exploredBadge');
+            if (badge) badge.classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.05) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+
+      function resetView() {
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = viewW < 768 ? 0.72 : 1;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      let isLightBg = false;
+      let showAnnotations = true;
+      let activeTab = 'fg'; // 'fg' | 'cut'
+
+      // ---- Tab 1: Figure-Ground State ----
+      let fgShape = 'houndstooth'; // 'houndstooth' | 'wave'
+      let morphT = 1.0;
+      let cellSize = 72;
+      let inverted = false;
+      let paletteKey = 'ink';
+      const palettes = {
+        ink: { pos: '#111827', neg: '#f5f2ea', posLabel: '墨黑', negLabel: '象牙白' },
+        cobalt: { pos: '#1d4ed8', neg: '#f5e6c8', posLabel: '靛藍', negLabel: '暖沙' },
+        crimson: { pos: '#be123c', neg: '#1e293b', posLabel: '緋紅', negLabel: '深灰' }
+      };
+
+      // Exact 50%:50% antisymmetric tile path for unit square [0, 1] x [0, 1]
+      function buildTilePathPoints(shape, t) {
+        const topPts = [];
+        const rightPts = [];
+        if (shape === 'houndstooth') {
+          const amp = 0.44 * t;
+          // Top edge: (0,0) -> (0.36,0) -> (0.86, -amp) -> (1,0)
+          topPts.push([0, 0], [0.36, 0], [0.86, -amp], [1, 0]);
+          // Right edge: (1,0) -> (1,0.36) -> (1+amp, 0.86) -> (1,1)
+          rightPts.push([1, 0], [1, 0.36], [1 + amp, 0.86], [1, 1]);
+        } else {
+          const steps = 16;
+          const amp = 0.32 * t;
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            topPts.push([u, -amp * Math.sin(2 * Math.PI * u)]);
+          }
+          for (let i = 0; i <= steps; i++) {
+            const v = i / steps;
+            rightPts.push([1 + amp * Math.sin(2 * Math.PI * v), v]);
+          }
+        }
+        const poly = [];
+        for (let i = 0; i < topPts.length; i++) poly.push(topPts[i]);
+        for (let i = 1; i < rightPts.length; i++) poly.push(rightPts[i]);
+        // Bottom edge = Top shifted by (0, +1), traversed right to left
+        for (let i = topPts.length - 2; i >= 0; i--) {
+          poly.push([topPts[i][0], topPts[i][1] + 1]);
+        }
+        // Left edge = Right shifted by (-1, 0), traversed bottom to top
+        for (let i = rightPts.length - 2; i >= 1; i--) {
+          poly.push([rightPts[i][0] - 1, rightPts[i][1]]);
+        }
+        return poly;
+      }
+
+      function computePolygonArea(pts) {
+        let sum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const [x1, y1] = pts[i];
+          const [x2, y2] = pts[(i + 1) % pts.length];
+          sum += x1 * y2 - x2 * y1;
+        }
+        return Math.abs(sum) * 0.5;
+      }
+
+      function updateFgAreaStats() {
+        const poly = buildTilePathPoints(fgShape, morphT);
+        const unitArea = computePolygonArea(poly);
+        // Dark squares occupy half of the checkerboard cells, each with area === unitArea
+        const posPct = (unitArea * 50).toFixed(1);
+        const negPct = (100 - unitArea * 50).toFixed(1);
+        document.getElementById('statPosArea').textContent = `${posPct}%`;
+        document.getElementById('statNegArea').textContent = `${negPct}%`;
+      }
+
+      // ---- Tab 2: Fabric Cutting Simulation State ----
+      const FABRIC_WIDTH_CM = 150;
+      const CM_TO_PX = 2.2;
+      const FABRIC_START_X = -290; // world px
+      const FABRIC_TOP_Y = -(FABRIC_WIDTH_CM * CM_TO_PX) * 0.5;
+      const FABRIC_MAX_LEN_CM = 320;
+
+      let isAllOverMode = false; // false = directional (0 deg only), true = 360 all-over
+      let selectedPieceId = 'frontL';
+      let directionalBaselineLen = 0;
+
+      // Polygon points in cm relative to unrotated bounding box [0..w, 0..h]
+      const basePiecesDef = [
+        {
+          id: 'frontL', label: '前片左', color: '#38bdf8',
+          w: 44, h: 72,
+          pts: [[0, 6], [16, 0], [34, 4], [44, 24], [40, 72], [0, 72]]
+        },
+        {
+          id: 'frontR', label: '前片右', color: '#0ea5e9',
+          w: 44, h: 72,
+          pts: [[44, 6], [28, 0], [10, 4], [0, 24], [4, 72], [44, 72]]
+        },
+        {
+          id: 'back', label: '後背片', color: '#f59e0b',
+          w: 58, h: 74,
+          pts: [[12, 0], [46, 0], [58, 22], [52, 74], [6, 74], [0, 22]]
+        },
+        {
+          id: 'sleeveL', label: '左袖片', color: '#34d399',
+          w: 40, h: 60,
+          pts: [[10, 0], [30, 0], [40, 22], [32, 60], [8, 60], [0, 22]]
+        },
+        {
+          id: 'sleeveR', label: '右袖片', color: '#10b981',
+          w: 40, h: 60,
+          pts: [[10, 0], [30, 0], [40, 22], [32, 60], [8, 60], [0, 22]]
+        },
+        {
+          id: 'collar', label: '領片貼邊', color: '#a78bfa',
+          w: 46, h: 20,
+          pts: [[0, 12], [12, 0], [34, 0], [46, 12], [38, 20], [8, 20]]
+        },
+        {
+          id: 'pocketA', label: '口袋片 A', color: '#fb7185',
+          w: 22, h: 26,
+          pts: [[0, 0], [22, 0], [22, 18], [11, 26], [0, 18]]
+        },
+        {
+          id: 'pocketB', label: '口袋片 B', color: '#f43f5e',
+          w: 22, h: 26,
+          pts: [[0, 0], [22, 0], [22, 18], [11, 26], [0, 18]]
+        }
+      ];
+
+      let pieces = [];
+
+      function getRotatedDims(def, rotDeg) {
+        const r = ((rotDeg % 360) + 360) % 360;
+        if (r === 90 || r === 270) return { w: def.h, h: def.w };
+        return { w: def.w, h: def.h };
+      }
+
+      function getPieceWorldPolygon(piece) {
+        const r = ((piece.rot % 360) + 360) % 360;
+        return piece.pts.map(([px, py]) => {
+          let rx = px;
+          let ry = py;
+          if (r === 90) { rx = piece.h - py; ry = px; }
+          else if (r === 180) { rx = piece.w - px; ry = piece.h - py; }
+          else if (r === 270) { rx = py; ry = piece.w - px; }
+          return [piece.x + rx, piece.y + ry];
+        });
+      }
+
+      function pointInPoly(x, y, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, yi] = poly[i];
+          const [xj, yj] = poly[j];
+          const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-9) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function segsIntersect(a, b, c, d) {
+        const ccw = (p1, p2, p3) => (p3[1] - p1[1]) * (p2[0] - p1[0]) > (p2[1] - p1[1]) * (p3[0] - p1[0]);
+        return (ccw(a, c, d) !== ccw(b, c, d)) && (ccw(a, b, c) !== ccw(a, b, d));
+      }
+
+      function polysOverlap(p1, p2) {
+        for (let i = 0; i < p1.length; i++) {
+          if (pointInPoly(p1[i][0], p1[i][1], p2)) return true;
+        }
+        for (let i = 0; i < p2.length; i++) {
+          if (pointInPoly(p2[i][0], p2[i][1], p1)) return true;
+        }
+        for (let i = 0; i < p1.length; i++) {
+          const a = p1[i];
+          const b = p1[(i + 1) % p1.length];
+          for (let j = 0; j < p2.length; j++) {
+            const c = p2[j];
+            const d = p2[(j + 1) % p2.length];
+            if (segsIntersect(a, b, c, d)) return true;
+          }
+        }
+        return false;
+      }
+
+      function rasterizePieceMask(def, rotDeg, stepCm) {
+        const dims = getRotatedDims(def, rotDeg);
+        const cols = Math.ceil(dims.w / stepCm);
+        const rows = Math.ceil(dims.h / stepCm);
+        const dummy = { w: def.w, h: def.h, pts: def.pts, x: 0, y: 0, rot: rotDeg };
+        const poly = getPieceWorldPolygon(dummy);
+        const cells = [];
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = (c + 0.5) * stepCm;
+            const cy = (r + 0.5) * stepCm;
+            // Check center and corners slightly inset for safe clearance
+            if (
+              pointInPoly(cx, cy, poly) ||
+              pointInPoly(c * stepCm + 0.3, r * stepCm + 0.3, poly) ||
+              pointInPoly((c + 1) * stepCm - 0.3, (r + 1) * stepCm - 0.3, poly)
+            ) {
+              cells.push([c, r]);
+            }
+          }
+        }
+        return { cols, rows, cells, dims };
+      }
+
+      function runAutoNest(allowRotate) {
+        const step = 2; // 2 cm raster grid
+        const gridW = Math.ceil(FABRIC_MAX_LEN_CM / step);
+        const gridH = Math.floor(FABRIC_WIDTH_CM / step);
+        const occ = new Uint8Array(gridW * gridH);
+
+        // Sort largest area first for tighter nesting
+        const sorted = [...pieces].sort((a, b) => (b.areaCm - a.areaCm));
+        const rots = allowRotate ? [0, 180, 90, 270] : [0];
+        let maxUsedX = 0;
+
+        for (const piece of sorted) {
+          let bestPlacement = null;
+          let bestEndX = Infinity;
+          let bestX = Infinity;
+
+          for (const rot of rots) {
+            const mask = rasterizePieceMask(piece, rot, step);
+            if (mask.rows > gridH) continue;
+            // Search column by column from left to right
+            let foundForRot = false;
+            for (let gx = 0; gx <= gridW - mask.cols && !foundForRot; gx++) {
+              for (let gy = 0; gy <= gridH - mask.rows; gy++) {
+                let fits = true;
+                for (let k = 0; k < mask.cells.length; k++) {
+                  const cx = gx + mask.cells[k][0];
+                  const cy = gy + mask.cells[k][1];
+                  if (occ[cy * gridW + cx]) {
+                    fits = false;
+                    break;
+                  }
+                }
+                if (fits) {
+                  const endX = gx + mask.cols;
+                  if (endX < bestEndX || (endX === bestEndX && gx < bestX)) {
+                    bestEndX = endX;
+                    bestX = gx;
+                    bestPlacement = { gx, gy, rot, mask };
+                  }
+                  foundForRot = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (bestPlacement) {
+            const { gx, gy, rot, mask } = bestPlacement;
+            for (let k = 0; k < mask.cells.length; k++) {
+              const cx = gx + mask.cells[k][0];
+              const cy = gy + mask.cells[k][1];
+              occ[cy * gridW + cx] = 1;
+            }
+            piece.x = gx * step;
+            piece.y = gy * step;
+            piece.rot = rot;
+            maxUsedX = Math.max(maxUsedX, piece.x + mask.dims.w);
+          }
+        }
+        return maxUsedX;
+      }
+
+      function initCuttingPieces() {
+        pieces = basePiecesDef.map(def => ({
+          ...def,
+          x: 0,
+          y: 0,
+          rot: 0,
+          areaCm: computePolygonArea(def.pts),
+          overlap: false,
+          dirError: false,
+          outOfBounds: false
+        }));
+        directionalBaselineLen = runAutoNest(false);
+        updateCuttingStats();
+      }
+
+      function evaluateCuttingPieces() {
+        const polys = pieces.map(p => getPieceWorldPolygon(p));
+        let maxLen = 0;
+        let totalPieceArea = 0;
+        for (let i = 0; i < pieces.length; i++) {
+          const p = pieces[i];
+          const dims = getRotatedDims(p, p.rot);
+          p.overlap = false;
+          p.outOfBounds = (p.x < 0 || p.y < 0 || p.y + dims.h > FABRIC_WIDTH_CM || p.x + dims.w > FABRIC_MAX_LEN_CM);
+          p.dirError = (!isAllOverMode && ((p.rot % 360 + 360) % 360) !== 0);
+          maxLen = Math.max(maxLen, p.x + dims.w);
+          totalPieceArea += p.areaCm;
+        }
+        for (let i = 0; i < pieces.length; i++) {
+          for (let j = i + 1; j < pieces.length; j++) {
+            if (polysOverlap(polys[i], polys[j])) {
+              pieces[i].overlap = true;
+              pieces[j].overlap = true;
+            }
+          }
+        }
+        return { maxLen, totalPieceArea };
+      }
+
+      function updateCuttingStats() {
+        const { maxLen, totalPieceArea } = evaluateCuttingPieces();
+        const usedArea = Math.max(1, maxLen * FABRIC_WIDTH_CM);
+        const util = Math.min(100, (totalPieceArea / usedArea) * 100);
+        const waste = Math.max(0, 100 - util);
+
+        document.getElementById('statCutLen').textContent = `${Math.round(maxLen)} cm`;
+        document.getElementById('statUtil').textContent = `${util.toFixed(1)}%`;
+        document.getElementById('statWaste').textContent = `${waste.toFixed(1)}%`;
+
+        const savedEl = document.getElementById('statSaved');
+        if (!isAllOverMode) {
+          savedEl.textContent = '單向基準';
+          savedEl.className = '';
+        } else {
+          const baseWaste = Math.max(1, directionalBaselineLen * FABRIC_WIDTH_CM - totalPieceArea);
+          const curWaste = Math.max(0, maxLen * FABRIC_WIDTH_CM - totalPieceArea);
+          const savedPct = ((baseWaste - curWaste) / baseWaste) * 100;
+          if (savedPct >= 0) {
+            savedEl.textContent = `省 ${savedPct.toFixed(1)}% 廢料`;
+            savedEl.className = 'good';
+          } else {
+            savedEl.textContent = `多 ${Math.abs(savedPct).toFixed(1)}%`;
+            savedEl.className = 'warn';
+          }
+        }
+      }
+
+      // ---- Pointer & Zoom Handling ----
+      const activePointers = new Map();
+      let lastPinchDist = null;
+      let lastPinchCenter = null;
+      let dragMode = null; // 'pan' | 'piece'
+      let draggingPiece = null;
+      let pieceGrabOffset = { x: 0, y: 0 };
+
+      function clearPointers() {
+        activePointers.clear();
+        lastPinchDist = null;
+        lastPinchCenter = null;
+        dragMode = null;
+        draggingPiece = null;
+        canvas.classList.remove('dragging');
+      }
+
+      canvas.addEventListener('dblclick', e => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        soundEngine.unlock();
+        markExplored();
+        viewport.resetting = false;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const before = screenToWorld(sx, sy);
+        const zoomFactor = Math.exp(-e.deltaY * 0.0011);
+        const nextScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * zoomFactor));
+        viewport.scale = nextScale;
+        viewport.x = sx - viewW * 0.5 - before.x * viewport.scale;
+        viewport.y = sy - viewH * 0.5 - before.y * viewport.scale;
+      }, { passive: false });
+
+      canvas.addEventListener('pointerdown', e => {
+        soundEngine.unlock();
+        markExplored();
+        canvas.setPointerCapture(e.pointerId);
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+
+        if (activePointers.size === 1) {
+          viewport.resetting = false;
+          if (activeTab === 'cut') {
+            const wp = screenToWorld(sx, sy);
+            const cmX = (wp.x - FABRIC_START_X) / CM_TO_PX;
+            const cmY = (wp.y - FABRIC_TOP_Y) / CM_TO_PX;
+            // Hit test pieces from top to bottom
+            let hit = null;
+            for (let i = pieces.length - 1; i >= 0; i--) {
+              const poly = getPieceWorldPolygon(pieces[i]);
+              if (pointInPoly(cmX, cmY, poly)) {
+                hit = pieces[i];
+                break;
+              }
+            }
+            if (hit) {
+              dragMode = 'piece';
+              draggingPiece = hit;
+              selectedPieceId = hit.id;
+              pieceGrabOffset = { x: cmX - hit.x, y: cmY - hit.y };
+              // Bring to top
+              pieces = pieces.filter(p => p.id !== hit.id);
+              pieces.push(hit);
+              canvas.classList.add('dragging');
+              soundEngine.playTone(440, 0.04, 'sine', 0.03);
+              return;
+            }
+          }
+          dragMode = 'pan';
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          dragMode = 'pinch';
+          draggingPiece = null;
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchCenter = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+        }
+      });
+
+      canvas.addEventListener('pointermove', e => {
+        if (!activePointers.has(e.pointerId)) return;
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const prev = activePointers.get(e.pointerId);
+        activePointers.set(e.pointerId, { x: sx, y: sy });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const center = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+          if (lastPinchDist && lastPinchCenter) {
+            const worldAtCenter = screenToWorld(lastPinchCenter.x, lastPinchCenter.y);
+            const ratio = dist / lastPinchDist;
+            viewport.scale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * ratio));
+            viewport.x = center.x - viewW * 0.5 - worldAtCenter.x * viewport.scale;
+            viewport.y = center.y - viewH * 0.5 - worldAtCenter.y * viewport.scale;
+          }
+          lastPinchDist = dist;
+          lastPinchCenter = center;
+          return;
+        }
+
+        if (dragMode === 'piece' && draggingPiece) {
+          const wp = screenToWorld(sx, sy);
+          const cmX = (wp.x - FABRIC_START_X) / CM_TO_PX - pieceGrabOffset.x;
+          const cmY = (wp.y - FABRIC_TOP_Y) / CM_TO_PX - pieceGrabOffset.y;
+          const dims = getRotatedDims(draggingPiece, draggingPiece.rot);
+          draggingPiece.x = Math.max(-10, Math.min(FABRIC_MAX_LEN_CM - dims.w + 10, cmX));
+          draggingPiece.y = Math.max(-15, Math.min(FABRIC_WIDTH_CM - dims.h + 15, cmY));
+          updateCuttingStats();
+        } else if (dragMode === 'pan') {
+          viewport.x += sx - prev.x;
+          viewport.y += sy - prev.y;
+        }
+      });
+
+      function endPointer(e) {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+          lastPinchCenter = null;
+        }
+        if (activePointers.size === 0) {
+          dragMode = null;
+          draggingPiece = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // ---- Resize & Loop ----
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      function update(dt) {
+        if (viewport.resetting) {
+          const k = 1 - Math.exp(-10 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * k;
+          viewport.y += (viewport.targetY - viewport.y) * k;
+          viewport.scale += (viewport.targetScale - viewport.scale) * k;
+          if (
+            Math.abs(viewport.targetX - viewport.x) < 0.3 &&
+            Math.abs(viewport.targetY - viewport.y) < 0.3 &&
+            Math.abs(viewport.targetScale - viewport.scale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+      }
+
+      function renderFigureGround() {
+        const pal = palettes[paletteKey];
+        const posColor = inverted ? pal.neg : pal.pos;
+        const negColor = inverted ? pal.pos : pal.neg;
+        const poly = buildTilePathPoints(fgShape, morphT);
+
+        // Compute visible world bounds so tiling covers viewport cleanly
+        const tl = screenToWorld(0, 0);
+        const br = screenToWorld(viewW, viewH);
+        const pad = cellSize * 2;
+        const minI = Math.floor((tl.x - pad) / cellSize);
+        const maxI = Math.ceil((br.x + pad) / cellSize);
+        const minJ = Math.floor((tl.y - pad) / cellSize);
+        const maxJ = Math.ceil((br.y + pad) / cellSize);
+
+        // Background negative space inside framing rectangle
+        const frameW = cellSize * 10;
+        const frameH = cellSize * 8;
+        ctx.fillStyle = negColor;
+        ctx.fillRect(tl.x - pad, tl.y - pad, br.x - tl.x + pad * 2, br.y - tl.y + pad * 2);
+
+        ctx.fillStyle = posColor;
+        ctx.beginPath();
+        for (let j = minJ; j <= maxJ; j++) {
+          for (let i = minI; i <= maxI; i++) {
+            if (((i + j) & 1) !== 0) continue;
+            const ox = i * cellSize;
+            const oy = j * cellSize;
+            ctx.moveTo(ox + poly[0][0] * cellSize, oy + poly[0][1] * cellSize);
+            for (let k = 1; k < poly.length; k++) {
+              ctx.lineTo(ox + poly[k][0] * cellSize, oy + poly[k][1] * cellSize);
+            }
+            ctx.closePath();
+          }
+        }
+        ctx.fill();
+
+        if (showAnnotations) {
+          // Highlight central positive tile (0,0) and adjacent negative tile (1,0)
+          ctx.save();
+          ctx.lineWidth = 2.2 / viewport.scale;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(poly[0][0] * cellSize, poly[0][1] * cellSize);
+          for (let k = 1; k < poly.length; k++) {
+            ctx.lineTo(poly[k][0] * cellSize, poly[k][1] * cellSize);
+          }
+          ctx.closePath();
+          ctx.stroke();
+
+          // Adjacent negative tile at (1, 0): bounded by Right(0,0), Top(1,-1)+1, Left(2,0)=Right(0,0)+1, Top(1,1)
+          ctx.strokeStyle = '#f59e0b';
+          ctx.setLineDash([5 / viewport.scale, 4 / viewport.scale]);
+          ctx.beginPath();
+          ctx.moveTo((1 + poly[0][0]) * cellSize, poly[0][1] * cellSize);
+          for (let k = 1; k < poly.length; k++) {
+            // Note: negative tile uses inverted edge pairing
+            ctx.lineTo((1 + poly[k][0]) * cellSize, poly[k][1] * cellSize);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Base checkerboard reference grid
+          ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.22)' : 'rgba(148, 163, 184, 0.26)';
+          ctx.lineWidth = 1 / viewport.scale;
+          ctx.strokeRect(-cellSize * 2, -cellSize * 2, cellSize * 4, cellSize * 4);
+          for (let g = -1; g <= 1; g++) {
+            ctx.beginPath();
+            ctx.moveTo(g * cellSize, -cellSize * 2);
+            ctx.lineTo(g * cellSize, cellSize * 2);
+            ctx.moveTo(-cellSize * 2, g * cellSize);
+            ctx.lineTo(cellSize * 2, g * cellSize);
+            ctx.stroke();
+          }
+
+          // Floating info label
+          const labelY = cellSize * 2 + 24;
+          ctx.fillStyle = 'rgba(13, 22, 38, 0.86)';
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+          ctx.lineWidth = 1.5;
+          const boxW = 310;
+          const boxH = 34;
+          ctx.beginPath();
+          ctx.roundRect(-boxW * 0.5, labelY, boxW, boxH, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '600 12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const modeName = fgShape === 'houndstooth' ? '銳齒千鳥格' : '正負等價波浪磚';
+          ctx.fillText(`${modeName} | t = ${morphT.toFixed(2)} | 圖底面積比 50.0% : 50.0%`, 0, labelY + boxH * 0.5);
+          ctx.restore();
+        }
+        void frameW;
+        void frameH;
+      }
+
+      function drawFabricMotifBackground(lenPx, heightPx) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(FABRIC_START_X, FABRIC_TOP_Y, lenPx, heightPx);
+        ctx.clip();
+
+        ctx.fillStyle = isLightBg ? '#ebe5d5' : '#162238';
+        ctx.fillRect(FABRIC_START_X, FABRIC_TOP_Y, lenPx, heightPx);
+
+        const step = 42;
+        const cols = Math.ceil(lenPx / step) + 1;
+        const rows = Math.ceil(heightPx / step) + 1;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = FABRIC_START_X + (c + 0.5) * step + (r % 2 === 1 ? step * 0.5 : 0);
+            const cy = FABRIC_TOP_Y + (r + 0.5) * step;
+            let angle = 0;
+            if (isAllOverMode) {
+              // Deterministic all-over 360-degree orientation scatter
+              angle = ((c * 73 + r * 137) % 360) * Math.PI / 180;
+            }
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(angle);
+            // Directional botanical / arrow-leaf motif
+            ctx.fillStyle = isLightBg ? 'rgba(56, 189, 248, 0.25)' : 'rgba(56, 189, 248, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(0, -11);
+            ctx.quadraticCurveTo(8, -2, 4, 9);
+            ctx.lineTo(0, 6);
+            ctx.lineTo(-4, 9);
+            ctx.quadraticCurveTo(-8, -2, 0, -11);
+            ctx.fill();
+            ctx.fillStyle = isLightBg ? 'rgba(245, 158, 11, 0.35)' : 'rgba(245, 158, 11, 0.28)';
+            ctx.beginPath();
+            ctx.arc(0, -10, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+      }
+
+      function renderCuttingSim() {
+        const { maxLen } = evaluateCuttingPieces();
+        const fabricPxW = FABRIC_MAX_LEN_CM * CM_TO_PX;
+        const fabricPxH = FABRIC_WIDTH_CM * CM_TO_PX;
+        const usedPxW = Math.max(40, maxLen * CM_TO_PX);
+
+        // Draw fabric bolt
+        drawFabricMotifBackground(fabricPxW, fabricPxH);
+
+        // Highlight unused fabric region beyond maxLen
+        if (usedPxW < fabricPxW) {
+          ctx.fillStyle = isLightBg ? 'rgba(15, 23, 42, 0.14)' : 'rgba(2, 6, 23, 0.45)';
+          ctx.fillRect(FABRIC_START_X + usedPxW, FABRIC_TOP_Y, fabricPxW - usedPxW, fabricPxH);
+        }
+
+        // Fabric selvedge & outer frame
+        ctx.strokeStyle = isLightBg ? '#334155' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(FABRIC_START_X, FABRIC_TOP_Y, fabricPxW, fabricPxH);
+
+        // Used length marker line
+        ctx.save();
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(FABRIC_START_X + usedPxW, FABRIC_TOP_Y - 22);
+        ctx.lineTo(FABRIC_START_X + usedPxW, FABRIC_TOP_Y + fabricPxH + 22);
+        ctx.stroke();
+        ctx.restore();
+
+        // Draw Ruler Ticks if annotations enabled
+        if (showAnnotations) {
+          ctx.save();
+          ctx.fillStyle = isLightBg ? '#334155' : '#94a3b8';
+          ctx.strokeStyle = isLightBg ? 'rgba(51,65,85,0.4)' : 'rgba(148,163,184,0.35)';
+          ctx.lineWidth = 1;
+          ctx.font = '600 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          for (let cm = 0; cm <= FABRIC_MAX_LEN_CM; cm += 25) {
+            const x = FABRIC_START_X + cm * CM_TO_PX;
+            ctx.beginPath();
+            ctx.moveTo(x, FABRIC_TOP_Y - 8);
+            ctx.lineTo(x, FABRIC_TOP_Y);
+            ctx.stroke();
+            if (cm % 50 === 0) {
+              ctx.fillText(`${cm} cm`, x, FABRIC_TOP_Y - 14);
+            }
+          }
+          // Width dimension on left
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`幅寬 ${FABRIC_WIDTH_CM} cm`, FABRIC_START_X - 12, 0);
+
+          // Used length badge
+          ctx.fillStyle = '#34d399';
+          ctx.textAlign = 'left';
+          ctx.fillText(`總用布長: ${Math.round(maxLen)} cm`, FABRIC_START_X + usedPxW + 8, FABRIC_TOP_Y - 14);
+          ctx.restore();
+        }
+
+        // Draw garment pieces
+        for (const p of pieces) {
+          const poly = getPieceWorldPolygon(p);
+          const isSelected = p.id === selectedPieceId;
+          const hasError = p.overlap || p.dirError || p.outOfBounds;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(FABRIC_START_X + poly[0][0] * CM_TO_PX, FABRIC_TOP_Y + poly[0][1] * CM_TO_PX);
+          for (let i = 1; i < poly.length; i++) {
+            ctx.lineTo(FABRIC_START_X + poly[i][0] * CM_TO_PX, FABRIC_TOP_Y + poly[i][1] * CM_TO_PX);
+          }
+          ctx.closePath();
+
+          ctx.fillStyle = hasError ? 'rgba(251, 113, 133, 0.38)' : `${p.color}44`;
+          ctx.fill();
+          ctx.lineWidth = isSelected ? 3 : 1.8;
+          ctx.strokeStyle = hasError ? '#fb7185' : (isSelected ? '#ffffff' : p.color);
+          ctx.stroke();
+
+          // Compute centroid for label & grainline arrow
+          const dims = getRotatedDims(p, p.rot);
+          const cx = FABRIC_START_X + (p.x + dims.w * 0.5) * CM_TO_PX;
+          const cy = FABRIC_TOP_Y + (p.y + dims.h * 0.5) * CM_TO_PX;
+
+          // Grainline arrow (rotates with piece)
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((p.rot * Math.PI) / 180);
+          ctx.strokeStyle = hasError ? '#fecdd3' : '#f8fafc';
+          ctx.lineWidth = 1.6;
+          const arrowHalf = Math.min(18, dims.h * CM_TO_PX * 0.25);
+          ctx.beginPath();
+          ctx.moveTo(0, arrowHalf);
+          ctx.lineTo(0, -arrowHalf);
+          ctx.moveTo(-4, -arrowHalf + 6);
+          ctx.lineTo(0, -arrowHalf);
+          ctx.lineTo(4, -arrowHalf + 6);
+          ctx.stroke();
+          ctx.restore();
+
+          if (showAnnotations) {
+            ctx.fillStyle = isLightBg ? '#0f172a' : '#f8fafc';
+            ctx.font = '700 11px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const tag = p.rot !== 0 ? `${p.label} (${p.rot}度)` : p.label;
+            ctx.fillText(tag, cx, cy + 20);
+            if (p.dirError) {
+              ctx.fillStyle = '#fb7185';
+              ctx.fillText('禁止倒置', cx, cy - 22);
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        if (activeTab === 'fg') {
+          renderFigureGround();
+        } else {
+          renderCuttingSim();
+        }
+        ctx.restore();
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // ---- UI Bindings ----
+      function setTab(tab) {
+        activeTab = tab;
+        markExplored();
+        soundEngine.playTone(540, 0.06, 'triangle', 0.04);
+        document.getElementById('tabFigureGround').classList.toggle('active', tab === 'fg');
+        document.getElementById('tabCutting').classList.toggle('active', tab === 'cut');
+        document.getElementById('fgControls').classList.toggle('hidden', tab !== 'fg');
+        document.getElementById('cutControls').classList.toggle('hidden', tab !== 'cut');
+        if (tab === 'cut') {
+          viewport.targetX = -50;
+          viewport.targetY = 0;
+          viewport.targetScale = viewW < 768 ? 0.62 : 0.92;
+          viewport.resetting = true;
+          updateCuttingStats();
+        } else {
+          resetView();
+        }
+      }
+
+      document.getElementById('tabFigureGround').addEventListener('click', () => setTab('fg'));
+      document.getElementById('tabCutting').addEventListener('click', () => setTab('cut'));
+
+      document.querySelectorAll('[data-fg-shape]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          fgShape = btn.dataset.fgShape;
+          document.querySelectorAll('[data-fg-shape]').forEach(b => b.classList.toggle('active', b === btn));
+          updateFgAreaStats();
+          soundEngine.playTone(580, 0.05, 'sine', 0.04);
+          markExplored();
+        });
+      });
+
+      document.querySelectorAll('[data-palette]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          paletteKey = btn.dataset.palette;
+          document.querySelectorAll('[data-palette]').forEach(b => b.classList.toggle('active', b === btn));
+          soundEngine.playTone(500, 0.05, 'sine', 0.04);
+          markExplored();
+        });
+      });
+
+      document.getElementById('sliderMorphT').addEventListener('input', e => {
+        morphT = parseFloat(e.target.value);
+        document.getElementById('valMorphT').textContent = morphT.toFixed(2);
+        updateFgAreaStats();
+        markExplored();
+      });
+
+      document.getElementById('sliderCellSize').addEventListener('input', e => {
+        cellSize = parseInt(e.target.value, 10);
+        document.getElementById('valCellSize').textContent = `${cellSize} px`;
+        markExplored();
+      });
+
+      document.getElementById('btnInvertColors').addEventListener('click', () => {
+        inverted = !inverted;
+        soundEngine.playTone(inverted ? 640 : 440, 0.07, 'triangle', 0.05);
+        markExplored();
+      });
+
+      function setCuttingMode(allOver) {
+        isAllOverMode = allOver;
+        document.getElementById('btnDirOneWay').classList.toggle('active', !allOver);
+        document.getElementById('btnDirAllOver').classList.toggle('active', allOver);
+        document.getElementById('cutHintText').textContent = allOver
+          ? '已啟用 360 度無方向模式：裁片可旋轉 90/180 度頭尾互鎖，按下「一鍵緊密排版」驗證省布效果。'
+          : '單向布料限制模式：所有裁片必須維持 0 度同向排列，不可倒置旋轉。';
+        runAutoNest(allOver);
+        updateCuttingStats();
+        soundEngine.playTone(allOver ? 620 : 460, 0.07, 'sine', 0.04);
+        markExplored();
+      }
+
+      document.getElementById('btnDirOneWay').addEventListener('click', () => setCuttingMode(false));
+      document.getElementById('btnDirAllOver').addEventListener('click', () => setCuttingMode(true));
+
+      document.getElementById('btnAutoNest').addEventListener('click', () => {
+        runAutoNest(isAllOverMode);
+        updateCuttingStats();
+        soundEngine.playTone(720, 0.09, 'triangle', 0.05);
+        markExplored();
+      });
+
+      function rotateSelectedPiece(deltaDeg) {
+        const piece = pieces.find(p => p.id === selectedPieceId);
+        if (!piece) return;
+        if (!isAllOverMode) {
+          soundEngine.playTone(240, 0.1, 'sawtooth', 0.04);
+          document.getElementById('cutHintText').textContent = '單向布料禁止旋轉倒置！請先切換至「360 度無方向」模式。';
+          return;
+        }
+        piece.rot = (piece.rot + deltaDeg) % 360;
+        updateCuttingStats();
+        soundEngine.playTone(580, 0.05, 'sine', 0.04);
+        markExplored();
+      }
+
+      document.getElementById('btnRotate90').addEventListener('click', () => rotateSelectedPiece(90));
+      document.getElementById('btnRotate180').addEventListener('click', () => rotateSelectedPiece(180));
+
+      document.getElementById('btnResetView').addEventListener('click', () => {
+        resetView();
+        markExplored();
+      });
+
+      document.getElementById('btnToggleAnnot').addEventListener('click', e => {
+        showAnnotations = !showAnnotations;
+        e.currentTarget.classList.toggle('is-active', showAnnotations);
+        soundEngine.playTone(500, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleBg').addEventListener('click', e => {
+        isLightBg = !isLightBg;
+        document.body.style.background = isLightBg ? '#f6f3eb' : '#09101d';
+        e.currentTarget.classList.toggle('is-active', isLightBg);
+        e.currentTarget.lastChild.textContent = isLightBg ? '深色底' : '淺色底';
+        soundEngine.playTone(520, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnToggleSound').addEventListener('click', e => {
+        soundEngine.enabled = !soundEngine.enabled;
+        e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+        if (soundEngine.enabled) soundEngine.playTone(620, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('btnExportPng').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      });
+
+      const sidePanel = document.getElementById('sidePanel');
+      const btnPanelToggle = document.getElementById('btnPanelToggle');
+      btnPanelToggle.addEventListener('click', () => {
+        const collapsed = sidePanel.classList.toggle('collapsed');
+        btnPanelToggle.textContent = collapsed ? '展開' : '收合';
+      });
+
+      // Init
+      initExploredState();
+      resizeCanvas();
+      updateFgAreaStats();
+      initCuttingPieces();
+      if (viewW < 768) {
+        viewport.scale = 0.72;
+        viewport.targetScale = 0.72;
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

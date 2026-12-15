@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>5-2 半調網點印刷轉譯｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.88);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(540px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.26); color: #ffffff; }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(360px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.75);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    .chip-btn.warn-btn { border-color: rgba(251, 113, 133, 0.45); color: #fecdd3; }
+    .slider-row { display: flex; flex-direction: column; gap: 2px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    .c-dot { color: #38bdf8; }
+    .m-dot { color: #f472b6; }
+    .y-dot { color: #fde047; }
+    .k-dot { color: #cbd5e1; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .info-text { font-size: 12px; line-height: 1.6; color: #cbd5e1; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .stat-box strong { display: block; font-size: 13px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-box.is-warn strong { color: #fb7185; }
+    .stat-box.is-ok strong { color: #34d399; }
+    .is-hidden { display: none !important; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 390px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="6" r="2.2" fill="#38bdf8"/>
+            <circle cx="10" cy="6" r="1.8" fill="#38bdf8"/>
+            <circle cx="15" cy="6" r="1.3" fill="#38bdf8"/>
+            <circle cx="20" cy="6" r="0.8" fill="#38bdf8"/>
+            <circle cx="5" cy="12" r="2.1" fill="#ec4899"/>
+            <circle cx="10" cy="12" r="1.7" fill="#ec4899"/>
+            <circle cx="15" cy="12" r="1.2" fill="#ec4899"/>
+            <circle cx="20" cy="12" r="0.7" fill="#ec4899"/>
+            <circle cx="5" cy="18" r="2.3" fill="#f59e0b"/>
+            <circle cx="10" cy="18" r="1.8" fill="#f59e0b"/>
+            <circle cx="15" cy="18" r="1.3" fill="#f59e0b"/>
+            <circle cx="20" cy="18" r="0.8" fill="#f59e0b"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>5-2 半調網點印刷轉譯</h1>
+            <span id="exploredBadge" class="explored-badge">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <nav class="nav-links" aria-label="單元導覽">
+            <a class="nav-link" href="index.html#ch5">章節目錄</a>
+            <a class="nav-link" href="u5-1-moire-patterns.html">上一單元 5-1</a>
+            <a class="nav-link" href="u5-3-guilloche.html">下一單元 5-3</a>
+          </nav>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button id="bgToggleBtn" class="tool-btn" type="button" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          <span>淺色底</span>
+        </button>
+        <button id="annotToggleBtn" class="tool-btn is-active" type="button" title="開關網角標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>標註</span>
+        </button>
+        <button id="soundToggleBtn" class="tool-btn is-active" type="button" title="開關音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <span>音效</span>
+        </button>
+        <button id="resetViewBtn" class="tool-btn is-primary" type="button" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          <span>重置視角</span>
+        </button>
+        <button id="exportPngBtn" class="tool-btn" type="button" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>匯出 PNG</span>
+        </button>
+      </div>
+    </div>
+
+    <aside id="sidePanel" class="side-panel">
+      <div class="panel-header">
+        <span class="panel-title">半調分色與網角控制台</span>
+        <button id="panelToggleBtn" class="panel-toggle-btn" type="button">收合</button>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-section">
+          <span class="ctrl-label">連續調來源圖樣</span>
+          <div class="btn-group" id="sourceGroup">
+            <button class="chip-btn active" type="button" data-src="sphere">立體球光影</button>
+            <button class="chip-btn" type="button" data-src="wave">波浪曲面</button>
+            <button class="chip-btn" type="button" data-src="silhouette">幾何側面剪影</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <span class="ctrl-label">印刷版色模式</span>
+          <div class="btn-group" id="plateModeGroup">
+            <button class="chip-btn" type="button" data-pmode="mono">單色黑版</button>
+            <button class="chip-btn" type="button" data-pmode="duotone">雙色套印</button>
+            <button class="chip-btn active" type="button" data-pmode="cmyk">CMYK 四色網角</button>
+          </div>
+          <div id="anglePresetsGroup" class="btn-group">
+            <button id="presetRosetteBtn" class="chip-btn active" type="button">標準玫瑰網角 (15/75/0/45°)</button>
+            <button id="presetCrashBtn" class="chip-btn warn-btn" type="button">同角度撞網事故 (全 45°)</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <span class="ctrl-label">網點幾何與對照分割</span>
+          <div class="btn-group" id="shapeGroup">
+            <button class="chip-btn active" type="button" data-shape="circle">圓點</button>
+            <button class="chip-btn" type="button" data-shape="line">線條</button>
+            <button class="chip-btn" type="button" data-shape="diamond">方鑽</button>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>網距（模擬線數 LPI）</span>
+              <strong id="pitchVal">9 px (約 80 LPI)</strong>
+            </div>
+            <input id="pitchSlider" type="range" min="6" max="22" step="1" value="9">
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>左右原圖對照分割</span>
+              <strong id="splitVal">35%</strong>
+            </div>
+            <input id="splitSlider" type="range" min="0" max="100" step="1" value="35">
+          </div>
+        </div>
+
+        <div class="ctrl-section" id="angleSection">
+          <span class="ctrl-label">各分色版網角微調 (0° - 90°)</span>
+          <div class="slider-row" id="cAngleRow">
+            <div class="slider-head"><span class="c-dot">青版 (C) 網角</span><strong id="cAngleVal">15°</strong></div>
+            <input id="cAngleSlider" type="range" min="0" max="90" step="1" value="15">
+          </div>
+          <div class="slider-row" id="mAngleRow">
+            <div class="slider-head"><span class="m-dot">洋紅版 (M) 網角</span><strong id="mAngleVal">75°</strong></div>
+            <input id="mAngleSlider" type="range" min="0" max="90" step="1" value="75">
+          </div>
+          <div class="slider-row" id="yAngleRow">
+            <div class="slider-head"><span class="y-dot">黃版 (Y) 網角</span><strong id="yAngleVal">0°</strong></div>
+            <input id="yAngleSlider" type="range" min="0" max="90" step="1" value="0">
+          </div>
+          <div class="slider-row" id="kAngleRow">
+            <div class="slider-head"><span class="k-dot">黑版 (K) 網角</span><strong id="kAngleVal">45°</strong></div>
+            <input id="kAngleSlider" type="range" min="0" max="90" step="1" value="45">
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <span class="ctrl-label">套印品質診斷</span>
+          <div class="stat-grid">
+            <div id="rosetteBox" class="stat-box is-ok">網角狀態<strong id="rosetteStat">標準玫瑰紋</strong></div>
+            <div class="stat-box">主要色版最小角差<strong id="minDiffStat">30°</strong></div>
+          </div>
+          <p class="info-text">
+            將四色網角錯開 15°、75°、0°、45°（主色差 30°），可把大尺度干擾轉化為細微的「玫瑰花結（Rosette）」；若各版網角相同或過近，便會產生嚴重莫列撞網。
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill">可直接在畫布拖曳中央青色分割線對照原圖，雙指或滾輪放大檢視半調玫瑰花結</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const UNIT_ID = 'u5-2';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+      let exploredMarked = false;
+
+      function initExploredState() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            const badge = document.getElementById('exploredBadge');
+            if (badge) badge.classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.045) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+
+      function resetView() {
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = 1;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+      }
+
+      const PLATE_SIZE = 440;
+      const SRC_RES = 240;
+      const PLATE_SCALE = 2;
+
+      const state = {
+        source: 'sphere', // 'sphere' | 'wave' | 'silhouette'
+        plateMode: 'cmyk', // 'mono' | 'duotone' | 'cmyk'
+        dotShape: 'circle', // 'circle' | 'line' | 'diamond'
+        pitch: 9,
+        splitRatio: 0.35,
+        angles: { c: 15, m: 75, y: 0, k: 45 },
+        isLightBg: false,
+        showAnnotations: true,
+        sourceDirty: true,
+        halftoneDirty: true
+      };
+
+      const sourceData = new Float32Array(SRC_RES * SRC_RES * 3); // RGB [0..1]
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = SRC_RES;
+      sourceCanvas.height = SRC_RES;
+      const sourceCtx = sourceCanvas.getContext('2d');
+
+      const halftoneCanvas = document.createElement('canvas');
+      halftoneCanvas.width = PLATE_SIZE * PLATE_SCALE;
+      halftoneCanvas.height = PLATE_SIZE * PLATE_SCALE;
+      const halftoneCtx = halftoneCanvas.getContext('2d');
+
+      function clamp01(v) {
+        return v < 0 ? 0 : (v > 1 ? 1 : v);
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = clamp01((x - edge0) / (edge1 - edge0));
+        return t * t * (3 - 2 * t);
+      }
+
+      function computeSourcePixel(nx, ny) {
+        // nx, ny in [-1, 1]
+        if (state.source === 'sphere') {
+          const sx = nx * 1.15;
+          const sy = (ny + 0.08) * 1.15;
+          const r2 = sx * sx + sy * sy;
+          const floorY = 0.56;
+          // 工作室漸層背景
+          let r = 0.92 - (ny + 1) * 0.09;
+          let g = 0.94 - (ny + 1) * 0.11;
+          let b = 0.98 - (ny + 1) * 0.06;
+
+          if (ny > floorY) {
+            const ft = clamp01((ny - floorY) / 0.44);
+            r = 0.86 - ft * 0.14;
+            g = 0.84 - ft * 0.16;
+            b = 0.88 - ft * 0.14;
+            // 投射陰影
+            const shDx = (nx - 0.16) / 0.64;
+            const shDy = (ny - 0.67) / 0.13;
+            const shD = Math.sqrt(shDx * shDx + shDy * shDy);
+            const shadow = 1 - 0.58 * (1 - smoothstep(0.35, 1.08, shD));
+            r *= shadow; g *= shadow; b *= shadow;
+          }
+
+          if (r2 < 0.58) {
+            const rad = Math.sqrt(0.58);
+            const px = sx / rad;
+            const py = sy / rad;
+            const pz = Math.sqrt(Math.max(0, 1 - px * px - py * py));
+            // 主光源 (-0.52, -0.58, 0.63)
+            const lx = -0.52, ly = -0.58, lz = 0.63;
+            const diff = Math.max(0, px * lx + py * ly + pz * lz);
+            const hx = -0.28, hy = -0.34, hz = 0.89;
+            const spec = Math.pow(Math.max(0, px * hx + py * hy + pz * hz), 26);
+            const rim = Math.pow(1 - pz, 2.6) * Math.max(0, py * 0.5 + px * 0.5 + 0.4);
+            // 球體表面色彩帶（暖橘到青紫漸層）
+            const band = 0.5 + 0.5 * Math.sin(py * 2.5 + px * 1.1);
+            const baseR = 0.25 + 0.62 * band;
+            const baseG = 0.48 + 0.28 * (1 - band);
+            const baseB = 0.88 - 0.42 * band;
+            const shade = 0.16 + 0.82 * diff;
+            r = clamp01(baseR * shade + spec * 0.9 + rim * 0.28);
+            g = clamp01(baseG * shade + spec * 0.88 + rim * 0.32);
+            b = clamp01(baseB * shade + spec * 0.84 + rim * 0.40);
+          }
+          return [r, g, b];
+        }
+
+        if (state.source === 'wave') {
+          const f1 = Math.sin(nx * 4.2 + ny * 2.6);
+          const f2 = Math.cos(nx * 2.8 - ny * 4.8);
+          const height = 0.5 + 0.28 * f1 + 0.22 * f2;
+          const dx = 4.2 * 0.28 * Math.cos(nx * 4.2 + ny * 2.6) - 2.8 * 0.22 * Math.sin(nx * 2.8 - ny * 4.8);
+          const dy = 2.6 * 0.28 * Math.cos(nx * 4.2 + ny * 2.6) + 4.8 * 0.22 * Math.sin(nx * 2.8 - ny * 4.8);
+          const len = Math.sqrt(dx * dx + dy * dy + 1);
+          const nrmX = -dx / len, nrmY = -dy / len, nrmZ = 1 / len;
+          const diff = clamp01(nrmX * -0.45 + nrmY * -0.55 + nrmZ * 0.72);
+          const spec = Math.pow(clamp01(nrmX * -0.25 + nrmY * -0.3 + nrmZ * 0.92), 14);
+          const r = clamp01(0.18 + 0.72 * diff * (0.55 + 0.45 * height) + spec * 0.55);
+          const g = clamp01(0.32 + 0.56 * diff * (0.85 - 0.35 * f1) + spec * 0.6);
+          const b = clamp01(0.55 + 0.42 * diff * (0.5 + 0.5 * f2) + spec * 0.65);
+          return [r, g, b];
+        }
+
+        // silhouette: 幾何側面剪影 + 雙色光環
+        const radial = Math.hypot(nx + 0.1, ny + 0.05);
+        const halo = 1 - smoothstep(0.18, 1.05, radial);
+        let r = 0.96 - 0.45 * (1 - halo);
+        let g = 0.84 - 0.38 * (1 - halo);
+        let b = 0.58 + 0.32 * (1 - halo);
+
+        // 背景放射太陽圓環
+        if (Math.abs(radial - 0.62) < 0.04) {
+          r = 0.95; g = 0.42; b = 0.35;
+        }
+
+        // 幾何側臉輪廓（面向右側）
+        const inHead =
+          ((nx + 0.14) ** 2 / 0.19 + (ny + 0.22) ** 2 / 0.23 < 1) || // 頭顱
+          (nx > -0.22 && nx < 0.14 && ny >= -0.05 && ny < 0.46) || // 臉頰與下頷
+          (nx >= 0.12 && nx < 0.34 && ny > -0.10 && ny < 0.14 && (ny - (nx - 0.12) * 0.65) > -0.08 && (ny + (nx - 0.34) * 0.9) < 0.11) || // 鼻樑
+          (nx >= 0.08 && nx < 0.24 && ny >= 0.18 && ny < 0.32) || // 唇顎
+          (nx > -0.45 && nx < 0.05 && ny >= 0.42 && (ny < 0.98) && (nx > -0.52 + (ny - 0.42) * 0.12)); // 頸肩
+
+        if (inHead) {
+          const edgeShade = clamp01((nx + 0.45) * 0.65 + (ny + 0.5) * 0.25);
+          r = 0.09 + 0.12 * edgeShade;
+          g = 0.13 + 0.16 * edgeShade;
+          b = 0.24 + 0.24 * edgeShade;
+        }
+        return [r, g, b];
+      }
+
+      function rebuildSourceBuffer() {
+        const imgData = sourceCtx.createImageData(SRC_RES, SRC_RES);
+        const d = imgData.data;
+        for (let py = 0; py < SRC_RES; py++) {
+          const ny = (py / (SRC_RES - 1)) * 2 - 1;
+          for (let px = 0; px < SRC_RES; px++) {
+            const nx = (px / (SRC_RES - 1)) * 2 - 1;
+            const [r, g, b] = computeSourcePixel(nx, ny);
+            const idx3 = (py * SRC_RES + px) * 3;
+            sourceData[idx3] = r;
+            sourceData[idx3 + 1] = g;
+            sourceData[idx3 + 2] = b;
+
+            const idx4 = (py * SRC_RES + px) * 4;
+            if (state.plateMode === 'mono') {
+              const lum = Math.round((0.299 * r + 0.587 * g + 0.114 * b) * 255);
+              d[idx4] = lum; d[idx4 + 1] = lum; d[idx4 + 2] = lum; d[idx4 + 3] = 255;
+            } else if (state.plateMode === 'duotone') {
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              const warm = clamp01((r - b) * 0.8 + 0.5);
+              d[idx4] = Math.round(clamp01(0.18 + 0.82 * lum + 0.12 * warm) * 255);
+              d[idx4 + 1] = Math.round(clamp01(0.12 + 0.78 * lum) * 255);
+              d[idx4 + 2] = Math.round(clamp01(0.28 + 0.68 * lum - 0.12 * warm) * 255);
+              d[idx4 + 3] = 255;
+            } else {
+              d[idx4] = Math.round(r * 255);
+              d[idx4 + 1] = Math.round(g * 255);
+              d[idx4 + 2] = Math.round(b * 255);
+              d[idx4 + 3] = 255;
+            }
+          }
+        }
+        sourceCtx.putImageData(imgData, 0, 0);
+        state.sourceDirty = false;
+        state.halftoneDirty = true;
+      }
+
+      function sampleSourceRGB(wx, wy) {
+        const u = (wx / PLATE_SIZE + 0.5) * (SRC_RES - 1);
+        const v = (wy / PLATE_SIZE + 0.5) * (SRC_RES - 1);
+        const ix = Math.max(0, Math.min(SRC_RES - 1, Math.round(u)));
+        const iy = Math.max(0, Math.min(SRC_RES - 1, Math.round(v)));
+        const idx = (iy * SRC_RES + ix) * 3;
+        return [sourceData[idx], sourceData[idx + 1], sourceData[idx + 2]];
+      }
+
+      function rgbToCmyk(r, g, b) {
+        const kRaw = 1 - Math.max(r, g, b);
+        if (kRaw >= 0.999) return [0, 0, 0, 1];
+        const denom = 1 - kRaw;
+        const c = (1 - r - kRaw) / denom;
+        const m = (1 - g - kRaw) / denom;
+        const y = (1 - b - kRaw) / denom;
+        // 保留適度 CMY 疊印深度以突顯玫瑰花結
+        const k = kRaw * 0.85;
+        return [clamp01(c), clamp01(m), clamp01(y), clamp01(k)];
+      }
+
+      function drawDot(tCtx, cx, cy, angleRad, pitch, intensity, shape) {
+        if (intensity <= 0.02) return;
+        const val = Math.min(1, intensity);
+        if (shape === 'circle') {
+          const r = pitch * 0.66 * Math.sqrt(val);
+          tCtx.beginPath();
+          tCtx.arc(cx, cy, r, 0, Math.PI * 2);
+          tCtx.fill();
+        } else if (shape === 'line') {
+          const w = pitch * 1.06;
+          const h = pitch * 0.90 * val;
+          tCtx.save();
+          tCtx.translate(cx, cy);
+          tCtx.rotate(angleRad);
+          tCtx.fillRect(-w * 0.5, -h * 0.5, w, h);
+          tCtx.restore();
+        } else {
+          // diamond
+          const d = pitch * 0.76 * Math.sqrt(val);
+          tCtx.save();
+          tCtx.translate(cx, cy);
+          tCtx.rotate(angleRad + Math.PI * 0.25);
+          tCtx.fillRect(-d * 0.68, -d * 0.68, d * 1.36, d * 1.36);
+          tCtx.restore();
+        }
+      }
+
+      function renderPlate(angleDeg, color, channelIdx) {
+        const rad = (angleDeg * Math.PI) / 180;
+        const ux = Math.cos(rad), uy = Math.sin(rad);
+        const vx = -uy, vy = ux;
+        const half = PLATE_SIZE * 0.5;
+        const pitch = state.pitch;
+        const bound = Math.ceil((half * 1.48) / pitch);
+
+        halftoneCtx.fillStyle = color;
+        for (let i = -bound; i <= bound; i++) {
+          for (let j = -bound; j <= bound; j++) {
+            const wx = i * pitch * ux + j * pitch * vx;
+            const wy = i * pitch * uy + j * pitch * vy;
+            if (Math.abs(wx) > half + pitch || Math.abs(wy) > half + pitch) continue;
+            const [r, g, b] = sampleSourceRGB(wx, wy);
+            let intensity = 0;
+            if (state.plateMode === 'mono') {
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              intensity = 1 - lum;
+            } else if (state.plateMode === 'duotone') {
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              const dark = 1 - lum;
+              const warm = clamp01((r - b) * 0.7 + 0.5);
+              intensity = channelIdx === 0 ? dark * (1.15 - warm * 0.45) : dark * (0.45 + warm * 0.65);
+            } else {
+              const cmyk = rgbToCmyk(r, g, b);
+              intensity = cmyk[channelIdx];
+            }
+            drawDot(halftoneCtx, wx, wy, rad, pitch, intensity, state.dotShape);
+          }
+        }
+      }
+
+      function rebuildHalftoneBuffer() {
+        if (state.sourceDirty) rebuildSourceBuffer();
+        const w = PLATE_SIZE * PLATE_SCALE;
+        const h = PLATE_SIZE * PLATE_SCALE;
+        halftoneCtx.setTransform(1, 0, 0, 1, 0, 0);
+        halftoneCtx.globalCompositeOperation = 'source-over';
+        halftoneCtx.fillStyle = '#faf8f2';
+        halftoneCtx.fillRect(0, 0, w, h);
+
+        halftoneCtx.setTransform(PLATE_SCALE, 0, 0, PLATE_SCALE, w * 0.5, h * 0.5);
+        halftoneCtx.globalCompositeOperation = 'multiply';
+
+        if (state.plateMode === 'mono') {
+          renderPlate(state.angles.k, 'rgba(15, 23, 42, 0.96)', 3);
+        } else if (state.plateMode === 'duotone') {
+          renderPlate(state.angles.c, 'rgba(0, 158, 224, 0.92)', 0);
+          renderPlate(state.angles.m, 'rgba(232, 30, 128, 0.90)', 1);
+        } else {
+          renderPlate(state.angles.c, 'rgba(0, 174, 239, 0.92)', 0);
+          renderPlate(state.angles.m, 'rgba(236, 0, 140, 0.90)', 1);
+          renderPlate(state.angles.y, 'rgba(255, 230, 0, 0.94)', 2);
+          renderPlate(state.angles.k, 'rgba(17, 24, 39, 0.92)', 3);
+        }
+
+        halftoneCtx.globalCompositeOperation = 'source-over';
+        state.halftoneDirty = false;
+      }
+
+      function updateDiagnostics() {
+        const box = document.getElementById('rosetteBox');
+        const stat = document.getElementById('rosetteStat');
+        const diffEl = document.getElementById('minDiffStat');
+
+        if (state.plateMode === 'mono') {
+          box.className = 'stat-box is-ok';
+          stat.textContent = '單版無撞網';
+          diffEl.textContent = `${state.angles.k}°`;
+          return;
+        }
+
+        const list = state.plateMode === 'duotone'
+          ? [state.angles.c, state.angles.m]
+          : [state.angles.c, state.angles.m, state.angles.k]; // C, M, K 最容易產生強烈莫列條紋
+
+        let minDiff = 90;
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            let d = Math.abs(list[i] - list[j]) % 90;
+            if (d > 45) d = 90 - d;
+            if (d < minDiff) minDiff = d;
+          }
+        }
+        diffEl.textContent = `${minDiff}°`;
+        if (minDiff < 12) {
+          box.className = 'stat-box is-warn';
+          stat.textContent = '嚴重撞網 (莫列條紋)';
+        } else if (minDiff < 24) {
+          box.className = 'stat-box is-warn';
+          stat.textContent = '輕微網紋干擾';
+        } else {
+          box.className = 'stat-box is-ok';
+          stat.textContent = state.plateMode === 'cmyk' ? '細緻玫瑰花結' : '雙版和諧錯角';
+        }
+      }
+
+      function render() {
+        if (state.sourceDirty) rebuildSourceBuffer();
+        if (state.halftoneDirty) rebuildHalftoneBuffer();
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = state.isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        const half = PLATE_SIZE * 0.5;
+        const splitX = -half + PLATE_SIZE * state.splitRatio;
+
+        // 紙張陰影與外框
+        ctx.save();
+        ctx.shadowColor = state.isLightBg ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 28;
+        ctx.fillStyle = '#faf8f2';
+        ctx.fillRect(-half, -half, PLATE_SIZE, PLATE_SIZE);
+        ctx.restore();
+
+        // 左側：原始連續調影像
+        if (state.splitRatio > 0.002) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-half, -half, splitX - (-half), PLATE_SIZE);
+          ctx.clip();
+          ctx.drawImage(sourceCanvas, -half, -half, PLATE_SIZE, PLATE_SIZE);
+          ctx.restore();
+        }
+
+        // 右側：半調網點印刷轉譯
+        if (state.splitRatio < 0.998) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(splitX, -half, half - splitX, PLATE_SIZE);
+          ctx.clip();
+          ctx.drawImage(halftoneCanvas, -half, -half, PLATE_SIZE, PLATE_SIZE);
+          ctx.restore();
+        }
+
+        // 外框線
+        ctx.strokeStyle = state.isLightBg ? 'rgba(15, 23, 42, 0.32)' : 'rgba(148, 163, 184, 0.4)';
+        ctx.lineWidth = 1.5 / viewport.scale;
+        ctx.strokeRect(-half, -half, PLATE_SIZE, PLATE_SIZE);
+
+        // 對照分割線與把手
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2 / viewport.scale;
+        ctx.beginPath();
+        ctx.moveTo(splitX, -half - 10);
+        ctx.lineTo(splitX, half + 10);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2 / viewport.scale;
+        ctx.beginPath();
+        ctx.arc(splitX, 0, 12 / Math.sqrt(viewport.scale), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 左右雙向箭頭標示在把手上
+        const s = 1 / Math.sqrt(viewport.scale);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 1.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(splitX - 6 * s, 0); ctx.lineTo(splitX + 6 * s, 0);
+        ctx.moveTo(splitX - 3 * s, -3 * s); ctx.lineTo(splitX - 6 * s, 0); ctx.lineTo(splitX - 3 * s, 3 * s);
+        ctx.moveTo(splitX + 3 * s, -3 * s); ctx.lineTo(splitX + 6 * s, 0); ctx.lineTo(splitX + 3 * s, 3 * s);
+        ctx.stroke();
+
+        // 標註資訊
+        if (state.showAnnotations) {
+          const textClr = state.isLightBg ? '#0f172a' : '#e2e8f0';
+          ctx.font = `600 ${12 / viewport.scale}px sans-serif`;
+          ctx.fillStyle = textClr;
+          ctx.fillText('連續調原圖（Continuous Tone）', -half, -half - 12 / viewport.scale);
+          ctx.textAlign = 'right';
+          ctx.fillText(
+            `半調網點轉譯（${state.plateMode.toUpperCase()} / 網距 ${state.pitch}px）`,
+            half,
+            -half - 12 / viewport.scale
+          );
+          ctx.textAlign = 'left';
+
+          // 網角羅盤指示（右下角）
+          const compassX = -half;
+          const compassY = half + 32 / viewport.scale;
+          const angleInfo = state.plateMode === 'mono'
+            ? `K:${state.angles.k}°`
+            : state.plateMode === 'duotone'
+              ? `C:${state.angles.c}°  M:${state.angles.m}°`
+              : `C:${state.angles.c}°  M:${state.angles.m}°  Y:${state.angles.y}°  K:${state.angles.k}°`;
+          ctx.fillStyle = state.isLightBg ? '#334155' : '#94a3b8';
+          ctx.fillText(`網角配置：${angleInfo}`, compassX, compassY);
+        }
+
+        ctx.restore();
+      }
+
+      // Pointer Events
+      const activePointers = new Map();
+      let interactionMode = null; // 'split' | 'pan' | 'pinch'
+      let lastScreenPt = { x: 0, y: 0 };
+      let pinchStart = null;
+
+      function clearPointers() {
+        activePointers.clear();
+        interactionMode = null;
+        pinchStart = null;
+        canvas.classList.remove('dragging');
+      }
+
+      function hitTestSplitHandle(wx, wy) {
+        const half = PLATE_SIZE * 0.5;
+        const splitX = -half + PLATE_SIZE * state.splitRatio;
+        return Math.abs(wx - splitX) < (24 / viewport.scale) && Math.abs(wy) <= half + 20;
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        soundEngine.unlock();
+        markExplored();
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        viewport.resetting = false;
+
+        if (activePointers.size === 1) {
+          const wpt = screenToWorld(e.clientX, e.clientY);
+          if (hitTestSplitHandle(wpt.x, wpt.y)) {
+            interactionMode = 'split';
+          } else {
+            interactionMode = 'pan';
+            lastScreenPt = { x: e.clientX, y: e.clientY };
+          }
+          canvas.classList.add('dragging');
+        } else if (activePointers.size === 2) {
+          interactionMode = 'pinch';
+          const pts = Array.from(activePointers.values());
+          const cx = (pts[0].x + pts[1].x) * 0.5;
+          const cy = (pts[0].y + pts[1].y) * 0.5;
+          const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+          pinchStart = {
+            cx, cy, dist,
+            scale: viewport.scale,
+            worldCenter: screenToWorld(cx, cy)
+          };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2 && pinchStart) {
+          const pts = Array.from(activePointers.values());
+          const cx = (pts[0].x + pts[1].x) * 0.5;
+          const cy = (pts[0].y + pts[1].y) * 0.5;
+          const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+          const nextScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, pinchStart.scale * (dist / pinchStart.dist)));
+          viewport.scale = nextScale;
+          viewport.x = cx - viewW * 0.5 - pinchStart.worldCenter.x * nextScale;
+          viewport.y = cy - viewH * 0.5 - pinchStart.worldCenter.y * nextScale;
+          return;
+        }
+
+        if (activePointers.size === 1) {
+          if (interactionMode === 'split') {
+            const wpt = screenToWorld(e.clientX, e.clientY);
+            const ratio = clamp01((wpt.x + PLATE_SIZE * 0.5) / PLATE_SIZE);
+            state.splitRatio = ratio;
+            const pct = Math.round(ratio * 100);
+            document.getElementById('splitSlider').value = String(pct);
+            document.getElementById('splitVal').textContent = `${pct}%`;
+          } else if (interactionMode === 'pan') {
+            viewport.x += e.clientX - lastScreenPt.x;
+            viewport.y += e.clientY - lastScreenPt.y;
+            lastScreenPt = { x: e.clientX, y: e.clientY };
+          }
+        }
+      });
+
+      function onPointerEnd(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 1) {
+          const rem = Array.from(activePointers.values())[0];
+          interactionMode = 'pan';
+          lastScreenPt = { x: rem.x, y: rem.y };
+          pinchStart = null;
+        } else if (activePointers.size === 0) {
+          clearPointers();
+        }
+      }
+
+      canvas.addEventListener('pointerup', onPointerEnd);
+      canvas.addEventListener('pointercancel', onPointerEnd);
+      canvas.addEventListener('dblclick', (e) => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        markExplored();
+        viewport.resetting = false;
+        const factor = Math.exp(-e.deltaY * 0.0012);
+        const worldBefore = screenToWorld(e.clientX, e.clientY);
+        const nextScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, viewport.scale * factor));
+        viewport.scale = nextScale;
+        viewport.x = e.clientX - viewW * 0.5 - worldBefore.x * nextScale;
+        viewport.y = e.clientY - viewH * 0.5 - worldBefore.y * nextScale;
+      }, { passive: false });
+
+      // UI 綁定
+      function syncPlateControls() {
+        const m = state.plateMode;
+        document.getElementById('cAngleRow').classList.toggle('is-hidden', m === 'mono');
+        document.getElementById('mAngleRow').classList.toggle('is-hidden', m === 'mono');
+        document.getElementById('yAngleRow').classList.toggle('is-hidden', m !== 'cmyk');
+        document.getElementById('kAngleRow').classList.toggle('is-hidden', m === 'duotone');
+        document.getElementById('anglePresetsGroup').classList.toggle('is-hidden', m !== 'cmyk');
+        updateDiagnostics();
+      }
+
+      function syncAngleSliders() {
+        document.getElementById('cAngleSlider').value = String(state.angles.c);
+        document.getElementById('cAngleVal').textContent = `${state.angles.c}°`;
+        document.getElementById('mAngleSlider').value = String(state.angles.m);
+        document.getElementById('mAngleVal').textContent = `${state.angles.m}°`;
+        document.getElementById('yAngleSlider').value = String(state.angles.y);
+        document.getElementById('yAngleVal').textContent = `${state.angles.y}°`;
+        document.getElementById('kAngleSlider').value = String(state.angles.k);
+        document.getElementById('kAngleVal').textContent = `${state.angles.k}°`;
+        updateDiagnostics();
+      }
+
+      document.querySelectorAll('#sourceGroup .chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#sourceGroup .chip-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.source = btn.dataset.src;
+          state.sourceDirty = true;
+          soundEngine.playTone(540, 0.06, 'triangle', 0.045);
+          markExplored();
+        });
+      });
+
+      document.querySelectorAll('#plateModeGroup .chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#plateModeGroup .chip-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.plateMode = btn.dataset.pmode;
+          state.sourceDirty = true;
+          syncPlateControls();
+          soundEngine.playTone(580, 0.06, 'sine', 0.045);
+          markExplored();
+        });
+      });
+
+      document.getElementById('presetRosetteBtn').addEventListener('click', (e) => {
+        state.angles = { c: 15, m: 75, y: 0, k: 45 };
+        state.halftoneDirty = true;
+        document.getElementById('presetRosetteBtn').classList.add('active');
+        document.getElementById('presetCrashBtn').classList.remove('active');
+        syncAngleSliders();
+        soundEngine.playTone(680, 0.07, 'sine', 0.045);
+        markExplored();
+      });
+
+      document.getElementById('presetCrashBtn').addEventListener('click', () => {
+        state.angles = { c: 45, m: 45, y: 45, k: 45 };
+        state.halftoneDirty = true;
+        document.getElementById('presetRosetteBtn').classList.remove('active');
+        document.getElementById('presetCrashBtn').classList.add('active');
+        syncAngleSliders();
+        soundEngine.playTone(320, 0.09, 'sawtooth', 0.035);
+        markExplored();
+      });
+
+      document.querySelectorAll('#shapeGroup .chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#shapeGroup .chip-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.dotShape = btn.dataset.shape;
+          state.halftoneDirty = true;
+          soundEngine.playTone(600, 0.05, 'sine', 0.04);
+          markExplored();
+        });
+      });
+
+      document.getElementById('pitchSlider').addEventListener('input', (e) => {
+        state.pitch = parseInt(e.target.value, 10);
+        const lpi = Math.round(720 / state.pitch);
+        document.getElementById('pitchVal').textContent = `${state.pitch} px (約 ${lpi} LPI)`;
+        state.halftoneDirty = true;
+        markExplored();
+      });
+
+      document.getElementById('splitSlider').addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        state.splitRatio = pct / 100;
+        document.getElementById('splitVal').textContent = `${pct}%`;
+        markExplored();
+      });
+
+      [
+        ['cAngleSlider', 'c', 'cAngleVal'],
+        ['mAngleSlider', 'm', 'mAngleVal'],
+        ['yAngleSlider', 'y', 'yAngleVal'],
+        ['kAngleSlider', 'k', 'kAngleVal']
+      ].forEach(([id, key, valId]) => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          state.angles[key] = parseInt(e.target.value, 10);
+          document.getElementById(valId).textContent = `${state.angles[key]}°`;
+          document.getElementById('presetRosetteBtn').classList.remove('active');
+          document.getElementById('presetCrashBtn').classList.remove('active');
+          state.halftoneDirty = true;
+          updateDiagnostics();
+          markExplored();
+        });
+      });
+
+      document.getElementById('bgToggleBtn').addEventListener('click', (e) => {
+        state.isLightBg = !state.isLightBg;
+        const btn = e.currentTarget;
+        btn.classList.toggle('is-active', state.isLightBg);
+        btn.querySelector('span').textContent = state.isLightBg ? '深色底' : '淺色底';
+        document.body.style.background = state.isLightBg ? '#f6f3eb' : '#09101d';
+        soundEngine.playTone(560, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('annotToggleBtn').addEventListener('click', (e) => {
+        state.showAnnotations = !state.showAnnotations;
+        e.currentTarget.classList.toggle('is-active', state.showAnnotations);
+        soundEngine.playTone(500, 0.05, 'sine', 0.04);
+        markExplored();
+      });
+
+      document.getElementById('soundToggleBtn').addEventListener('click', (e) => {
+        soundEngine.enabled = !soundEngine.enabled;
+        e.currentTarget.classList.toggle('is-active', soundEngine.enabled);
+        e.currentTarget.querySelector('span').textContent = soundEngine.enabled ? '音效' : '靜音';
+        if (soundEngine.enabled) soundEngine.playTone(640, 0.05, 'sine', 0.04);
+      });
+
+      document.getElementById('resetViewBtn').addEventListener('click', resetView);
+
+      function exportPng() {
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      }
+      document.getElementById('exportPngBtn').addEventListener('click', exportPng);
+
+      document.getElementById('panelToggleBtn').addEventListener('click', (e) => {
+        const panel = document.getElementById('sidePanel');
+        const collapsed = panel.classList.toggle('collapsed');
+        e.currentTarget.textContent = collapsed ? '展開' : '收合';
+        soundEngine.playTone(460, 0.04, 'sine', 0.03);
+      });
+
+      let lastTime = performance.now();
+      function update(dt) {
+        if (viewport.resetting) {
+          const ease = 1 - Math.exp(-dt * 12);
+          viewport.x += (viewport.targetX - viewport.x) * ease;
+          viewport.y += (viewport.targetY - viewport.y) * ease;
+          viewport.scale += (viewport.targetScale - viewport.scale) * ease;
+          if (
+            Math.abs(viewport.targetX - viewport.x) < 0.4 &&
+            Math.abs(viewport.targetY - viewport.y) < 0.4 &&
+            Math.abs(viewport.targetScale - viewport.scale) < 0.004
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+      }
+
+      function loop(now) {
+        const dt = Math.min((now - lastTime) * 0.001, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      initExploredState();
+      syncPlateControls();
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

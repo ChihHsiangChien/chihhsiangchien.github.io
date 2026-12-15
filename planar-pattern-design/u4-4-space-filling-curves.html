@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>4-4 空間填充曲線（希爾伯特與皮亞諾）｜平面圖案設計知識架構</title>
+  <style>
+    :root {
+      --bg-dark: #09101d;
+      --bg-light: #f6f3eb;
+      --panel-bg: rgba(13, 22, 38, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-warm: #f59e0b;
+      --accent-rose: #fb7185;
+      --accent-emerald: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+    body.light-theme {
+      --panel-bg: rgba(255, 252, 245, 0.88);
+      --panel-border: rgba(100, 116, 139, 0.28);
+      --text-main: #0f172a;
+      --text-muted: #475569;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body.light-theme { background: var(--bg-light); }
+    #app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; }
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    #mainCanvas.dragging { cursor: grabbing; }
+    #mainCanvas.probe-hover { cursor: move; }
+
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .title-card, .top-toolbar, .side-panel {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    .title-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      max-width: min(560px, calc(100vw - 24px));
+    }
+    .unit-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .unit-icon svg { width: 28px; height: 28px; display: block; }
+    .title-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-row h1 { font-size: 15px; font-weight: 700; color: var(--text-main); line-height: 1.3; }
+    .explored-badge {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .explored-badge.is-done { display: inline-flex; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 9px;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .nav-link svg { width: 14px; height: 14px; }
+
+    .top-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px;
+      justify-content: flex-end;
+    }
+    .tool-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: rgba(30, 41, 59, 0.72);
+      color: #f1f5f9;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    body.light-theme .tool-btn { background: rgba(241, 245, 249, 0.9); color: #0f172a; }
+    .tool-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.2); }
+    .tool-btn.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.28); color: #ffffff; }
+    body.light-theme .tool-btn.is-active { color: #0369a1; background: rgba(56, 189, 248, 0.24); }
+    .tool-btn.is-primary { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    body.light-theme .tool-btn.is-primary { color: #b45309; }
+    .tool-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .side-panel {
+      position: absolute;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(10px + var(--safe-bottom));
+      width: min(350px, calc(100vw - 20px));
+      max-height: calc(100dvh - 135px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .side-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+      gap: 8px;
+    }
+    .side-panel.collapsed .panel-header { border-bottom: none; }
+    .panel-title { font-size: 13px; font-weight: 700; color: var(--text-main); }
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ctrl-section {
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    body.light-theme .ctrl-section { background: rgba(241, 245, 249, 0.72); }
+    .ctrl-label { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.03em; }
+    body.light-theme .ctrl-label { color: #0284c7; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--panel-border);
+      background: rgba(30, 41, 59, 0.72);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1 1 auto;
+      text-align: center;
+    }
+    body.light-theme .chip-btn { background: #ffffff; color: #1e293b; }
+    .chip-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); color: #ffffff; }
+    body.light-theme .chip-btn.active { background: rgba(14, 165, 233, 0.18); color: #0369a1; }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-main); }
+    .slider-head strong { color: var(--accent-warm); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 44px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .toggle-row input { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+    .info-text { font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stat-box {
+      background: rgba(2, 6, 23, 0.42);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    body.light-theme .stat-box { background: rgba(255, 255, 255, 0.8); }
+    .stat-box strong { display: block; font-size: 13px; color: var(--text-main); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .hint-pill {
+      position: absolute;
+      left: calc(10px + var(--safe-left));
+      bottom: calc(10px + var(--safe-bottom));
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+      z-index: 15;
+      max-width: calc(100vw - 380px);
+    }
+
+    @media (max-width: 767px) {
+      .hud-top { flex-direction: column; align-items: stretch; }
+      .top-toolbar { justify-content: flex-start; }
+      .side-panel {
+        left: calc(10px + var(--safe-left));
+        right: calc(10px + var(--safe-right));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .hint-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="title-card">
+        <div class="unit-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 20 H9 V15 H4 V10 H9 V4 H4 M9 4 H15 V9 H20 V4 H15 M20 9 V15 H15 V20 H20" />
+            <circle cx="4" cy="20" r="1.4" fill="#f59e0b" stroke="none"/>
+            <circle cx="20" cy="20" r="1.4" fill="#34d399" stroke="none"/>
+          </svg>
+        </div>
+        <div class="title-meta">
+          <div class="title-row">
+            <h1>4-4 空間填充曲線（希爾伯特與皮亞諾）</h1>
+            <span class="explored-badge" id="exploredBadge">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              已探索
+            </span>
+          </div>
+          <nav class="nav-links" aria-label="單元導覽">
+            <a class="nav-link" href="index.html#ch4">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              章節目錄
+            </a>
+            <a class="nav-link" href="u4-3-hyperbolic-poincare.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+              上一單元
+            </a>
+            <a class="nav-link" href="u4-5-turing-patterns.html">
+              下一單元
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </nav>
+        </div>
+      </div>
+
+      <div class="top-toolbar">
+        <button class="tool-btn is-primary" id="btnResetView" type="button" title="重置視角">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+          重置視角
+        </button>
+        <button class="tool-btn" id="btnTheme" type="button" title="切換深淺底色">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          深淺底色
+        </button>
+        <button class="tool-btn is-active" id="btnAnnot" type="button" title="顯示輔助標註">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          標註
+        </button>
+        <button class="tool-btn is-active" id="btnSound" type="button" title="音效開關">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+          音效
+        </button>
+        <button class="tool-btn" id="btnExport" type="button" title="匯出 PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          匯出 PNG
+        </button>
+      </div>
+    </div>
+
+    <aside class="side-panel" id="sidePanel">
+      <div class="panel-header">
+        <span class="panel-title">空間填充與局部性探針</span>
+        <button class="panel-toggle-btn" id="btnTogglePanel" type="button">收合</button>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-section">
+          <div class="ctrl-label">曲線家族與細分階層</div>
+          <div class="btn-group">
+            <button class="chip-btn active" id="curveHilbert" type="button">希爾伯特 (Hilbert)</button>
+            <button class="chip-btn" id="curvePeano" type="button">皮亞諾 (Peano)</button>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>遞迴階數 (Order)</span>
+              <strong id="orderLabel">4 階 (16x16)</strong>
+            </div>
+            <input type="range" id="orderSlider" min="1" max="6" step="1" value="4">
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">一筆畫繪製進度</div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>曲線進度</span>
+              <strong id="progLabel">100%</strong>
+            </div>
+            <input type="range" id="progSlider" min="0.01" max="1" step="0.005" value="1">
+          </div>
+          <div class="btn-group">
+            <button class="chip-btn" id="btnPlay" type="button">自動播放一筆畫</button>
+          </div>
+        </div>
+
+        <div class="ctrl-section">
+          <div class="ctrl-label">2D / 1D 空間局部性探針</div>
+          <label class="toggle-row">
+            <span>啟用圓形探針與 1D 數線對比</span>
+            <input type="checkbox" id="chkProbe" checked>
+          </label>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>探針半徑</span>
+              <strong id="probeRLabel">18%</strong>
+            </div>
+            <input type="range" id="probeRSlider" min="0.08" max="0.35" step="0.01" value="0.18">
+          </div>
+          <div class="stat-grid">
+            <div class="stat-box">圈選網格點數<strong id="statPts">0</strong></div>
+            <div class="stat-box">總路徑節點數<strong id="statTotal">256</strong></div>
+            <div class="stat-box">本曲線 1D 連續段數<strong id="statCurveRuns">0</strong></div>
+            <div class="stat-box">逐行掃描 1D 連續段數<strong id="statScanRuns">0</strong></div>
+          </div>
+          <p class="info-text">
+            拖曳畫布上的圓形探針，觀察下方兩條 1D 索引數線條：希爾伯特／皮亞諾曲線能將 2D 鄰近點濃縮為極少段連續 1D 區間，遠優於逐行掃描的大量碎裂跳躍。
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="hint-pill">拖曳圓形探針比較 1D 片段數 · 空白處拖曳平移 · 滾輪／雙指縮放</div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const UNIT_ID = 'u4-4';
+      const PROGRESS_KEY = 'planar_pattern_explored_v1';
+
+      let exploredMarked = false;
+      function initExplored() {
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          if (data[UNIT_ID]) {
+            exploredMarked = true;
+            const badge = document.getElementById('exploredBadge');
+            if (badge) badge.classList.add('is-done');
+          }
+        } catch (e) {}
+      }
+      function markExplored() {
+        if (exploredMarked) return;
+        exploredMarked = true;
+        try {
+          const raw = localStorage.getItem(PROGRESS_KEY);
+          const data = raw ? JSON.parse(raw) : {};
+          data[UNIT_ID] = true;
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
+        } catch (e) {}
+        const badge = document.getElementById('exploredBadge');
+        if (badge) badge.classList.add('is-done');
+      }
+
+      const soundEngine = {
+        ctx: null,
+        enabled: true,
+        unlock() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq = 520, duration = 0.06, type = 'sine', gainVal = 0.045) {
+          if (!this.enabled) return;
+          this.unlock();
+          if (!this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+      };
+
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const viewport = {
+        x: 0, y: 0, scale: 1,
+        targetX: 0, targetY: 0, targetScale: 1,
+        minScale: 0.25, maxScale: 5.0,
+        resetting: false
+      };
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - viewW * 0.5 - viewport.x) / viewport.scale,
+          y: (sy - viewH * 0.5 - viewport.y) / viewport.scale
+        };
+      }
+      function worldToScreen(wx, wy) {
+        return {
+          x: wx * viewport.scale + viewW * 0.5 + viewport.x,
+          y: wy * viewport.scale + viewH * 0.5 + viewport.y
+        };
+      }
+      function resetView() {
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = 1;
+        viewport.resetting = true;
+        soundEngine.playTone(660, 0.08, 'triangle', 0.04);
+      }
+
+      let isLightBg = false;
+      let showAnnotations = true;
+      let curveType = 'hilbert'; // 'hilbert' | 'peano'
+      let order = 4;
+      let progress = 1.0;
+      let isPlaying = false;
+      let probeEnabled = true;
+      let probePos = { u: 0.36, v: 0.42 }; // 正規化於 [0, 1] x [0, 1]
+      let probeRadius = 0.18;
+
+      let squareSize = 400;
+      let gridN = 16;
+      let curvePoints = []; // 正規化 (u, v) in [0, 1]^2
+      let scanPoints = [];
+      let curveRuns = [];
+      let scanRuns = [];
+      let insideFlags = [];
+
+      function hilbertD2xy(n, d) {
+        let x = 0, y = 0;
+        let t = d;
+        for (let s = 1; s < n; s <<= 1) {
+          const rx = 1 & (t >> 1);
+          const ry = 1 & (t ^ rx);
+          if (ry === 0) {
+            if (rx === 1) {
+              x = s - 1 - x;
+              y = s - 1 - y;
+            }
+            const tmp = x;
+            x = y;
+            y = tmp;
+          }
+          x += s * rx;
+          y += s * ry;
+          t >>= 2;
+        }
+        return { x, y };
+      }
+
+      function buildPeanoPoints(ord) {
+        const pts = [];
+        function rec(x0, y0, size, fx, fy) {
+          if (size === 1) {
+            pts.push({ x: x0, y: y0 });
+            return;
+          }
+          const sub = size / 3;
+          // 3x3 蛇行順序與子區塊翻轉，確保相鄰端點步距恆為 1
+          const orderDefs = [
+            [0, 0, 0, 0],
+            [0, 1, 1, 0],
+            [0, 2, 0, 0],
+            [1, 2, 0, 1],
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [2, 0, 0, 0],
+            [2, 1, 1, 0],
+            [2, 2, 0, 0]
+          ];
+          for (let i = 0; i < 9; i++) {
+            const [cx, cy, lfx, lfy] = orderDefs[i];
+            const ax = fx ? (2 - cx) : cx;
+            const ay = fy ? (2 - cy) : cy;
+            rec(x0 + ax * sub, y0 + ay * sub, sub, fx ^ lfx, fy ^ lfy);
+          }
+        }
+        const n = Math.pow(3, ord);
+        rec(0, 0, n, 0, 0);
+        return { n, pts };
+      }
+
+      function rebuildCurve() {
+        if (curveType === 'hilbert') {
+          gridN = 1 << order;
+          const total = gridN * gridN;
+          curvePoints = new Array(total);
+          for (let d = 0; d < total; d++) {
+            const p = hilbertD2xy(gridN, d);
+            curvePoints[d] = {
+              u: (p.x + 0.5) / gridN,
+              v: 1 - (p.y + 0.5) / gridN
+            };
+          }
+        } else {
+          const { n, pts } = buildPeanoPoints(order);
+          gridN = n;
+          curvePoints = pts.map((p) => ({
+            u: (p.x + 0.5) / gridN,
+            v: 1 - (p.y + 0.5) / gridN
+          }));
+        }
+
+        const total = gridN * gridN;
+        scanPoints = new Array(total);
+        let idx = 0;
+        for (let row = 0; row < gridN; row++) {
+          for (let col = 0; col < gridN; col++) {
+            scanPoints[idx++] = {
+              u: (col + 0.5) / gridN,
+              v: (row + 0.5) / gridN
+            };
+          }
+        }
+
+        document.getElementById('orderLabel').textContent = `${order} 階 (${gridN}x${gridN})`;
+        document.getElementById('statTotal').textContent = total;
+        updateProbeMetrics();
+      }
+
+      function extractRuns(flags) {
+        const runs = [];
+        let start = -1;
+        for (let i = 0; i < flags.length; i++) {
+          if (flags[i]) {
+            if (start < 0) start = i;
+          } else if (start >= 0) {
+            runs.push([start, i - 1]);
+            start = -1;
+          }
+        }
+        if (start >= 0) runs.push([start, flags.length - 1]);
+        return runs;
+      }
+
+      function updateProbeMetrics() {
+        const total = curvePoints.length;
+        const r2 = probeRadius * probeRadius;
+        insideFlags = new Array(total);
+        const scanFlags = new Array(total);
+        let insideCount = 0;
+
+        for (let i = 0; i < total; i++) {
+          const cp = curvePoints[i];
+          const dx = cp.u - probePos.u;
+          const dy = cp.v - probePos.v;
+          const hit = (dx * dx + dy * dy) <= r2;
+          insideFlags[i] = hit;
+          if (hit) insideCount++;
+
+          const sp = scanPoints[i];
+          const sdx = sp.u - probePos.u;
+          const sdy = sp.v - probePos.v;
+          scanFlags[i] = (sdx * sdx + sdy * sdy) <= r2;
+        }
+
+        curveRuns = extractRuns(insideFlags);
+        scanRuns = extractRuns(scanFlags);
+
+        document.getElementById('statPts').textContent = insideCount;
+        document.getElementById('statCurveRuns').textContent = curveRuns.length;
+        document.getElementById('statScanRuns').textContent = scanRuns.length;
+      }
+
+      function uvToWorld(u, v) {
+        return {
+          x: (u - 0.5) * squareSize,
+          y: (v - 0.5) * squareSize - 42
+        };
+      }
+      function worldToUv(wx, wy) {
+        return {
+          u: wx / squareSize + 0.5,
+          v: (wy + 42) / squareSize + 0.5
+        };
+      }
+
+      function spectralColor(t, alpha = 1) {
+        const hue = (t * 300 + 195) % 360;
+        const light = isLightBg ? 44 : 58;
+        return `hsla(${hue.toFixed(1)}, 88%, ${light}%, ${alpha})`;
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = isLightBg ? '#f6f3eb' : '#09101d';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+
+        const S = squareSize;
+        const topY = -S * 0.5 - 42;
+        const leftX = -S * 0.5;
+
+        // 繪製底框與網格
+        ctx.fillStyle = isLightBg ? 'rgba(255, 255, 255, 0.72)' : 'rgba(15, 23, 42, 0.58)';
+        ctx.fillRect(leftX, topY, S, S);
+        ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.24)' : 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1.4 / Math.sqrt(viewport.scale);
+        ctx.strokeRect(leftX, topY, S, S);
+
+        if (showAnnotations && gridN <= 32) {
+          ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.09)';
+          ctx.lineWidth = 0.8 / viewport.scale;
+          ctx.beginPath();
+          for (let i = 1; i < gridN; i++) {
+            const p = leftX + (i / gridN) * S;
+            const q = topY + (i / gridN) * S;
+            ctx.moveTo(p, topY);
+            ctx.lineTo(p, topY + S);
+            ctx.moveTo(leftX, q);
+            ctx.lineTo(leftX + S, q);
+          }
+          ctx.stroke();
+        }
+
+        // 繪製空間填充曲線（依進度切分與連續光譜著色）
+        const total = curvePoints.length;
+        const maxSeg = total - 1;
+        const activeFloat = Math.max(0, Math.min(maxSeg, progress * maxSeg));
+        const fullSegs = Math.floor(activeFloat);
+        const frac = activeFloat - fullSegs;
+
+        const baseW = Math.max(1.0, Math.min(6.0, S / (gridN * 2.6)));
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = baseW;
+
+        // 將光譜分成 64 個顏色批次繪製，兼顧效能與流暢漸層
+        const batches = Math.min(96, Math.max(12, fullSegs));
+        const segPerBatch = Math.max(1, Math.ceil(fullSegs / batches));
+
+        for (let bStart = 0; bStart < fullSegs; bStart += segPerBatch) {
+          const bEnd = Math.min(fullSegs, bStart + segPerBatch);
+          const midT = (bStart + bEnd) * 0.5 / Math.max(1, maxSeg);
+          ctx.strokeStyle = spectralColor(midT, probeEnabled ? 0.82 : 0.96);
+          ctx.beginPath();
+          for (let i = bStart; i < bEnd; i++) {
+            const p0 = uvToWorld(curvePoints[i].u, curvePoints[i].v);
+            const p1 = uvToWorld(curvePoints[i + 1].u, curvePoints[i + 1].v);
+            if (i === bStart) ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+          }
+          ctx.stroke();
+        }
+
+        if (frac > 0 && fullSegs < maxSeg) {
+          const p0 = uvToWorld(curvePoints[fullSegs].u, curvePoints[fullSegs].v);
+          const p1 = uvToWorld(curvePoints[fullSegs + 1].u, curvePoints[fullSegs + 1].v);
+          ctx.strokeStyle = spectralColor(activeFloat / maxSeg, 1);
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p0.x + (p1.x - p0.x) * frac, p0.y + (p1.y - p0.y) * frac);
+          ctx.stroke();
+        }
+
+        // 起點／終點／筆尖標記
+        const startPt = uvToWorld(curvePoints[0].u, curvePoints[0].v);
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(startPt.x, startPt.y, Math.max(3, baseW * 0.9), 0, Math.PI * 2);
+        ctx.fill();
+
+        if (progress < 0.999) {
+          const tipIdx = fullSegs;
+          const p0 = uvToWorld(curvePoints[tipIdx].u, curvePoints[tipIdx].v);
+          const p1 = uvToWorld(curvePoints[Math.min(maxSeg, tipIdx + 1)].u, curvePoints[Math.min(maxSeg, tipIdx + 1)].v);
+          const tx = p0.x + (p1.x - p0.x) * frac;
+          const ty = p0.y + (p1.y - p0.y) * frac;
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(tx, ty, Math.max(4, baseW * 1.15), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2D 圓形局部性探針與 1D 索引數線條
+        if (probeEnabled) {
+          const pc = uvToWorld(probePos.u, probePos.v);
+          const pr = probeRadius * S;
+
+          // 高亮落入探針內的曲線節點
+          const dotR = Math.max(1.5, Math.min(4.2, S / (gridN * 3.4)));
+          for (let i = 0; i < total; i++) {
+            if (!insideFlags[i]) continue;
+            const pt = uvToWorld(curvePoints[i].u, curvePoints[i].v);
+            ctx.fillStyle = spectralColor(i / Math.max(1, maxSeg), 1);
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, dotR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 探針圓框
+          ctx.fillStyle = isLightBg ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.14)';
+          ctx.beginPath();
+          ctx.arc(pc.x, pc.y, pr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 2.0 / Math.sqrt(viewport.scale);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.setLineDash([6 / viewport.scale, 4 / viewport.scale]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 探針中心拖曳把手
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(pc.x, pc.y, 5 / Math.sqrt(viewport.scale), 0, Math.PI * 2);
+          ctx.fill();
+
+          // 1D 索引數線對比區（位於正方形正下方）
+          const barW = S;
+          const barH = 18;
+          const bar1Y = topY + S + 34;
+          const bar2Y = bar1Y + 40;
+          const curveName = curveType === 'hilbert' ? '希爾伯特曲線' : '皮亞諾曲線';
+
+          const draw1DBar = (y, runs, label, runCount, isMain) => {
+            ctx.fillStyle = isLightBg ? 'rgba(15, 23, 42, 0.10)' : 'rgba(148, 163, 184, 0.16)';
+            ctx.fillRect(leftX, y, barW, barH);
+            ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.25)' : 'rgba(148, 163, 184, 0.3)';
+            ctx.lineWidth = 1 / Math.sqrt(viewport.scale);
+            ctx.strokeRect(leftX, y, barW, barH);
+
+            for (let r = 0; r < runs.length; r++) {
+              const [sIdx, eIdx] = runs[r];
+              const x0 = leftX + (sIdx / total) * barW;
+              const w = Math.max(2, ((eIdx - sIdx + 1) / total) * barW);
+              const midT = (sIdx + eIdx) * 0.5 / Math.max(1, maxSeg);
+              ctx.fillStyle = isMain ? spectralColor(midT, 0.96) : (isLightBg ? '#e11d48' : '#fb7185');
+              ctx.fillRect(x0, y + 1, w, barH - 2);
+            }
+
+            if (showAnnotations) {
+              ctx.fillStyle = isLightBg ? '#0f172a' : '#e2e8f0';
+              ctx.font = '600 12px sans-serif';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'bottom';
+              ctx.fillText(`${label} 1D 索引分佈（${runCount} 段連續區間）`, leftX, y - 5);
+            }
+          };
+
+          draw1DBar(bar1Y, curveRuns, curveName, curveRuns.length, true);
+          draw1DBar(bar2Y, scanRuns, '逐行掃描線 (Scanline)', scanRuns.length, false);
+        }
+
+        ctx.restore();
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        if (isPlaying) {
+          progress += dt * 0.22;
+          if (progress >= 1.0) {
+            progress = 1.0;
+            isPlaying = false;
+            document.getElementById('btnPlay').classList.remove('active');
+            document.getElementById('btnPlay').textContent = '自動播放一筆畫';
+            soundEngine.playTone(784, 0.09, 'triangle', 0.045);
+          }
+          document.getElementById('progSlider').value = progress.toFixed(3);
+          document.getElementById('progLabel').textContent = `${Math.round(progress * 100)}%`;
+        }
+
+        if (viewport.resetting) {
+          const factor = 1 - Math.exp(-12 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * factor;
+          viewport.y += (viewport.targetY - viewport.y) * factor;
+          viewport.scale += (viewport.targetScale - viewport.scale) * factor;
+          if (
+            Math.abs(viewport.x - viewport.targetX) < 0.25 &&
+            Math.abs(viewport.y - viewport.targetY) < 0.25 &&
+            Math.abs(viewport.scale - viewport.targetScale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.resetting = false;
+          }
+        }
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      const activePointers = new Map();
+      let dragState = null;
+      let pinchStart = null;
+
+      function clearPointers() {
+        activePointers.clear();
+        dragState = null;
+        pinchStart = null;
+        canvas.classList.remove('dragging');
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        soundEngine.unlock();
+        markExplored();
+        viewport.resetting = false;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const pc = uvToWorld(probePos.u, probePos.v);
+          const pr = probeRadius * squareSize;
+          if (probeEnabled && Math.hypot(w.x - pc.x, w.y - pc.y) <= Math.max(pr, 28 / viewport.scale)) {
+            dragState = { kind: 'probe', offX: w.x - pc.x, offY: w.y - pc.y };
+            soundEngine.playTone(540, 0.04, 'sine', 0.03);
+          } else {
+            dragState = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: viewport.x, vy: viewport.y };
+            canvas.classList.add('dragging');
+          }
+        } else if (activePointers.size === 2) {
+          dragState = null;
+          const pts = Array.from(activePointers.values());
+          const cx = (pts[0].x + pts[1].x) * 0.5;
+          const cy = (pts[0].y + pts[1].y) * 0.5;
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          pinchStart = { cx, cy, dist, scale: viewport.scale, worldMid: screenToWorld(cx, cy) };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) {
+          if (probeEnabled) {
+            const w = screenToWorld(e.clientX, e.clientY);
+            const pc = uvToWorld(probePos.u, probePos.v);
+            const pr = probeRadius * squareSize;
+            canvas.classList.toggle('probe-hover', Math.hypot(w.x - pc.x, w.y - pc.y) <= pr);
+          }
+          return;
+        }
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && dragState) {
+          if (dragState.kind === 'probe') {
+            const w = screenToWorld(e.clientX, e.clientY);
+            const uv = worldToUv(w.x - dragState.offX, w.y - dragState.offY);
+            probePos.u = Math.max(0.02, Math.min(0.98, uv.u));
+            probePos.v = Math.max(0.02, Math.min(0.98, uv.v));
+            updateProbeMetrics();
+          } else if (dragState.kind === 'pan') {
+            viewport.x = dragState.vx + (e.clientX - dragState.sx);
+            viewport.y = dragState.vy + (e.clientY - dragState.sy);
+          }
+        } else if (activePointers.size === 2 && pinchStart) {
+          const pts = Array.from(activePointers.values());
+          const cx = (pts[0].x + pts[1].x) * 0.5;
+          const cy = (pts[0].y + pts[1].y) * 0.5;
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, pinchStart.scale * (dist / pinchStart.dist)));
+          viewport.scale = nextScale;
+          viewport.x = cx - viewW * 0.5 - pinchStart.worldMid.x * nextScale;
+          viewport.y = cy - viewH * 0.5 - pinchStart.worldMid.y * nextScale;
+        }
+      });
+
+      function onPointerEnd(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 1) {
+          const rem = Array.from(activePointers.values())[0];
+          dragState = { kind: 'pan', sx: rem.x, sy: rem.y, vx: viewport.x, vy: viewport.y };
+          pinchStart = null;
+        } else if (activePointers.size === 0) {
+          dragState = null;
+          pinchStart = null;
+          canvas.classList.remove('dragging');
+        }
+      }
+
+      canvas.addEventListener('pointerup', onPointerEnd);
+      canvas.addEventListener('pointercancel', onPointerEnd);
+      canvas.addEventListener('dblclick', (e) => e.preventDefault());
+      window.addEventListener('blur', clearPointers);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        soundEngine.unlock();
+        markExplored();
+        viewport.resetting = false;
+        const worldBefore = screenToWorld(e.clientX, e.clientY);
+        const factor = Math.exp(-e.deltaY * 0.0012);
+        const nextScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * factor));
+        viewport.scale = nextScale;
+        viewport.x = e.clientX - viewW * 0.5 - worldBefore.x * nextScale;
+        viewport.y = e.clientY - viewH * 0.5 - worldBefore.y * nextScale;
+      }, { passive: false });
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        squareSize = Math.min(viewW * 0.72, viewH * 0.54, 460);
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      document.getElementById('btnResetView').addEventListener('click', () => {
+        markExplored();
+        resetView();
+      });
+      document.getElementById('btnTheme').addEventListener('click', () => {
+        markExplored();
+        isLightBg = !isLightBg;
+        document.body.classList.toggle('light-theme', isLightBg);
+        soundEngine.playTone(isLightBg ? 640 : 440, 0.05, 'sine', 0.04);
+      });
+      const btnAnnot = document.getElementById('btnAnnot');
+      btnAnnot.addEventListener('click', () => {
+        markExplored();
+        showAnnotations = !showAnnotations;
+        btnAnnot.classList.toggle('is-active', showAnnotations);
+        soundEngine.playTone(showAnnotations ? 580 : 420, 0.05, 'sine', 0.04);
+      });
+      const btnSound = document.getElementById('btnSound');
+      btnSound.addEventListener('click', () => {
+        markExplored();
+        soundEngine.enabled = !soundEngine.enabled;
+        btnSound.classList.toggle('is-active', soundEngine.enabled);
+        if (soundEngine.enabled) soundEngine.playTone(660, 0.06, 'sine', 0.045);
+      });
+      document.getElementById('btnExport').addEventListener('click', () => {
+        render();
+        const link = document.createElement('a');
+        link.download = `${UNIT_ID}-pattern.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        soundEngine.playTone(784, 0.09, 'sine', 0.05);
+        markExplored();
+      });
+
+      const sidePanel = document.getElementById('sidePanel');
+      const btnTogglePanel = document.getElementById('btnTogglePanel');
+      btnTogglePanel.addEventListener('click', () => {
+        const collapsed = sidePanel.classList.toggle('collapsed');
+        btnTogglePanel.textContent = collapsed ? '展開' : '收合';
+        soundEngine.playTone(500, 0.04, 'triangle', 0.03);
+      });
+
+      const curveHilbert = document.getElementById('curveHilbert');
+      const curvePeano = document.getElementById('curvePeano');
+      const orderSlider = document.getElementById('orderSlider');
+
+      curveHilbert.addEventListener('click', () => {
+        markExplored();
+        curveType = 'hilbert';
+        curveHilbert.classList.add('active');
+        curvePeano.classList.remove('active');
+        orderSlider.max = '6';
+        if (order > 6) order = 6;
+        orderSlider.value = String(order);
+        rebuildCurve();
+        soundEngine.playTone(523, 0.06, 'triangle', 0.04);
+      });
+      curvePeano.addEventListener('click', () => {
+        markExplored();
+        curveType = 'peano';
+        curvePeano.classList.add('active');
+        curveHilbert.classList.remove('active');
+        orderSlider.max = '4';
+        if (order > 4) order = 3;
+        orderSlider.value = String(order);
+        rebuildCurve();
+        soundEngine.playTone(659, 0.06, 'triangle', 0.04);
+      });
+
+      orderSlider.addEventListener('input', () => {
+        markExplored();
+        order = parseInt(orderSlider.value, 10);
+        rebuildCurve();
+        soundEngine.playTone(360 + order * 60, 0.05, 'sine', 0.035);
+      });
+
+      const progSlider = document.getElementById('progSlider');
+      const progLabel = document.getElementById('progLabel');
+      progSlider.addEventListener('input', () => {
+        markExplored();
+        isPlaying = false;
+        document.getElementById('btnPlay').classList.remove('active');
+        document.getElementById('btnPlay').textContent = '自動播放一筆畫';
+        progress = parseFloat(progSlider.value);
+        progLabel.textContent = `${Math.round(progress * 100)}%`;
+      });
+
+      const btnPlay = document.getElementById('btnPlay');
+      btnPlay.addEventListener('click', () => {
+        markExplored();
+        if (isPlaying) {
+          isPlaying = false;
+          btnPlay.classList.remove('active');
+          btnPlay.textContent = '自動播放一筆畫';
+        } else {
+          if (progress >= 0.995) progress = 0.01;
+          isPlaying = true;
+          btnPlay.classList.add('active');
+          btnPlay.textContent = '暫停播放';
+          soundEngine.playTone(620, 0.06, 'triangle', 0.04);
+        }
+      });
+
+      document.getElementById('chkProbe').addEventListener('change', (e) => {
+        markExplored();
+        probeEnabled = e.target.checked;
+        soundEngine.playTone(540, 0.04, 'sine', 0.03);
+      });
+
+      const probeRSlider = document.getElementById('probeRSlider');
+      const probeRLabel = document.getElementById('probeRLabel');
+      probeRSlider.addEventListener('input', () => {
+        markExplored();
+        probeRadius = parseFloat(probeRSlider.value);
+        probeRLabel.textContent = `${Math.round(probeRadius * 100)}%`;
+        updateProbeMetrics();
+      });
+
+      initExplored();
+      resizeCanvas();
+      rebuildCurve();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
