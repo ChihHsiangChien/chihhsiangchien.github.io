@@ -658,25 +658,7 @@
         </div>
 
         <div class="panel-section">
-            <div class="section-title">一鍵典型情境切換</div>
-            <div class="preset-group">
-                <button type="button" class="btn-preset active-normal" id="preset-normal" onclick="applyPreset('normal')">
-                    <span>1. 正常體溫恆定狀態</span>
-                    <span class="desc">調節中樞正常、排汗與散熱維持平衡</span>
-                </button>
-                <button type="button" class="btn-preset" id="preset-exhaustion" onclick="applyPreset('exhaustion')">
-                    <span>2. 熱衰竭 (Heat Exhaustion)</span>
-                    <span class="desc">大量流汗致水分鹽類流失、皮膚溼冷蒼白</span>
-                </button>
-                <button type="button" class="btn-preset" id="preset-stroke" onclick="applyPreset('stroke')">
-                    <span>3. 中暑 (Heat Stroke)</span>
-                    <span class="desc">體溫調節中樞失衡、無法流汗、乾熱潮紅</span>
-                </button>
-            </div>
-        </div>
-
-        <div class="panel-section">
-            <div class="section-title">環境與生理參數調整</div>
+            <div class="section-title">環境與生理參數調整（主要控制）</div>
 
             <div class="control-item">
                 <div class="control-header">
@@ -706,12 +688,30 @@
         <div class="panel-section">
             <div class="section-title">下視丘體溫調節中樞狀態</div>
             <div class="segmented-control" role="group" aria-label="體溫調節中樞狀態">
-                <button type="button" class="seg-btn active-ok" id="btn-cns-normal" onclick="setCnsState(true)">正常運作中</button>
-                <button type="button" class="seg-btn" id="btn-cns-fail" onclick="setCnsState(false)">失衡當機（中斷）</button>
+                <button type="button" class="seg-btn active-ok" id="btn-cns-normal" onclick="setCnsState(true, true)">正常運作中</button>
+                <button type="button" class="seg-btn" id="btn-cns-fail" onclick="setCnsState(false, true)">失衡當機（中斷）</button>
             </div>
             <p style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">
-                當處於極端高溫過久，下視丘體溫調節中樞可能因過載而失衡，導致汗腺停止排汗、體熱無法排出。
+                當環境高溫與活動產熱超過散熱極限、核心體溫達 40°C 以上時，下視丘將自動過載失衡，導致汗腺停擺引發中暑。
             </p>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">快速參考情境（預設）</div>
+            <div class="preset-group">
+                <button type="button" class="btn-preset active-normal" id="preset-normal" onclick="applyPreset('normal')">
+                    <span>1. 正常體溫恆定狀態</span>
+                    <span class="desc">調節中樞正常、排汗與散熱維持平衡</span>
+                </button>
+                <button type="button" class="btn-preset" id="preset-exhaustion" onclick="applyPreset('exhaustion')">
+                    <span>2. 熱衰竭 (Heat Exhaustion)</span>
+                    <span class="desc">大量流汗致水分鹽類流失、皮膚溼冷蒼白</span>
+                </button>
+                <button type="button" class="btn-preset" id="preset-stroke" onclick="applyPreset('stroke')">
+                    <span>3. 中暑 (Heat Stroke)</span>
+                    <span class="desc">體溫調節中樞失衡、無法流汗、乾熱潮紅</span>
+                </button>
+            </div>
         </div>
     </aside>
 
@@ -821,6 +821,7 @@
         activity: 1.0,          // 活動強度 (1.0 ~ 5.0)
         hydration: 95.0,        // 體內水分與鹽類存量 (%)
         cnsIntact: true,        // 下視丘體溫調節中樞是否正常 (true: 正常, false: 失衡當機)
+        cnsManualOverride: false, // 是否由使用者手動鎖定中樞失衡
         coreTemp: 36.8,         // 核心體溫 (°C)
         sweatRate: 0.15,        // 排汗速率 (0 ~ 1)
         vasodilation: 0.4,      // 皮膚微血管擴張程度 (0 ~ 1)
@@ -981,8 +982,9 @@
     }
 
     // 設定下視丘調節中樞狀態
-    window.setCnsState = function(isIntact) {
+    window.setCnsState = function(isIntact, isManual = false) {
         state.cnsIntact = isIntact;
+        state.cnsManualOverride = isManual && !isIntact;
         const btnOk = document.getElementById('btn-cns-normal');
         const btnFail = document.getElementById('btn-cns-fail');
         if (isIntact) {
@@ -1207,8 +1209,8 @@
             sliderHydration.value = Math.round(state.hydration);
         }
 
-        // 2. 計算熱負荷與目標體溫
-        const heatGain = (state.envTemp - 27) * 0.08 + (state.activity - 1.0) * 0.45;
+        // 2. 計算熱負荷與目標體溫（調整滑桿即可自然觸發正常、熱衰竭與中暑）
+        const heatGain = Math.max(0, (state.envTemp - 27) * 0.14) + (state.activity - 1.0) * 0.55;
         let coolingPower = 0;
 
         if (state.cnsIntact) {
@@ -1218,28 +1220,32 @@
             state.sweatRate += (targetSweat - state.sweatRate) * Math.min(1, dt * 3);
 
             if (state.sweatRate > 0.35 && !state.aid.hydrate) {
-                state.hydration = Math.max(20, state.hydration - state.sweatRate * 1.4 * dt);
+                state.hydration = Math.max(20, state.hydration - state.sweatRate * 2.6 * dt);
                 sliderHydration.value = Math.round(state.hydration);
             }
 
-            coolingPower = state.sweatRate * 1.65;
+            coolingPower = state.sweatRate * 1.5;
         } else {
             state.sweatRate += (0 - state.sweatRate) * Math.min(1, dt * 4);
             coolingPower = 0.05;
         }
 
         if (state.aid.cool) {
-            coolingPower += 1.45;
+            coolingPower += 1.65;
         }
 
         const targetCoreTemp = state.cnsIntact
-            ? Math.max(36.6, Math.min(39.4, 36.8 + Math.max(0, heatGain - coolingPower * 0.75)))
-            : Math.max(36.8, Math.min(42.2, 36.8 + Math.max(0.2, heatGain + 2.8 - (state.aid.cool ? 2.4 : 0))));
+            ? Math.max(36.6, Math.min(42.2, 36.8 + Math.max(0, (heatGain - coolingPower) * 1.45)))
+            : Math.max(36.8, Math.min(42.5, 36.8 + Math.max(0.2, (heatGain + 2.4 - coolingPower) * 1.45)));
 
-        state.coreTemp += (targetCoreTemp - state.coreTemp) * Math.min(1, dt * 0.65);
+        state.coreTemp += (targetCoreTemp - state.coreTemp) * Math.min(1, dt * 0.85);
 
-        if (state.coreTemp >= 40.2 && state.cnsIntact) {
-            setCnsState(false);
+        // 當熱負荷導致核心體溫飆升至 40.0°C 以上，下視丘自動過載失衡
+        if (state.coreTemp >= 40.0 && state.cnsIntact) {
+            setCnsState(false, false);
+        } else if (!state.cnsIntact && !state.cnsManualOverride && state.coreTemp < 38.2) {
+            // 若環境降溫或進行物理降溫使體溫回落，自動恢復調節中樞以便繼續操作滑桿測試
+            setCnsState(true, false);
         }
 
         // 3. 判斷當前病理分類
