@@ -1,0 +1,3260 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>人體體溫調節互動模擬器 — 產熱與散熱恆定機制</title>
+  <style>
+    :root {
+      --bg-deep: #0b1220;
+      --panel-bg: rgba(15, 23, 42, 0.84);
+      --panel-bg-strong: rgba(15, 23, 42, 0.94);
+      --panel-border: rgba(148, 163, 184, 0.24);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-blue: #38bdf8;
+      --accent-cyan: #22d3ee;
+      --accent-warm: #fb923c;
+      --accent-red: #f43f5e;
+      --accent-green: #34d399;
+      --accent-amber: #fbbf24;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #simCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #simCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    #simCanvas.hover-node {
+      cursor: pointer;
+    }
+
+    /* 頂部資訊與工具列 */
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .brand-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+      max-width: min(430px, 64vw);
+    }
+
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand-card h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.3;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(52, 211, 153, 0.18);
+      color: #6ee7b7;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+
+    .status-badge.warn-hot {
+      background: rgba(244, 63, 94, 0.2);
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.45);
+    }
+
+    .status-badge.warn-cold {
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .metrics-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 12px;
+    }
+
+    .metric-chip {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+
+    .metric-chip .label {
+      color: var(--text-muted);
+    }
+
+    .metric-chip .val {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+    }
+
+    /* 右上角快捷按鈕群 */
+    .quick-toolbar {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.1s ease;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    .icon-btn:hover {
+      background: rgba(30, 41, 59, 0.92);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.97);
+    }
+
+    .icon-btn.active {
+      background: rgba(14, 165, 233, 0.24);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #e0f2fe;
+    }
+
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    /* 左下／右側控制面板 */
+    .control-panel {
+      position: absolute;
+      bottom: calc(12px + var(--safe-bottom));
+      right: calc(12px + var(--safe-right));
+      width: min(356px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      max-height: calc(100dvh - 86px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+      z-index: 20;
+      overflow: hidden;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+
+    .control-panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .control-panel.collapsed {
+      width: auto;
+      min-width: 180px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      gap: 10px;
+    }
+
+    .control-panel.collapsed .panel-header {
+      border-bottom: none;
+    }
+
+    .panel-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .panel-toggle-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .panel-toggle-btn:hover {
+      background: rgba(51, 65, 85, 0.8);
+    }
+
+    .panel-body {
+      padding: 12px 14px 14px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* 模式分頁 */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.65);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .mode-tab {
+      min-height: 44px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 6px;
+      transition: all 0.16s ease;
+    }
+
+    .mode-tab.active {
+      background: rgba(56, 189, 248, 0.22);
+      color: #f0f9ff;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.5);
+    }
+
+    /* 預設情境按鈕 */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+
+    .preset-btn {
+      min-height: 44px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(30, 41, 59, 0.62);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      background: rgba(51, 65, 85, 0.78);
+    }
+
+    .preset-btn.cold {
+      border-left: 3px solid #38bdf8;
+    }
+
+    .preset-btn.comfort {
+      border-left: 3px solid #34d399;
+    }
+
+    .preset-btn.hot {
+      border-left: 3px solid #fb7185;
+    }
+
+    .preset-btn.exercise {
+      border-left: 3px solid #fbbf24;
+    }
+
+    .preset-tag {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 滑桿控制組 */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .control-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+    }
+
+    .control-label-row .name {
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    .control-label-row .value {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-blue);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 44px;
+      background: transparent;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    input[type="range"]:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+
+    #ambientSlider::-webkit-slider-runnable-track {
+      background: linear-gradient(90deg, #38bdf8 0%, #34d399 58%, #fb923c 82%, #f43f5e 100%);
+    }
+
+    #ambientSlider::-moz-range-track {
+      background: linear-gradient(90deg, #38bdf8 0%, #34d399 58%, #fb923c 82%, #f43f5e 100%);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 2.5px solid #0ea5e9;
+      margin-top: -8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 2.5px solid #0ea5e9;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    .section-divider {
+      height: 1px;
+      background: rgba(148, 163, 184, 0.16);
+      margin: 2px 0;
+    }
+
+    .sub-heading {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .action-btn {
+      min-height: 44px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      background: rgba(251, 191, 36, 0.14);
+      color: #fde68a;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .action-btn:hover {
+      background: rgba(251, 191, 36, 0.24);
+    }
+
+    .action-btn.water {
+      border-color: rgba(34, 211, 238, 0.42);
+      background: rgba(34, 211, 238, 0.14);
+      color: #a5f3fc;
+    }
+
+    .action-btn.water:hover {
+      background: rgba(34, 211, 238, 0.24);
+    }
+
+    /* 輔助顯示切換開關 */
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .toggle-btn {
+      min-height: 44px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(15, 23, 42, 0.55);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s ease;
+    }
+
+    .toggle-btn.on {
+      border-color: rgba(52, 211, 153, 0.48);
+      background: rgba(16, 185, 129, 0.15);
+      color: #d1fae5;
+    }
+
+    .toggle-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: rgba(148, 163, 184, 0.4);
+    }
+
+    .toggle-btn.on .toggle-dot {
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+    }
+
+    /* 左下角課文知識與點擊構造解說卡 */
+    .info-card {
+      position: absolute;
+      bottom: calc(12px + var(--safe-bottom));
+      left: calc(12px + var(--safe-left));
+      width: min(390px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+      z-index: 18;
+      overflow: hidden;
+    }
+
+    .info-card.collapsed .info-body {
+      display: none;
+    }
+
+    .info-card.collapsed {
+      width: auto;
+      min-width: 170px;
+    }
+
+    .info-body {
+      padding: 11px 14px 13px;
+      font-size: 12.5px;
+      line-height: 1.58;
+      color: #cbd5e1;
+      max-height: 36dvh;
+      overflow-y: auto;
+      touch-action: pan-y;
+    }
+
+    .info-body strong {
+      color: #f8fafc;
+    }
+
+    .highlight-hot {
+      color: #fda4af;
+      font-weight: 700;
+    }
+
+    .highlight-cold {
+      color: #7dd3fc;
+      font-weight: 700;
+    }
+
+    .hotspot-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 9px;
+    }
+
+    .hotspot-pill {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.65);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .hotspot-pill.active {
+      border-color: rgba(56, 189, 248, 0.75);
+      background: rgba(14, 165, 233, 0.25);
+      color: #f0f9ff;
+    }
+
+    /* 挑戰模式橫幅 */
+    .challenge-box {
+      background: rgba(14, 165, 233, 0.13);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      display: none;
+    }
+
+    .challenge-box.visible {
+      display: block;
+    }
+
+    .challenge-progress {
+      margin-top: 8px;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.7);
+      overflow: hidden;
+    }
+
+    .challenge-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #34d399);
+      transition: width 0.15s linear;
+    }
+
+    /* 小螢幕自動適配，避免左右面板重疊 */
+    @media (max-width: 820px) {
+      .brand-card {
+        max-width: calc(100vw - 130px);
+        padding: 8px 11px;
+      }
+      .brand-card h1 {
+        font-size: 14px;
+      }
+      .info-card {
+        bottom: auto;
+        top: calc(92px + var(--safe-top));
+        width: min(340px, calc(100vw - 24px));
+      }
+      .control-panel {
+        width: min(340px, calc(100vw - 24px));
+        max-height: 50dvh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="simCanvas"></canvas>
+
+    <!-- 頂部狀態列 -->
+    <div class="hud-top">
+      <div class="brand-card">
+        <div class="brand-header">
+          <h1>人體體溫調節恆定模擬器</h1>
+          <span id="thermalStatusBadge" class="status-badge">恆定範圍</span>
+        </div>
+        <div class="metrics-strip">
+          <div class="metric-chip">
+            <span class="label">環境</span>
+            <span id="hudAmbientVal" class="val" style="color:#7dd3fc;">24.0°C</span>
+          </div>
+          <div class="metric-chip">
+            <span class="label">核心體溫</span>
+            <span id="hudCoreVal" class="val" style="color:#34d399;">37.0°C</span>
+          </div>
+          <div class="metric-chip">
+            <span class="label">產熱</span>
+            <span id="hudProdVal" class="val" style="color:#fb923c;">110 W</span>
+          </div>
+          <div class="metric-chip">
+            <span class="label">散熱</span>
+            <span id="hudLossVal" class="val" style="color:#38bdf8;">110 W</span>
+          </div>
+          <div class="metric-chip">
+            <span class="label">視角</span>
+            <span id="hudZoomVal" class="val">100%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="quick-toolbar">
+        <button id="pauseBtn" class="icon-btn" type="button" title="暫停或繼續模擬">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="4" width="4" height="16"></rect>
+            <rect x="14" y="4" width="4" height="16"></rect>
+          </svg>
+          <span id="pauseBtnText">暫停</span>
+        </button>
+        <button id="soundBtn" class="icon-btn active" type="button" title="切換提示音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path id="soundWavePath" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <span id="soundBtnText">音效</span>
+        </button>
+        <button id="resetViewBtn" class="icon-btn" type="button" title="重置視角至 100%">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>重置視角</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 左側／下方課文原理與構造解說面板 -->
+    <aside id="infoCard" class="info-card">
+      <div class="panel-header">
+        <div class="panel-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span id="infoTitle">體溫恆定機制說明</span>
+        </div>
+        <button id="toggleInfoBtn" class="panel-toggle-btn" type="button">收合</button>
+      </div>
+      <div class="info-body">
+        <div id="infoContent"></div>
+        <div class="hotspot-pills" role="group" aria-label="點擊檢視構造">
+          <button type="button" class="hotspot-pill active" data-spot="overview">總覽對照</button>
+          <button type="button" class="hotspot-pill" data-spot="capillary">表面微血管</button>
+          <button type="button" class="hotspot-pill" data-spot="sweat">汗腺蒸發</button>
+          <button type="button" class="hotspot-pill" data-spot="muscle">肌肉與活動力</button>
+          <button type="button" class="hotspot-pill" data-spot="appetite">食慾與養分</button>
+          <button type="button" class="hotspot-pill" data-spot="brain">調節中樞</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右下控制面板 -->
+    <section id="controlPanel" class="control-panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span>環境與生理調控面板</span>
+        </div>
+        <button id="togglePanelBtn" class="panel-toggle-btn" type="button">收合</button>
+      </div>
+
+      <div class="panel-body">
+        <!-- 模式切換 -->
+        <div class="mode-tabs" role="tablist" aria-label="模擬模式切換">
+          <button type="button" class="mode-tab active" data-mode="auto">自動恆定</button>
+          <button type="button" class="mode-tab" data-mode="manual">手動實驗</button>
+          <button type="button" class="mode-tab" data-mode="challenge">恆定挑戰</button>
+        </div>
+
+        <!-- 挑戰任務框 -->
+        <div id="challengeBox" class="challenge-box">
+          <div id="challengeTitle" style="font-weight:700;color:#7dd3fc;margin-bottom:3px;">任務載入中</div>
+          <div id="challengeDesc">請調整下方四項生理反應，使核心體溫穩定維持在 36.5°C 至 37.5°C 之間達 6 秒。</div>
+          <div class="challenge-progress">
+            <div id="challengeBar" class="challenge-progress-bar"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11.5px;color:#94a3b8;">
+            <span id="challengeHoldText">穩定維持：0.0 / 6.0 秒</span>
+            <span id="challengeScoreText">完成關卡：0 / 4</span>
+          </div>
+        </div>
+
+        <!-- 快速情境按鈕 -->
+        <div id="presetSection">
+          <div class="sub-heading" style="margin-bottom:6px;">
+            <span>快速環境情境</span>
+            <span>點擊立即套用</span>
+          </div>
+          <div class="preset-grid">
+            <button type="button" class="preset-btn cold" data-preset="cold">
+              <span>寒冷冬日</span>
+              <span class="preset-tag">6°C</span>
+            </button>
+            <button type="button" class="preset-btn comfort" data-preset="comfort">
+              <span>舒適室溫</span>
+              <span class="preset-tag">24°C</span>
+            </button>
+            <button type="button" class="preset-btn hot" data-preset="hot">
+              <span>炎熱盛夏</span>
+              <span class="preset-tag">36°C</span>
+            </button>
+            <button type="button" class="preset-btn exercise" data-preset="fever_heat">
+              <span>運動體溫升高</span>
+              <span class="preset-tag">30°C</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 環境溫度滑桿 -->
+        <div class="control-group">
+          <div class="control-label-row">
+            <span class="name">環境溫度</span>
+            <span id="ambientValLabel" class="value">24.0 °C</span>
+          </div>
+          <input id="ambientSlider" type="range" min="-5" max="40" step="0.5" value="24" />
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- 生理反應指標（自動模式下隨中樞連動，手動／挑戰模式下可自由拉動） -->
+        <div class="sub-heading">
+          <span>生理調節反應</span>
+          <span id="controlAuthorityHint" style="color:#34d399;">由腦部中樞自動調控</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label-row">
+            <span class="name">皮膚表面微血管血液量</span>
+            <span id="bloodFlowLabel" class="value">45%</span>
+          </div>
+          <input id="bloodFlowSlider" type="range" min="10" max="100" step="1" value="45" disabled />
+        </div>
+
+        <div class="control-group">
+          <div class="control-label-row">
+            <span class="name">汗水蒸發散熱量</span>
+            <span id="sweatLabel" class="value">5%</span>
+          </div>
+          <input id="sweatSlider" type="range" min="0" max="100" step="1" value="5" disabled />
+        </div>
+
+        <div class="control-group">
+          <div class="control-label-row">
+            <span class="name">身體活動力（自主產熱）</span>
+            <span id="activityLabel" class="value">50%</span>
+          </div>
+          <input id="activitySlider" type="range" min="10" max="100" step="1" value="50" disabled />
+        </div>
+
+        <div class="control-group">
+          <div class="control-label-row">
+            <span class="name">肌肉收縮與顫抖（產熱）</span>
+            <span id="shiverLabel" class="value">0%</span>
+          </div>
+          <input id="shiverSlider" type="range" min="0" max="100" step="1" value="0" disabled />
+        </div>
+
+        <!-- 進食與補水行動按鈕 -->
+        <div class="action-row">
+          <button id="eatFoodBtn" type="button" class="action-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+            </svg>
+            <span>進食補充養分</span>
+          </button>
+          <button id="drinkWaterBtn" type="button" class="action-btn water">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+            </svg>
+            <span>補充水分</span>
+          </button>
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- 畫布標註顯示切換 -->
+        <div class="sub-heading">
+          <span>畫布標註與圖層開關</span>
+        </div>
+        <div class="toggle-grid">
+          <button type="button" class="toggle-btn on" data-layer="labels">
+            <span>構造與機制標籤</span>
+            <span class="toggle-dot"></span>
+          </button>
+          <button type="button" class="toggle-btn on" data-layer="flows">
+            <span>熱流與神經訊號</span>
+            <span class="toggle-dot"></span>
+          </button>
+          <button type="button" class="toggle-btn on" data-layer="chart">
+            <span>即時體溫曲線圖</span>
+            <span class="toggle-dot"></span>
+          </button>
+          <button type="button" class="toggle-btn" data-layer="grid">
+            <span>世界座標網格</span>
+            <span class="toggle-dot"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =========================================================
+       * 1. 畫布、高 DPI 與標準視口變換 (Viewport Transform)
+       * ========================================================= */
+      const canvas = document.getElementById("simCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const WORLD_WIDTH = 1240;
+      const WORLD_HEIGHT = 790;
+      const MIN_SCALE = 0.35;
+      const MAX_SCALE = 4.5;
+
+      let viewWidth = window.innerWidth;
+      let viewHeight = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let baseFitScale = 1;
+
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        targetX: 0,
+        targetY: 0,
+        targetScale: 1,
+        animatingReset: false
+      };
+
+      function resizeCanvas() {
+        viewWidth = window.innerWidth;
+        viewHeight = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(viewWidth * dpr);
+        canvas.height = Math.round(viewHeight * dpr);
+        canvas.style.width = viewWidth + "px";
+        canvas.style.height = viewHeight + "px";
+
+        const padX = viewWidth < 820 ? 36 : 90;
+        const padY = viewWidth < 820 ? 110 : 120;
+        baseFitScale = Math.min(
+          Math.max(240, viewWidth - padX) / WORLD_WIDTH,
+          Math.max(240, viewHeight - padY) / WORLD_HEIGHT
+        );
+      }
+
+      function getEffectiveScale() {
+        return baseFitScale * viewport.scale;
+      }
+
+      function worldToScreen(wx, wy) {
+        const s = getEffectiveScale();
+        return {
+          x: viewWidth * 0.5 + viewport.x + wx * s,
+          y: viewHeight * 0.5 + viewport.y + wy * s
+        };
+      }
+
+      function screenToWorld(sx, sy) {
+        const s = getEffectiveScale();
+        return {
+          x: (sx - viewWidth * 0.5 - viewport.x) / s,
+          y: (sy - viewHeight * 0.5 - viewport.y) / s
+        };
+      }
+
+      function resetViewportSmooth() {
+        viewport.targetX = 0;
+        viewport.targetY = 0;
+        viewport.targetScale = 1;
+        viewport.animatingReset = true;
+      }
+
+      /* =========================================================
+       * 2. Web Audio API 輕量合成音效（無外部音檔，首次互動解鎖）
+       * ========================================================= */
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function unlockAudio() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.06) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      function playChime(freqs) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") return;
+        freqs.forEach((f, idx) => {
+          setTimeout(() => playTone(f, 0.14, "triangle", 0.07), idx * 85);
+        });
+      }
+
+      /* =========================================================
+       * 3. 生理模擬核心狀態與挑戰關卡資料
+       * ========================================================= */
+      const sim = {
+        paused: false,
+        time: 0,
+        mode: "auto", // 'auto' | 'manual' | 'challenge'
+        ambientTemp: 24.0,
+        coreTemp: 37.0,
+        skinTemp: 33.2,
+        exerciseBoost: 0, // 運動造成的額外暫時產熱
+
+        // 四大生理反應與食慾指標 (0.0 ~ 1.0)
+        skinBloodFlow: 0.45,
+        sweatRate: 0.05,
+        activityLevel: 0.50,
+        shiverLevel: 0.00,
+        appetiteDrive: 0.35,
+
+        // 體內儲備 (0 ~ 100)
+        nutrientReserve: 82,
+        hydrationReserve: 88,
+
+        // 即時功率 (Watts)
+        heatProduction: 110,
+        heatLoss: 110,
+
+        // 圖層顯示開關
+        layers: {
+          labels: true,
+          flows: true,
+          chart: true,
+          grid: false
+        },
+
+        // 當前選取構造熱區
+        selectedSpot: "overview",
+        hoveredSpot: null,
+
+        // 體溫歷史紀錄
+        historyTimer: 0,
+        history: []
+      };
+
+      // 初始化曲線紀錄
+      for (let i = 0; i < 120; i++) {
+        sim.history.push({
+          core: 37.0,
+          ambient: 24.0,
+          prod: 110,
+          loss: 110
+        });
+      }
+
+      const CHALLENGE_SCENARIOS = [
+        {
+          title: "挑戰 1 / 4：強烈寒流來襲 (4°C)",
+          ambient: 4.0,
+          initCore: 36.3,
+          exercise: 0,
+          hint: "環境極為寒冷！請降低皮膚表面微血管血液量、停止排汗，並啟動肌肉收縮顫抖與補充養分來維持體溫。"
+        },
+        {
+          title: "挑戰 2 / 4：盛夏正午酷熱 (37.5°C)",
+          ambient: 37.5,
+          initCore: 37.7,
+          exercise: 0,
+          hint: "天氣炎熱且體溫升高！請降低活動力減少產熱，同時增加皮膚表面微血管血液量與汗水蒸發來加速散熱。"
+        },
+        {
+          title: "挑戰 3 / 4：運動後體溫上升 (29°C)",
+          ambient: 29.0,
+          initCore: 37.9,
+          exercise: 0.65,
+          hint: "運動產生大量熱能！請立即調降活動力、擴張表面微血管並提高排汗蒸發，記得適時補充水分。"
+        },
+        {
+          title: "挑戰 4 / 4：高山冷風失溫危機 (-2°C)",
+          ambient: -2.0,
+          initCore: 36.1,
+          exercise: 0,
+          hint: "高山氣溫低於冰點！請將表面微血管血液量降至最低以減少散熱，開啟高強度肌肉顫抖並進食補充養分。"
+        }
+      ];
+
+      const challengeState = {
+        index: 0,
+        holdSeconds: 0,
+        targetHold: 6.0,
+        completedCount: 0,
+        transitionCooldown: 0
+      };
+
+      /* =========================================================
+       * 4. 畫布可點擊互動熱區與動畫粒子池
+       * ========================================================= */
+      const HOTSPOTS = [
+        { id: "brain", label: "腦部體溫調節中樞", wx: -350, wy: -232, r: 42 },
+        { id: "appetite", label: "食慾與養分能量", wx: -188, wy: -178, r: 42 },
+        { id: "muscle", label: "骨骼肌收縮與活動力", wx: -350, wy: -25, r: 52 },
+        { id: "capillary", label: "皮膚表面微血管網", wx: 185, wy: -118, r: 56 },
+        { id: "sweat", label: "汗腺與汗水蒸發", wx: 378, wy: -88, r: 56 }
+      ];
+
+      // 畫布內直接點擊的「進食補充養分」與「補充水分」世界座標按鈕
+      const CANVAS_BUTTONS = [
+        { id: "feed", label: "點此進食補充養分", wx: -468, wy: 156, w: 152, h: 46 },
+        { id: "drink", label: "點此補充水分", wx: -300, wy: 156, w: 136, h: 46 }
+      ];
+
+      // 粒子系統
+      const rbcParticles = [];       // 微血管紅血球粒子
+      const deepRbcParticles = [];   // 深層分流血管紅血球粒子
+      const sweatParticles = [];     // 汗管上升汗滴與蒸發水氣粒子
+      const heatWaveParticles = [];  // 皮膚表面輻射／對流散熱粒子
+      const muscleHeatParticles = [];// 肌肉收縮產生的熱能粒子
+      const foodParticles = [];      // 進食補充的養分粒子
+      const neuralPulses = [];       // 腦部發出的神經調控脈衝
+      const ambientFlakes = [];      // 環境雪花或熱浪微粒
+
+      for (let i = 0; i < 34; i++) {
+        rbcParticles.push({ t: i / 34, loopIdx: i % 3 });
+      }
+      for (let i = 0; i < 18; i++) {
+        deepRbcParticles.push({ t: i / 18 });
+      }
+      for (let i = 0; i < 28; i++) {
+        ambientFlakes.push({
+          x: -600 + Math.random() * 480,
+          y: -340 + Math.random() * 520,
+          vx: (Math.random() - 0.5) * 18,
+          vy: 18 + Math.random() * 26,
+          size: 2 + Math.random() * 3,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      /* =========================================================
+       * 5. 課文知識內容渲染（零 Emoji，完全對齊課本圖 5-4 原文）
+       * ========================================================= */
+      const infoContentEl = document.getElementById("infoContent");
+      const infoTitleEl = document.getElementById("infoTitle");
+
+      function updateInfoCardText() {
+        const isHot = sim.ambientTemp >= 29 || sim.coreTemp >= 37.35;
+        const isCold = sim.ambientTemp <= 16 || sim.coreTemp <= 36.65;
+
+        const descriptions = {
+          overview: {
+            title: "體溫恆定機制總覽（圖 5-4）",
+            html: `
+              <div style="margin-bottom:7px;">
+                <span class="highlight-hot">天氣炎熱或體溫升高時：</span>
+                <strong>活動力會降低</strong>以減少熱量產生，同時<strong>皮膚表面微血管的血液量會增加</strong>以加速熱量散失；另外藉由<strong>汗水的蒸發</strong>也可帶走過多的熱量。
+              </div>
+              <div>
+                <span class="highlight-cold">天氣寒冷或體溫降低時：</span>
+                <strong>肌肉會藉收縮和顫抖產生熱量</strong>，同時<strong>流入皮膚表面微血管的血液量會減少</strong>以降低熱量散失；另外<strong>食慾也會增加</strong>，藉此獲取更多養分以產生能量。
+              </div>
+              <div style="margin-top:7px;font-size:11.5px;color:#94a3b8;">
+                目前狀態：${isHot ? "散熱機制主導（擴張表層微血管、排汗蒸發、活動力下降）" : isCold ? "產熱與保溫主導（表層微血管血流減少、肌肉顫抖、食慾增加）" : "舒適熱平衡狀態（產熱速率約等於散熱速率）"}
+              </div>
+            `
+          },
+          capillary: {
+            title: "皮膚表面微血管血液量調節",
+            html: `
+              <div>
+                通往皮膚表層微血管網的小動脈可調整管徑大小，改變<strong>流入皮膚表面微血管的血液量</strong>（注意：微血管位置本身並不會上下移動）：
+              </div>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li><span class="highlight-hot">炎熱／體溫高：</span>小動脈擴張，表層微血管<strong>血液量增加</strong>（目前 <strong>${Math.round(sim.skinBloodFlow * 100)}%</strong>），皮膚泛紅，加速熱量向空氣散失。</li>
+                <li><span class="highlight-cold">寒冷／體溫低：</span>小動脈收縮，流入表層微血管的<strong>血液量減少</strong>，血液多經深層血管回流，有效降低熱量散失。</li>
+              </ul>
+            `
+          },
+          sweat: {
+            title: "汗腺分泌與汗水蒸發散熱",
+            html: `
+              <div>
+                汗腺位於真皮深處，受腦部體溫調節中樞支配：
+              </div>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li><span class="highlight-hot">炎熱／體溫高：</span>汗腺分泌汗液經汗管排至皮膚表面，<strong>汗水蒸發</strong>為水氣時吸收大量汽化熱，<strong>帶走過多的熱量</strong>（目前排汗率 <strong>${Math.round(sim.sweatRate * 100)}%</strong>）。</li>
+                <li><span class="highlight-cold">寒冷／體溫低：</span>汗腺幾乎不排汗，避免蒸發帶走寶貴體熱。</li>
+              </ul>
+            `
+          },
+          muscle: {
+            title: "骨骼肌：活動力調整與收縮顫抖",
+            html: `
+              <div>
+                骨骼肌是人體重要的產熱器官，在不同環境下有雙向調節：
+              </div>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li><span class="highlight-hot">炎熱／體溫高：</span>人體<strong>活動力會降低</strong>（目前 <strong>${Math.round(sim.activityLevel * 100)}%</strong>），倦怠少動以<strong>減少熱量產生</strong>。</li>
+                <li><span class="highlight-cold">寒冷／體溫低：</span>骨骼肌不自主<strong>收縮和顫抖</strong>（目前強度 <strong>${Math.round(sim.shiverLevel * 100)}%</strong>），加速分解養分釋放熱能；同時豎毛肌收縮使體毛豎立。</li>
+              </ul>
+            `
+          },
+          appetite: {
+            title: "食慾變化與養分能量補充",
+            html: `
+              <div>
+                體溫維持需要細胞呼吸作用分解養分來提供能量：
+              </div>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li><span class="highlight-cold">寒冷／體溫低：</span>腦部中樞促使<strong>食慾增加</strong>（目前食慾訊號 <strong>${Math.round(sim.appetiteDrive * 100)}%</strong>），藉此<strong>獲取更多養分以產生能量</strong>，支撐基礎代謝與肌肉顫抖產熱。</li>
+                <li>目前體內養分儲備：<strong>${Math.round(sim.nutrientReserve)}%</strong>（可點擊面板或畫布上的「進食補充養分」觀察能量流入）。</li>
+              </ul>
+            `
+          },
+          brain: {
+            title: "腦部體溫調節中樞（負回饋控制）",
+            html: `
+              <div>
+                人體屬於<strong>內溫動物（恆溫動物）</strong>，腦部的<strong>體溫調節中樞</strong>能偵測流經腦部的血液溫度，並接收皮膚冷熱受器的神經訊號：
+              </div>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li>當核心體溫高於約 <strong>37.0°C</strong> 設定點：發出訊號使表面微血管血流量增加、汗腺排汗、活動力降低。</li>
+                <li>當核心體溫低於設定點或皮膚受冷刺激：發出訊號使表面微血管血流量減少、肌肉收縮顫抖、食慾增加。</li>
+              </ul>
+            `
+          }
+        };
+
+        const item = descriptions[sim.selectedSpot] || descriptions.overview;
+        infoTitleEl.textContent = item.title;
+        infoContentEl.innerHTML = item.html;
+
+        document.querySelectorAll(".hotspot-pill").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.spot === sim.selectedSpot);
+        });
+      }
+
+      /* =========================================================
+       * 6. DOM 控制元件綁定
+       * ========================================================= */
+      const ambientSlider = document.getElementById("ambientSlider");
+      const bloodFlowSlider = document.getElementById("bloodFlowSlider");
+      const sweatSlider = document.getElementById("sweatSlider");
+      const activitySlider = document.getElementById("activitySlider");
+      const shiverSlider = document.getElementById("shiverSlider");
+
+      const ambientValLabel = document.getElementById("ambientValLabel");
+      const bloodFlowLabel = document.getElementById("bloodFlowLabel");
+      const sweatLabel = document.getElementById("sweatLabel");
+      const activityLabel = document.getElementById("activityLabel");
+      const shiverLabel = document.getElementById("shiverLabel");
+      const controlAuthorityHint = document.getElementById("controlAuthorityHint");
+
+      const hudAmbientVal = document.getElementById("hudAmbientVal");
+      const hudCoreVal = document.getElementById("hudCoreVal");
+      const hudProdVal = document.getElementById("hudProdVal");
+      const hudLossVal = document.getElementById("hudLossVal");
+      const hudZoomVal = document.getElementById("hudZoomVal");
+      const thermalStatusBadge = document.getElementById("thermalStatusBadge");
+
+      const challengeBox = document.getElementById("challengeBox");
+      const challengeTitle = document.getElementById("challengeTitle");
+      const challengeDesc = document.getElementById("challengeDesc");
+      const challengeBar = document.getElementById("challengeBar");
+      const challengeHoldText = document.getElementById("challengeHoldText");
+      const challengeScoreText = document.getElementById("challengeScoreText");
+      const presetSection = document.getElementById("presetSection");
+
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      function setMode(newMode) {
+        sim.mode = newMode;
+        document.querySelectorAll(".mode-tab").forEach((tab) => {
+          tab.classList.toggle("active", tab.dataset.mode === newMode);
+        });
+
+        const manualControllable = newMode === "manual" || newMode === "challenge";
+        bloodFlowSlider.disabled = !manualControllable;
+        sweatSlider.disabled = !manualControllable;
+        activitySlider.disabled = !manualControllable;
+        shiverSlider.disabled = !manualControllable;
+
+        if (newMode === "auto") {
+          ambientSlider.disabled = false;
+          presetSection.style.display = "block";
+          challengeBox.classList.remove("visible");
+          controlAuthorityHint.textContent = "由腦部中樞自動調控";
+          controlAuthorityHint.style.color = "#34d399";
+        } else if (newMode === "manual") {
+          ambientSlider.disabled = false;
+          presetSection.style.display = "block";
+          challengeBox.classList.remove("visible");
+          controlAuthorityHint.textContent = "手動實驗控制中";
+          controlAuthorityHint.style.color = "#fbbf24";
+        } else if (newMode === "challenge") {
+          ambientSlider.disabled = true;
+          presetSection.style.display = "none";
+          challengeBox.classList.add("visible");
+          controlAuthorityHint.textContent = "請手動調控維持恆定";
+          controlAuthorityHint.style.color = "#38bdf8";
+          challengeState.index = 0;
+          challengeState.completedCount = 0;
+          loadChallengeScenario(0);
+        }
+        playTone(520, 0.07);
+      }
+
+      function loadChallengeScenario(idx) {
+        const sc = CHALLENGE_SCENARIOS[idx % CHALLENGE_SCENARIOS.length];
+        sim.ambientTemp = sc.ambient;
+        sim.coreTemp = sc.initCore;
+        sim.exerciseBoost = sc.exercise;
+        ambientSlider.value = String(sc.ambient);
+
+        // 重置為中性初始值，讓學生親自判斷調控方向
+        sim.skinBloodFlow = 0.50;
+        sim.sweatRate = 0.25;
+        sim.activityLevel = 0.55;
+        sim.shiverLevel = 0.10;
+        syncSlidersFromSim();
+
+        challengeState.holdSeconds = 0;
+        challengeState.transitionCooldown = 0;
+        challengeTitle.textContent = sc.title;
+        challengeDesc.textContent = sc.hint;
+        challengeBar.style.width = "0%";
+        challengeHoldText.textContent = `穩定維持：0.0 / ${challengeState.targetHold.toFixed(1)} 秒`;
+        challengeScoreText.textContent = `完成關卡：${challengeState.completedCount} / ${CHALLENGE_SCENARIOS.length}`;
+      }
+
+      function syncSlidersFromSim() {
+        ambientSlider.value = String(sim.ambientTemp);
+        bloodFlowSlider.value = String(Math.round(sim.skinBloodFlow * 100));
+        sweatSlider.value = String(Math.round(sim.sweatRate * 100));
+        activitySlider.value = String(Math.round(sim.activityLevel * 100));
+        shiverSlider.value = String(Math.round(sim.shiverLevel * 100));
+
+        ambientValLabel.textContent = sim.ambientTemp.toFixed(1) + " °C";
+        bloodFlowLabel.textContent = Math.round(sim.skinBloodFlow * 100) + "%";
+        sweatLabel.textContent = Math.round(sim.sweatRate * 100) + "%";
+        activityLabel.textContent = Math.round(sim.activityLevel * 100) + "%";
+        shiverLabel.textContent = Math.round(sim.shiverLevel * 100) + "%";
+      }
+
+      ambientSlider.addEventListener("input", () => {
+        sim.ambientTemp = parseFloat(ambientSlider.value);
+        ambientValLabel.textContent = sim.ambientTemp.toFixed(1) + " °C";
+        updateInfoCardText();
+      });
+
+      bloodFlowSlider.addEventListener("input", () => {
+        if (sim.mode === "auto") return;
+        sim.skinBloodFlow = parseFloat(bloodFlowSlider.value) / 100;
+        bloodFlowLabel.textContent = Math.round(sim.skinBloodFlow * 100) + "%";
+      });
+
+      sweatSlider.addEventListener("input", () => {
+        if (sim.mode === "auto") return;
+        sim.sweatRate = parseFloat(sweatSlider.value) / 100;
+        sweatLabel.textContent = Math.round(sim.sweatRate * 100) + "%";
+      });
+
+      activitySlider.addEventListener("input", () => {
+        if (sim.mode === "auto") return;
+        sim.activityLevel = parseFloat(activitySlider.value) / 100;
+        activityLabel.textContent = Math.round(sim.activityLevel * 100) + "%";
+      });
+
+      shiverSlider.addEventListener("input", () => {
+        if (sim.mode === "auto") return;
+        sim.shiverLevel = parseFloat(shiverSlider.value) / 100;
+        shiverLabel.textContent = Math.round(sim.shiverLevel * 100) + "%";
+      });
+
+      document.querySelectorAll(".mode-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          unlockAudio();
+          setMode(tab.dataset.mode);
+        });
+      });
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          unlockAudio();
+          const p = btn.dataset.preset;
+          if (p === "cold") {
+            sim.ambientTemp = 6.0;
+            sim.exerciseBoost = 0;
+          } else if (p === "comfort") {
+            sim.ambientTemp = 24.0;
+            sim.exerciseBoost = 0;
+          } else if (p === "hot") {
+            sim.ambientTemp = 36.0;
+            sim.exerciseBoost = 0;
+          } else if (p === "fever_heat") {
+            sim.ambientTemp = 30.0;
+            sim.exerciseBoost = 0.85;
+            sim.coreTemp = Math.max(sim.coreTemp, 37.55);
+          }
+          syncSlidersFromSim();
+          updateInfoCardText();
+          playTone(440, 0.08);
+        });
+      });
+
+      function triggerFeedNutrient() {
+        unlockAudio();
+        sim.nutrientReserve = clamp(sim.nutrientReserve + 26, 0, 100);
+        for (let i = 0; i < 10; i++) {
+          foodParticles.push({
+            x: -205 + (Math.random() - 0.5) * 28,
+            y: -175 + (Math.random() - 0.5) * 18,
+            tx: -350 + (Math.random() - 0.5) * 44,
+            ty: -35 + (Math.random() - 0.5) * 70,
+            progress: 0,
+            speed: 0.9 + Math.random() * 0.6,
+            color: "#fbbf24"
+          });
+        }
+        playChime([523, 659]);
+        updateInfoCardText();
+      }
+
+      function triggerDrinkWater() {
+        unlockAudio();
+        sim.hydrationReserve = clamp(sim.hydrationReserve + 28, 0, 100);
+        for (let i = 0; i < 10; i++) {
+          foodParticles.push({
+            x: -205 + (Math.random() - 0.5) * 28,
+            y: -175 + (Math.random() - 0.5) * 18,
+            tx: 365 + (Math.random() - 0.5) * 40,
+            ty: 135 + (Math.random() - 0.5) * 30,
+            progress: 0,
+            speed: 1.0 + Math.random() * 0.6,
+            color: "#22d3ee"
+          });
+        }
+        playChime([440, 587]);
+      }
+
+      document.getElementById("eatFoodBtn").addEventListener("click", triggerFeedNutrient);
+      document.getElementById("drinkWaterBtn").addEventListener("click", triggerDrinkWater);
+
+      document.querySelectorAll(".toggle-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          unlockAudio();
+          const layer = btn.dataset.layer;
+          sim.layers[layer] = !sim.layers[layer];
+          btn.classList.toggle("on", sim.layers[layer]);
+          playTone(sim.layers[layer] ? 560 : 380, 0.06);
+        });
+      });
+
+      document.querySelectorAll(".hotspot-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          unlockAudio();
+          sim.selectedSpot = pill.dataset.spot;
+          updateInfoCardText();
+          playTone(490, 0.06);
+        });
+      });
+
+      // 面板收合按鈕
+      const controlPanelEl = document.getElementById("controlPanel");
+      const togglePanelBtn = document.getElementById("togglePanelBtn");
+      togglePanelBtn.addEventListener("click", () => {
+        const collapsed = controlPanelEl.classList.toggle("collapsed");
+        togglePanelBtn.textContent = collapsed ? "展開" : "收合";
+      });
+
+      const infoCardEl = document.getElementById("infoCard");
+      const toggleInfoBtn = document.getElementById("toggleInfoBtn");
+      toggleInfoBtn.addEventListener("click", () => {
+        const collapsed = infoCardEl.classList.toggle("collapsed");
+        toggleInfoBtn.textContent = collapsed ? "展開" : "收合";
+      });
+
+      // 窄螢幕預設收合左側說明卡，保留最大畫布視野
+      if (window.innerWidth <= 820) {
+        infoCardEl.classList.add("collapsed");
+        toggleInfoBtn.textContent = "展開";
+      }
+
+      // 頂部工具列按鈕
+      const pauseBtn = document.getElementById("pauseBtn");
+      const pauseBtnText = document.getElementById("pauseBtnText");
+      pauseBtn.addEventListener("click", () => {
+        unlockAudio();
+        sim.paused = !sim.paused;
+        pauseBtn.classList.toggle("active", sim.paused);
+        pauseBtnText.textContent = sim.paused ? "繼續" : "暫停";
+      });
+
+      const soundBtn = document.getElementById("soundBtn");
+      const soundWavePath = document.getElementById("soundWavePath");
+      soundBtn.addEventListener("click", () => {
+        unlockAudio();
+        soundEnabled = !soundEnabled;
+        soundBtn.classList.toggle("active", soundEnabled);
+        soundWavePath.style.display = soundEnabled ? "block" : "none";
+        if (soundEnabled) playTone(600, 0.07);
+      });
+
+      document.getElementById("resetViewBtn").addEventListener("click", () => {
+        unlockAudio();
+        resetViewportSmooth();
+        playTone(480, 0.07);
+      });
+
+      /* =========================================================
+       * 7. Pointer Events 統一滑鼠與多點觸控 (Pan, Pinch-Zoom, Hit-test)
+       * ========================================================= */
+      const activePointers = new Map();
+      let pinchPrevMid = null;
+      let pinchPrevDist = 0;
+      let dragStartScreen = null;
+      let pointerMoved = false;
+
+      function clearPointerStates() {
+        activePointers.clear();
+        pinchPrevMid = null;
+        pinchPrevDist = 0;
+        dragStartScreen = null;
+        pointerMoved = false;
+        canvas.classList.remove("dragging");
+      }
+
+      window.addEventListener("blur", clearPointerStates);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) clearPointerStates();
+      });
+
+      // 防止畫布雙擊放大
+      canvas.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+      });
+
+      function hitTestCanvasButtons(wx, wy) {
+        const minWorldSize = 44 / getEffectiveScale();
+        for (const btn of CANVAS_BUTTONS) {
+          const hw = Math.max(btn.w, minWorldSize) * 0.5;
+          const hh = Math.max(btn.h, minWorldSize) * 0.5;
+          if (
+            wx >= btn.wx - hw &&
+            wx <= btn.wx + hw &&
+            wy >= btn.wy - hh &&
+            wy <= btn.wy + hh
+          ) {
+            return btn;
+          }
+        }
+        return null;
+      }
+
+      function hitTestHotspots(wx, wy) {
+        let best = null;
+        let bestDist = Infinity;
+        // 確保在縮小狀態下也有至少 24px 螢幕點擊半徑 (48px 直徑)
+        const minWorldRadius = 24 / getEffectiveScale();
+        for (const spot of HOTSPOTS) {
+          const r = Math.max(spot.r, minWorldRadius);
+          const dx = wx - spot.wx;
+          const dy = wy - spot.wy;
+          const d = Math.hypot(dx, dy);
+          if (d <= r && d < bestDist) {
+            best = spot;
+            bestDist = d;
+          }
+        }
+        return best;
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        unlockAudio();
+        viewport.animatingReset = false;
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          dragStartScreen = { x: e.clientX, y: e.clientY };
+          pointerMoved = false;
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          pinchPrevMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+          pinchPrevDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          pointerMoved = true;
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!activePointers.has(e.pointerId)) {
+          // 桌面滑鼠懸停檢測
+          const wpt = screenToWorld(e.clientX, e.clientY);
+          const btnHit = hitTestCanvasButtons(wpt.x, wpt.y);
+          const spotHit = hitTestHotspots(wpt.x, wpt.y);
+          sim.hoveredSpot = spotHit ? spotHit.id : (btnHit ? btnHit.id : null);
+          canvas.classList.toggle("hover-node", Boolean(spotHit || btnHit));
+          return;
+        }
+
+        const prev = activePointers.get(e.pointerId);
+        const curr = { x: e.clientX, y: e.clientY };
+        activePointers.set(e.pointerId, curr);
+
+        if (activePointers.size === 1) {
+          const dx = curr.x - prev.x;
+          const dy = curr.y - prev.y;
+          if (dragStartScreen) {
+            const totalMove = Math.hypot(curr.x - dragStartScreen.x, curr.y - dragStartScreen.y);
+            if (totalMove > 6) {
+              pointerMoved = true;
+              canvas.classList.add("dragging");
+            }
+          }
+          if (pointerMoved) {
+            viewport.x += dx;
+            viewport.y += dy;
+          }
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const currMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+          const currDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+
+          if (pinchPrevMid && pinchPrevDist > 8 && currDist > 8) {
+            // 以兩指中心點世界座標為錨點進行縮放與平移
+            const anchorWorld = screenToWorld(pinchPrevMid.x, pinchPrevMid.y);
+            const ratio = currDist / pinchPrevDist;
+            viewport.scale = clamp(viewport.scale * ratio, MIN_SCALE, MAX_SCALE);
+            const s = getEffectiveScale();
+            viewport.x = currMid.x - viewWidth * 0.5 - anchorWorld.x * s;
+            viewport.y = currMid.y - viewHeight * 0.5 - anchorWorld.y * s;
+          }
+
+          pinchPrevMid = currMid;
+          pinchPrevDist = currDist;
+        }
+      });
+
+      function onPointerEnd(e) {
+        if (!activePointers.has(e.pointerId)) return;
+
+        if (activePointers.size === 1 && !pointerMoved) {
+          const wpt = screenToWorld(e.clientX, e.clientY);
+          const btnHit = hitTestCanvasButtons(wpt.x, wpt.y);
+          if (btnHit) {
+            if (btnHit.id === "feed") triggerFeedNutrient();
+            if (btnHit.id === "drink") triggerDrinkWater();
+          } else {
+            const spotHit = hitTestHotspots(wpt.x, wpt.y);
+            if (spotHit) {
+              sim.selectedSpot = spotHit.id;
+              if (infoCardEl.classList.contains("collapsed")) {
+                infoCardEl.classList.remove("collapsed");
+                toggleInfoBtn.textContent = "收合";
+              }
+              updateInfoCardText();
+              playTone(540, 0.07);
+            }
+          }
+        }
+
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          pinchPrevMid = null;
+          pinchPrevDist = 0;
+        }
+        if (activePointers.size === 0) {
+          canvas.classList.remove("dragging");
+          dragStartScreen = null;
+        }
+      }
+
+      canvas.addEventListener("pointerup", onPointerEnd);
+      canvas.addEventListener("pointercancel", onPointerEnd);
+
+      // 滑鼠滾輪縮放：以滑鼠游標所在世界座標為中心平滑縮放
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          viewport.animatingReset = false;
+          const cursorWorld = screenToWorld(e.clientX, e.clientY);
+          const zoomFactor = Math.exp(-e.deltaY * 0.0014);
+          viewport.scale = clamp(viewport.scale * zoomFactor, MIN_SCALE, MAX_SCALE);
+          const s = getEffectiveScale();
+          viewport.x = e.clientX - viewWidth * 0.5 - cursorWorld.x * s;
+          viewport.y = e.clientY - viewHeight * 0.5 - cursorWorld.y * s;
+        },
+        { passive: false }
+      );
+
+      /* =========================================================
+       * 8. 物理與生理邏輯更新 update(dt)
+       * ========================================================= */
+      let neuralSpawnTimer = 0;
+      let sweatSpawnTimer = 0;
+      let heatWaveSpawnTimer = 0;
+      let muscleHeatSpawnTimer = 0;
+      let infoRefreshTimer = 0;
+
+      function update(dt) {
+        // 平滑視角重置動畫
+        if (viewport.animatingReset) {
+          const k = 1 - Math.exp(-12 * dt);
+          viewport.x += (viewport.targetX - viewport.x) * k;
+          viewport.y += (viewport.targetY - viewport.y) * k;
+          viewport.scale += (viewport.targetScale - viewport.scale) * k;
+          if (
+            Math.abs(viewport.x - viewport.targetX) < 0.4 &&
+            Math.abs(viewport.y - viewport.targetY) < 0.4 &&
+            Math.abs(viewport.scale - viewport.targetScale) < 0.002
+          ) {
+            viewport.x = viewport.targetX;
+            viewport.y = viewport.targetY;
+            viewport.scale = viewport.targetScale;
+            viewport.animatingReset = false;
+          }
+        }
+
+        hudZoomVal.textContent = Math.round(viewport.scale * 100) + "%";
+
+        if (sim.paused) return;
+        sim.time += dt;
+
+        // 運動餘熱緩慢消退（挑戰模式維持指定運動負荷）
+        if (sim.mode !== "challenge" && sim.exerciseBoost > 0) {
+          sim.exerciseBoost = Math.max(0, sim.exerciseBoost - dt * 0.045);
+        }
+
+        // 1. 腦部體溫調節中樞計算目標反應（自動模式）
+        // 綜合皮膚溫度受器前饋訊號 (ambientTemp - 24) 與腦部核心體溫誤差 (coreTemp - 37.0)
+        const ambientSignal = (sim.ambientTemp - 24.0) / 14.0;
+        const coreError = (sim.coreTemp - 37.0) * 1.65;
+        const thermalDrive = ambientSignal * 0.72 + coreError; // > 0 代表偏熱，< 0 代表偏冷
+
+        // 食慾驅動力（寒冷時上升，炎熱時降低）
+        const targetAppetite = clamp(0.38 - thermalDrive * 0.48, 0.12, 0.98);
+        sim.appetiteDrive += (targetAppetite - sim.appetiteDrive) * Math.min(1, dt * 2.5);
+
+        if (sim.mode === "auto") {
+          const targetBloodFlow = clamp(0.45 + thermalDrive * 0.48, 0.12, 0.98);
+          const targetSweat = clamp(0.05 + Math.max(0, thermalDrive - 0.06) * 0.88, 0.0, 0.98);
+          // 炎熱或體溫升高時，活動力降低以減少熱量產生
+          const targetActivity = clamp(0.52 - Math.max(0, thermalDrive) * 0.36, 0.15, 0.62);
+          // 寒冷或體溫降低時，肌肉藉收縮和顫抖產生熱量
+          const targetShiver = clamp(Math.max(0, -thermalDrive - 0.12) * 0.92, 0.0, 0.96);
+
+          const respRate = Math.min(1, dt * 2.4);
+          sim.skinBloodFlow += (targetBloodFlow - sim.skinBloodFlow) * respRate;
+          sim.sweatRate += (targetSweat - sim.sweatRate) * respRate;
+          sim.activityLevel += (targetActivity - sim.activityLevel) * respRate;
+          sim.shiverLevel += (targetShiver - sim.shiverLevel) * respRate;
+
+          // 自動模式下，當食慾高且養分低於 55% 時自動觸發進食補充
+          if (sim.appetiteDrive > 0.62 && sim.nutrientReserve < 52) {
+            sim.nutrientReserve = clamp(sim.nutrientReserve + dt * 16, 0, 100);
+          }
+          if (sim.hydrationReserve < 55) {
+            sim.hydrationReserve = clamp(sim.hydrationReserve + dt * 15, 0, 100);
+          }
+
+          syncSlidersFromSim();
+        }
+
+        // 2. 養分與水分消耗
+        const metabolicBurn = (0.35 + sim.activityLevel * 0.5 + sim.shiverLevel * 1.45) * dt;
+        sim.nutrientReserve = clamp(sim.nutrientReserve - metabolicBurn, 5, 100);
+
+        const waterLoss = (0.15 + sim.sweatRate * 1.35) * dt;
+        sim.hydrationReserve = clamp(sim.hydrationReserve - waterLoss, 5, 100);
+
+        const nutrientFactor = sim.nutrientReserve > 15 ? 1.0 : 0.45 + (sim.nutrientReserve / 15) * 0.55;
+        const hydrationFactor = sim.hydrationReserve > 15 ? 1.0 : 0.35 + (sim.hydrationReserve / 15) * 0.65;
+
+        // 3. 產熱與散熱熱力學平衡計算 (Watts)
+        const basalHeat = 68;
+        const activityHeat = sim.activityLevel * 82;
+        const shiverHeat = sim.shiverLevel * 195 * nutrientFactor;
+        const appetiteMetabolicHeat = Math.max(0, sim.appetiteDrive - 0.5) * 32 * nutrientFactor;
+        const exerciseHeat = sim.exerciseBoost * 115;
+
+        sim.heatProduction = basalHeat + activityHeat + shiverHeat + appetiteMetabolicHeat + exerciseHeat;
+
+        // 皮膚表層溫度受核心溫度、環境溫度與表面微血管血流量共同決定
+        const targetSkinTemp =
+          sim.ambientTemp * (0.42 - 0.25 * sim.skinBloodFlow) +
+          sim.coreTemp * (0.58 + 0.25 * sim.skinBloodFlow);
+        sim.skinTemp += (targetSkinTemp - sim.skinTemp) * Math.min(1, dt * 3.0);
+
+        // 皮膚輻射／傳導／對流散熱（與表面微血管血流量及溫差成正比）
+        const tempDiff = sim.coreTemp - sim.ambientTemp;
+        const dryConductance = 2.4 + 7.4 * sim.skinBloodFlow;
+        const dryHeatLoss = tempDiff * dryConductance;
+
+        // 汗水蒸發散熱（即使氣溫接近或高於體溫，蒸發仍能帶走大量潛熱！）
+        const evapHeatLoss = sim.sweatRate * 198 * hydrationFactor;
+        const respiratoryLoss = 11;
+
+        sim.heatLoss = Math.max(12, dryHeatLoss + evapHeatLoss + respiratoryLoss);
+
+        // 核心體溫變化率
+        const netWatts = sim.heatProduction - sim.heatLoss;
+        // 熱容量係數經教學時間尺度最佳化，使數秒內可觀察清楚趨勢且穩定收斂於 37.0°C
+        const dTemp = (netWatts / 260) * dt;
+        sim.coreTemp = clamp(sim.coreTemp + dTemp, 34.0, 41.2);
+
+        // 在自動恆定模式下微幅積分校準至 37.0°C 附近，呈現真實負回饋精準度
+        if (sim.mode === "auto" && sim.exerciseBoost < 0.05) {
+          const finePull = (37.0 - sim.coreTemp) * 0.22 * dt;
+          sim.coreTemp += finePull;
+        }
+
+        // 4. 更新頂部 HUD 數值與警示狀態
+        hudAmbientVal.textContent = sim.ambientTemp.toFixed(1) + "°C";
+        hudCoreVal.textContent = sim.coreTemp.toFixed(1) + "°C";
+        hudProdVal.textContent = Math.round(sim.heatProduction) + " W";
+        hudLossVal.textContent = Math.round(sim.heatLoss) + " W";
+
+        thermalStatusBadge.classList.remove("warn-hot", "warn-cold");
+        if (sim.coreTemp > 37.6) {
+          thermalStatusBadge.textContent = "體溫偏高（需加速散熱）";
+          thermalStatusBadge.classList.add("warn-hot");
+          hudCoreVal.style.color = "#fda4af";
+        } else if (sim.coreTemp < 36.4) {
+          thermalStatusBadge.textContent = "體溫偏低（需增加產熱）";
+          thermalStatusBadge.classList.add("warn-cold");
+          hudCoreVal.style.color = "#7dd3fc";
+        } else {
+          thermalStatusBadge.textContent = "體溫恆定 (36.5-37.5°C)";
+          hudCoreVal.style.color = "#34d399";
+        }
+
+        // 5. 挑戰模式判定邏輯
+        if (sim.mode === "challenge") {
+          if (challengeState.transitionCooldown > 0) {
+            challengeState.transitionCooldown -= dt;
+            if (challengeState.transitionCooldown <= 0) {
+              if (challengeState.completedCount < CHALLENGE_SCENARIOS.length) {
+                loadChallengeScenario(challengeState.index);
+              }
+            }
+          } else {
+            const inSafeZone = sim.coreTemp >= 36.5 && sim.coreTemp <= 37.5 && Math.abs(netWatts) < 55;
+            if (inSafeZone) {
+              challengeState.holdSeconds = Math.min(
+                challengeState.targetHold,
+                challengeState.holdSeconds + dt
+              );
+            } else {
+              challengeState.holdSeconds = Math.max(0, challengeState.holdSeconds - dt * 0.5);
+            }
+
+            const pct = (challengeState.holdSeconds / challengeState.targetHold) * 100;
+            challengeBar.style.width = pct.toFixed(1) + "%";
+            challengeHoldText.textContent = `穩定維持：${challengeState.holdSeconds.toFixed(1)} / ${challengeState.targetHold.toFixed(1)} 秒`;
+
+            if (challengeState.holdSeconds >= challengeState.targetHold) {
+              challengeState.completedCount++;
+              challengeState.index++;
+              challengeScoreText.textContent = `完成關卡：${challengeState.completedCount} / ${CHALLENGE_SCENARIOS.length}`;
+              playChime([523, 659, 784]);
+
+              if (challengeState.completedCount >= CHALLENGE_SCENARIOS.length) {
+                challengeTitle.textContent = "恭喜完成全部四項體溫恆定挑戰！";
+                challengeDesc.textContent = "你已完全掌握人體在炎熱與寒冷環境下的產熱與散熱調節機制。可切換回自動或手動模式繼續探索。";
+                challengeState.transitionCooldown = 9999;
+              } else {
+                challengeTitle.textContent = "關卡達成！準備進入下一情境...";
+                challengeState.transitionCooldown = 1.6;
+              }
+            }
+          }
+        }
+
+        // 6. 歷史數據曲線取樣
+        sim.historyTimer += dt;
+        if (sim.historyTimer >= 0.18) {
+          sim.historyTimer = 0;
+          sim.history.push({
+            core: sim.coreTemp,
+            ambient: sim.ambientTemp,
+            prod: sim.heatProduction,
+            loss: sim.heatLoss
+          });
+          if (sim.history.length > 120) sim.history.shift();
+        }
+
+        // 定期更新說明卡即時百分比
+        infoRefreshTimer += dt;
+        if (infoRefreshTimer >= 0.4) {
+          infoRefreshTimer = 0;
+          updateInfoCardText();
+        }
+
+        // 7. 粒子系統更新
+        updateParticles(dt);
+      }
+
+      function updateParticles(dt) {
+        // 表層微血管紅血球流速與可見數量隨 skinBloodFlow 增加
+        const surfaceSpeed = 0.14 + sim.skinBloodFlow * 0.42;
+        for (const p of rbcParticles) {
+          p.t = (p.t + surfaceSpeed * dt) % 1;
+        }
+
+        // 深層分流血管紅血球（寒冷時較多血流留於深層）
+        const deepSpeed = 0.22 + (1 - sim.skinBloodFlow) * 0.25;
+        for (const p of deepRbcParticles) {
+          p.t = (p.t + deepSpeed * dt) % 1;
+        }
+
+        // 汗滴與蒸發水氣粒子
+        const effectiveSweat = sim.sweatRate * (sim.hydrationReserve > 10 ? 1 : 0.3);
+        if (effectiveSweat > 0.08) {
+          sweatSpawnTimer += dt * (1.2 + effectiveSweat * 9.5);
+          while (sweatSpawnTimer >= 1) {
+            sweatSpawnTimer -= 1;
+            const poreIdx = Math.floor(Math.random() * 2);
+            const baseX = poreIdx === 0 ? 355 : 445;
+            sweatParticles.push({
+              x: baseX + (Math.random() - 0.5) * 8,
+              y: 95,
+              phase: "duct", // 'duct' -> 'surface' -> 'vapor'
+              life: 0,
+              poreX: baseX,
+              drift: (Math.random() - 0.5) * 24
+            });
+          }
+        }
+
+        for (let i = sweatParticles.length - 1; i >= 0; i--) {
+          const sp = sweatParticles[i];
+          sp.life += dt;
+          if (sp.phase === "duct") {
+            sp.y -= (110 + effectiveSweat * 90) * dt;
+            sp.x = sp.poreX + Math.sin(sp.y * 0.12) * 3.5;
+            if (sp.y <= -148) {
+              sp.y = -148;
+              sp.phase = "vapor";
+              sp.life = 0;
+            }
+          } else {
+            // 汗水在皮膚表面蒸發上升，帶走熱量
+            sp.y -= (42 + effectiveSweat * 38) * dt;
+            sp.x += sp.drift * dt + Math.sin(sim.time * 4 + i) * 14 * dt;
+            if (sp.life > 1.85) {
+              sweatParticles.splice(i, 1);
+            }
+          }
+        }
+
+        // 皮膚表面輻射／傳導散熱粒子（隨 skinBloodFlow 及溫差變化）
+        const dryLossFactor = clamp(
+          ((sim.coreTemp - sim.ambientTemp) / 22) * (0.2 + sim.skinBloodFlow * 1.1),
+          0.06,
+          1.2
+        );
+        heatWaveSpawnTimer += dt * (0.8 + dryLossFactor * 7.5);
+        while (heatWaveSpawnTimer >= 1) {
+          heatWaveSpawnTimer -= 1;
+          heatWaveParticles.push({
+            x: 85 + Math.random() * 245,
+            y: -146,
+            vy: 34 + dryLossFactor * 36,
+            life: 0,
+            maxLife: 1.4 + Math.random() * 0.5,
+            amp: 4 + Math.random() * 5
+          });
+        }
+
+        for (let i = heatWaveParticles.length - 1; i >= 0; i--) {
+          const hp = heatWaveParticles[i];
+          hp.life += dt;
+          hp.y -= hp.vy * dt;
+          if (hp.life >= hp.maxLife) {
+            heatWaveParticles.splice(i, 1);
+          }
+        }
+
+        // 骨骼肌收縮與顫抖產熱粒子
+        const muscleHeatRate = sim.shiverLevel * 1.3 + sim.activityLevel * 0.45 + sim.exerciseBoost * 0.8;
+        muscleHeatSpawnTimer += dt * (1.0 + muscleHeatRate * 7.5);
+        while (muscleHeatSpawnTimer >= 1) {
+          muscleHeatSpawnTimer -= 1;
+          // 同時在左側全身肌群與右側皮膚深層骨骼肌層釋放熱能微粒
+          const onRightSection = Math.random() < 0.55;
+          muscleHeatParticles.push({
+            x: onRightSection ? 95 + Math.random() * 380 : -350 + (Math.random() - 0.5) * 64,
+            y: onRightSection ? 225 + (Math.random() - 0.5) * 32 : -55 + (Math.random() - 0.5) * 130,
+            vy: 26 + muscleHeatRate * 24,
+            life: 0,
+            maxLife: 1.25
+          });
+        }
+
+        for (let i = muscleHeatParticles.length - 1; i >= 0; i--) {
+          const mp = muscleHeatParticles[i];
+          mp.life += dt;
+          mp.y -= mp.vy * dt;
+          if (mp.life >= mp.maxLife) {
+            muscleHeatParticles.splice(i, 1);
+          }
+        }
+
+        // 進食／補水粒子飛行
+        for (let i = foodParticles.length - 1; i >= 0; i--) {
+          const fp = foodParticles[i];
+          fp.progress += fp.speed * dt;
+          if (fp.progress >= 1) {
+            foodParticles.splice(i, 1);
+          }
+        }
+
+        // 腦部體溫調節中樞神經脈衝
+        neuralSpawnTimer += dt * 2.2;
+        if (neuralSpawnTimer >= 1) {
+          neuralSpawnTimer = 0;
+          const targets = [
+            { tx: 145, ty: -60, color: "#38bdf8" },  // 往微血管小動脈
+            { tx: 345, ty: 120, color: "#22d3ee" },  // 往汗腺
+            { tx: -350, ty: -35, color: "#fb923c" }  // 往骨骼肌
+          ];
+          const pick = targets[Math.floor(Math.random() * targets.length)];
+          neuralPulses.push({
+            sx: -350,
+            sy: -232,
+            tx: pick.tx,
+            ty: pick.ty,
+            t: 0,
+            color: pick.color
+          });
+        }
+
+        for (let i = neuralPulses.length - 1; i >= 0; i--) {
+          const np = neuralPulses[i];
+          np.t += dt * 0.95;
+          if (np.t >= 1) neuralPulses.splice(i, 1);
+        }
+
+        // 環境氛圍微粒（低溫飄雪／高溫上升熱氣流）
+        for (const af of ambientFlakes) {
+          if (sim.ambientTemp <= 14) {
+            af.y += af.vy * dt;
+            af.x += Math.sin(sim.time * 1.6 + af.phase) * 14 * dt;
+            if (af.y > 190) {
+              af.y = -335;
+              af.x = -585 + Math.random() * 450;
+            }
+          } else if (sim.ambientTemp >= 29) {
+            af.y -= af.vy * 0.85 * dt;
+            af.x += Math.sin(sim.time * 3.0 + af.phase) * 18 * dt;
+            if (af.y < -335) {
+              af.y = 190;
+              af.x = -585 + Math.random() * 450;
+            }
+          }
+        }
+      }
+
+      /* =========================================================
+       * 9. 畫面繪製 render()
+       * ========================================================= */
+      function drawRoundedRect(x, y, w, h, r) {
+        const radius = Math.min(r, w * 0.5, h * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function lerpColor(c1, c2, t) {
+        const k = clamp(t, 0, 1);
+        const r = Math.round(lerp(c1[0], c2[0], k));
+        const g = Math.round(lerp(c1[1], c2[1], k));
+        const b = Math.round(lerp(c1[2], c2[2], k));
+        return `rgb(${r},${g},${b})`;
+      }
+
+      function render() {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        // 全螢幕環境氛圍漸層背景
+        const tempNorm = clamp((sim.ambientTemp + 5) / 45, 0, 1);
+        const bgTop = tempNorm < 0.5
+          ? lerpColor([10, 25, 48], [13, 24, 40], tempNorm * 2)
+          : lerpColor([13, 24, 40], [42, 18, 24], (tempNorm - 0.5) * 2);
+        const bgBot = tempNorm < 0.5
+          ? lerpColor([14, 38, 68], [15, 23, 42], tempNorm * 2)
+          : lerpColor([15, 23, 42], [58, 24, 20], (tempNorm - 0.5) * 2);
+
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, viewHeight);
+        bgGrad.addColorStop(0, bgTop);
+        bgGrad.addColorStop(1, bgBot);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+        // 進入世界座標系 (World Transform)
+        const effScale = getEffectiveScale();
+        ctx.translate(viewWidth * 0.5 + viewport.x, viewHeight * 0.5 + viewport.y);
+        ctx.scale(effScale, effScale);
+
+        if (sim.layers.grid) {
+          drawWorldGrid();
+        }
+
+        drawLeftWholeBodyPanel();
+        drawRightSkinCrossSection();
+        drawZoomConnector();
+
+        if (sim.layers.flows) {
+          drawNeuralPulses();
+        }
+
+        if (sim.layers.chart) {
+          drawBottomAnalyticsBar();
+        }
+
+        drawHotspotIndicators();
+
+        ctx.restore();
+      }
+
+      function drawWorldGrid() {
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.10)";
+        ctx.lineWidth = 1;
+        const step = 60;
+        for (let x = -720; x <= 720; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, -480);
+          ctx.lineTo(x, 480);
+          ctx.stroke();
+        }
+        for (let y = -480; y <= 480; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(-720, y);
+          ctx.lineTo(720, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /* ---------------------------------------------------------
+       * 左側視區：全身生理與行為反應（活動力、肌肉顫抖、食慾、中樞）
+       * --------------------------------------------------------- */
+      function drawLeftWholeBodyPanel() {
+        ctx.save();
+
+        // 外框卡片 (-590, -345, w: 500, h: 545)
+        drawRoundedRect(-590, -345, 500, 545, 22);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.68)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // 卡片內環境色調光暈
+        ctx.save();
+        drawRoundedRect(-588, -343, 496, 541, 20);
+        ctx.clip();
+
+        if (sim.ambientTemp <= 15) {
+          const coldAlpha = clamp((15 - sim.ambientTemp) / 20, 0.05, 0.28);
+          const g = ctx.createRadialGradient(-350, -120, 30, -350, -120, 310);
+          g.addColorStop(0, `rgba(56, 189, 248, ${coldAlpha})`);
+          g.addColorStop(1, "rgba(15, 23, 42, 0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(-590, -345, 500, 545);
+
+          // 低溫結晶微粒
+          ctx.fillStyle = "rgba(186, 230, 253, 0.55)";
+          for (const af of ambientFlakes) {
+            ctx.beginPath();
+            ctx.arc(af.x, af.y, af.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (sim.ambientTemp >= 28) {
+          const hotAlpha = clamp((sim.ambientTemp - 28) / 14, 0.06, 0.30);
+          const g = ctx.createRadialGradient(-490, -280, 15, -490, -280, 320);
+          g.addColorStop(0, `rgba(251, 146, 60, ${hotAlpha + 0.12})`);
+          g.addColorStop(1, "rgba(15, 23, 42, 0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(-590, -345, 500, 545);
+
+          // 幾何暖陽圖示（右上或左上，純幾何線條）
+          ctx.strokeStyle = `rgba(251, 191, 36, ${0.35 + hotAlpha})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(-532, -268, 18, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let a = 0; a < 8; a++) {
+            const ang = (a / 8) * Math.PI * 2 + sim.time * 0.35;
+            ctx.beginPath();
+            ctx.moveTo(-532 + Math.cos(ang) * 23, -268 + Math.sin(ang) * 23);
+            ctx.lineTo(-532 + Math.cos(ang) * 31, -268 + Math.sin(ang) * 31);
+            ctx.stroke();
+          }
+
+          // 上升熱氣微粒
+          ctx.fillStyle = "rgba(251, 146, 60, 0.38)";
+          for (const af of ambientFlakes) {
+            ctx.beginPath();
+            ctx.arc(af.x, af.y, af.size * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // 標題列
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "700 17px sans-serif";
+        ctx.fillText("全身生理與行為反應", -566, -312);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "500 12.5px sans-serif";
+        ctx.fillText("中樞調控 × 活動力 × 肌肉收縮顫抖 × 食慾變化", -566, -292);
+
+        // 繪製人體全身動態輪廓（中心 x = -350）
+        const shiverJitterX = sim.shiverLevel > 0.03
+          ? Math.sin(sim.time * 46) * (1.2 + sim.shiverLevel * 4.2)
+          : 0;
+        const activitySwayY = Math.sin(sim.time * (1.5 + sim.activityLevel * 3.8)) * (1.5 + sim.activityLevel * 3.5);
+
+        ctx.save();
+        ctx.translate(-350 + shiverJitterX, -95 + activitySwayY * 0.4);
+
+        // 體表膚色隨微血管充血程度由偏蒼白藍粉過渡至紅潤暖粉
+        const skinTint = lerpColor([198, 210, 226], [248, 165, 165], sim.skinBloodFlow);
+        const skinStroke = lerpColor([148, 163, 184], [244, 114, 130], sim.skinBloodFlow);
+
+        // 軀幹與四肢向量圖
+        ctx.fillStyle = skinTint;
+        ctx.strokeStyle = skinStroke;
+        ctx.lineWidth = 2.4;
+
+        // 頭部
+        ctx.beginPath();
+        ctx.arc(0, -135, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 頸部與軀幹
+        drawRoundedRect(-11, -104, 22, 18, 6);
+        ctx.fill();
+
+        drawRoundedRect(-44, -88, 88, 132, 26);
+        ctx.fill();
+        ctx.stroke();
+
+        // 手臂（寒冷時微向軀幹收攏抱緊保溫，炎熱時自然張開散熱）
+        const armSpread = lerp(12, 34, sim.skinBloodFlow);
+        ctx.lineCap = "round";
+        ctx.lineWidth = 20;
+        ctx.strokeStyle = skinTint;
+
+        // 左臂與右臂底色
+        ctx.beginPath();
+        ctx.moveTo(-42, -72);
+        ctx.lineTo(-48 - armSpread, 12);
+        ctx.moveTo(42, -72);
+        ctx.lineTo(48 + armSpread, 12);
+        ctx.stroke();
+
+        // 雙腿
+        ctx.lineWidth = 23;
+        ctx.beginPath();
+        ctx.moveTo(-21, 40);
+        ctx.lineTo(-26, 138);
+        ctx.moveTo(21, 40);
+        ctx.lineTo(26, 138);
+        ctx.stroke();
+
+        // 腦部體溫調節中樞（下視丘發光核心）
+        const brainGlow = ctx.createRadialGradient(0, -140, 2, 0, -140, 24);
+        brainGlow.addColorStop(0, "rgba(56, 189, 248, 0.95)");
+        brainGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = brainGlow;
+        ctx.beginPath();
+        ctx.arc(0, -140, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#e0f2fe";
+        ctx.beginPath();
+        ctx.arc(0, -140, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 軀幹與四肢骨骼肌束（顯示收縮與產熱亮度）
+        const muscleAlpha = 0.25 + sim.shiverLevel * 0.65 + sim.activityLevel * 0.2;
+        ctx.fillStyle = `rgba(244, 63, 94, ${clamp(muscleAlpha, 0.2, 0.88)})`;
+        // 胸腹肌群與大腿肌群示意
+        drawRoundedRect(-30, -70, 25, 42, 9);
+        ctx.fill();
+        drawRoundedRect(5, -70, 25, 42, 9);
+        ctx.fill();
+        drawRoundedRect(-27, -20, 54, 46, 12);
+        ctx.fill();
+
+        // 寒冷顫抖波紋線 )) ((
+        if (sim.shiverLevel > 0.08) {
+          ctx.strokeStyle = `rgba(251, 146, 60, ${0.35 + sim.shiverLevel * 0.6})`;
+          ctx.lineWidth = 2.2;
+          for (let side of [-1, 1]) {
+            for (let k = 0; k < 2; k++) {
+              const rx = side * (66 + armSpread * 0.6 + k * 9);
+              ctx.beginPath();
+              ctx.arc(rx, -20, 18, side > 0 ? -0.6 : Math.PI - 0.6, side > 0 ? 0.6 : Math.PI + 0.6);
+              ctx.stroke();
+            }
+          }
+        }
+
+        // 全身冒汗水珠示意（炎熱排汗時）
+        if (sim.sweatRate > 0.22) {
+          ctx.fillStyle = "rgba(34, 211, 238, 0.85)";
+          const dropOffset = (sim.time * 24) % 18;
+          const dropCoords = [[-22, -148], [24, -142], [-56, -40], [56, -36]];
+          for (const [dx, dy] of dropCoords) {
+            ctx.beginPath();
+            ctx.arc(dx, dy + dropOffset * 0.4, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 核心動脈熱流網路示意
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.72)";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -133);
+        ctx.lineTo(0, 32);
+        ctx.moveTo(0, -68);
+        ctx.lineTo(-42 - armSpread * 0.7, -5);
+        ctx.moveTo(0, -68);
+        ctx.lineTo(42 + armSpread * 0.7, -5);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // 繪製全身肌肉釋放的熱能粒子
+        for (const mp of muscleHeatParticles) {
+          if (mp.x < -80) {
+            const alpha = 1 - mp.life / mp.maxLife;
+            ctx.fillStyle = `rgba(251, 146, 60, ${alpha * 0.85})`;
+            ctx.beginPath();
+            ctx.arc(mp.x, mp.y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 食慾與養分資訊氣泡 (-268, -222, w: 162, h: 90)
+        drawRoundedRect(-268, -224, 164, 92, 14);
+        ctx.fillStyle = sim.appetiteDrive > 0.58
+          ? "rgba(251, 191, 36, 0.16)"
+          : "rgba(30, 41, 59, 0.78)";
+        ctx.fill();
+        ctx.strokeStyle = sim.appetiteDrive > 0.58
+          ? "rgba(251, 191, 36, 0.72)"
+          : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = "#fde68a";
+        ctx.font = "700 13px sans-serif";
+        ctx.fillText(
+          sim.appetiteDrive > 0.58 ? "食慾增加（需補充養分）" : "食慾與養分狀態",
+          -256,
+          -202
+        );
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 12px sans-serif";
+        ctx.fillText(`食慾訊號：${Math.round(sim.appetiteDrive * 100)}%`, -256, -181);
+        ctx.fillText(`養分儲備：${Math.round(sim.nutrientReserve)}%`, -256, -162);
+
+        // 養分儲備進度條
+        drawRoundedRect(-256, -150, 138, 8, 4);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+        ctx.fill();
+        drawRoundedRect(-256, -150, 138 * (sim.nutrientReserve / 100), 8, 4);
+        ctx.fillStyle = sim.nutrientReserve > 30 ? "#fbbf24" : "#f43f5e";
+        ctx.fill();
+
+        // 左側狀態指標條（活動力、肌肉顫抖、水分儲備）
+        drawMiniMeter(-566, -210, 128, "活動力", sim.activityLevel, "#34d399",
+          sim.activityLevel < 0.36 ? "降低（減少產熱）" : "正常活動");
+        drawMiniMeter(-566, -144, 128, "肌肉顫抖產熱", sim.shiverLevel, "#fb923c",
+          sim.shiverLevel > 0.18 ? "收縮顫抖產熱中" : "未顫抖");
+        drawMiniMeter(-566, -78, 128, "體內水分儲備", sim.hydrationReserve / 100, "#22d3ee",
+          `${Math.round(sim.hydrationReserve)}%`);
+
+        // 核心體溫垂直溫度計 (-542, 0 ~ 108)
+        drawThermometerGauge(-530, 56, sim.coreTemp);
+
+        // 畫布內互動按鈕：進食補充養分 / 補充水分
+        for (const btn of CANVAS_BUTTONS) {
+          const isHover = sim.hoveredSpot === btn.id;
+          const bx = btn.wx - btn.w * 0.5;
+          const by = btn.wy - btn.h * 0.5;
+          drawRoundedRect(bx, by, btn.w, btn.h, 11);
+          if (btn.id === "feed") {
+            ctx.fillStyle = isHover ? "rgba(251, 191, 36, 0.30)" : "rgba(251, 191, 36, 0.16)";
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = "#fef08a";
+          } else {
+            ctx.fillStyle = isHover ? "rgba(34, 211, 238, 0.28)" : "rgba(34, 211, 238, 0.15)";
+            ctx.strokeStyle = "rgba(34, 211, 238, 0.62)";
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = "#a5f3fc";
+          }
+          ctx.font = "700 12.5px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(btn.label, btn.wx, btn.wy);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "alphabetic";
+        }
+
+        // 進食養分與水分粒子飛行繪製
+        for (const fp of foodParticles) {
+          const px = lerp(fp.x, fp.tx, fp.progress);
+          const py = lerp(fp.y, fp.ty, fp.progress) - Math.sin(fp.progress * Math.PI) * 35;
+          ctx.fillStyle = fp.color;
+          ctx.beginPath();
+          ctx.arc(px, py, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (sim.layers.labels) {
+          drawTagPill(-350, -275, "腦部體溫調節中樞", "#38bdf8");
+        }
+
+        ctx.restore();
+      }
+
+      function drawMiniMeter(x, y, w, title, ratio, color, subText) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "700 12px sans-serif";
+        ctx.fillText(title, x, y);
+
+        drawRoundedRect(x, y + 7, w, 8, 4);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.fill();
+
+        drawRoundedRect(x, y + 7, Math.max(4, w * clamp(ratio, 0, 1)), 8, 4);
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 11px sans-serif";
+        ctx.fillText(subText, x, y + 29);
+      }
+
+      function drawThermometerGauge(cx, cy, temp) {
+        ctx.save();
+        drawRoundedRect(cx - 36, cy - 54, 150, 82, 12);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // 溫度計玻璃管
+        const tubeX = cx - 16;
+        const tubeTop = cy - 40;
+        const tubeBot = cy + 8;
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tubeX, tubeTop);
+        ctx.lineTo(tubeX, tubeBot);
+        ctx.stroke();
+
+        const norm = clamp((temp - 34.5) / 6.0, 0, 1);
+        const mercuryColor = temp > 37.6 ? "#f43f5e" : temp < 36.4 ? "#38bdf8" : "#34d399";
+        ctx.strokeStyle = mercuryColor;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(tubeX, tubeBot);
+        ctx.lineTo(tubeX, lerp(tubeBot, tubeTop, norm));
+        ctx.stroke();
+
+        ctx.fillStyle = mercuryColor;
+        ctx.beginPath();
+        ctx.arc(tubeX, tubeBot + 5, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 11.5px sans-serif";
+        ctx.fillText("核心體溫", cx + 4, cy - 24);
+        ctx.fillStyle = mercuryColor;
+        ctx.font = "700 20px sans-serif";
+        ctx.fillText(temp.toFixed(1) + "°C", cx + 4, cy + 2);
+        ctx.fillStyle = "#64748b";
+        ctx.font = "600 10.5px sans-serif";
+        ctx.fillText("恆定目標 37.0°C", cx + 4, cy + 18);
+        ctx.restore();
+      }
+
+      /* ---------------------------------------------------------
+       * 右側視區：皮膚立體剖面微觀放大圖（表面微血管、汗腺、深層肌肉）
+       * --------------------------------------------------------- */
+      function drawRightSkinCrossSection() {
+        ctx.save();
+
+        // 外框卡片 (-62, -345, w: 652, h: 545)
+        drawRoundedRect(-62, -345, 652, 545, 22);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.26)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // 標題
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "700 17px sans-serif";
+        ctx.fillText("皮膚剖面微觀放大視圖（散熱與產熱組織）", -36, -312);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "500 12.5px sans-serif";
+        ctx.fillText("觀察表層微血管血液量、汗腺排汗蒸發與深層骨骼肌收縮", -36, -292);
+
+        // 皮膚組織區塊座標：x 從 -20 到 530
+        const sx = -20;
+        const sw = 550;
+
+        // 1. 皮膚上方空氣環境區 (y: -272 ~ -146)
+        drawRoundedRect(sx, -272, sw, 126, 14);
+        const airGrad = ctx.createLinearGradient(0, -272, 0, -146);
+        if (sim.ambientTemp >= 28) {
+          airGrad.addColorStop(0, "rgba(251, 146, 60, 0.22)");
+          airGrad.addColorStop(1, "rgba(244, 63, 94, 0.08)");
+        } else if (sim.ambientTemp <= 15) {
+          airGrad.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+          airGrad.addColorStop(1, "rgba(14, 165, 233, 0.07)");
+        } else {
+          airGrad.addColorStop(0, "rgba(52, 211, 153, 0.14)");
+          airGrad.addColorStop(1, "rgba(30, 41, 59, 0.10)");
+        }
+        ctx.fillStyle = airGrad;
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(226, 232, 240, 0.78)";
+        ctx.font = "600 12px sans-serif";
+        ctx.fillText(`體表外環境空氣 (${sim.ambientTemp.toFixed(1)}°C)`, sx + 14, -250);
+
+        // 2. 表皮層 Epidermis (y: -148 ~ -106)
+        const epidermisColor = lerpColor([225, 198, 182], [246, 172, 168], sim.skinBloodFlow);
+        ctx.fillStyle = epidermisColor;
+        ctx.beginPath();
+        ctx.moveTo(sx, -148);
+        for (let x = sx; x <= sx + sw; x += 25) {
+          ctx.lineTo(x, -148 + Math.sin(x * 0.06) * 2.2);
+        }
+        ctx.lineTo(sx + sw, -104);
+        for (let x = sx + sw; x >= sx; x -= 25) {
+          // 真皮乳頭波浪交界
+          ctx.lineTo(x, -104 + Math.sin(x * 0.11) * 5.5);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. 真皮層 Dermis (y: -104 ~ 118)
+        const dermisGrad = ctx.createLinearGradient(0, -104, 0, 118);
+        dermisGrad.addColorStop(0, lerpColor([212, 175, 168], [244, 146, 152], sim.skinBloodFlow));
+        dermisGrad.addColorStop(1, "#c8968e");
+        ctx.fillStyle = dermisGrad;
+        ctx.fillRect(sx, -104, sw, 222);
+
+        // 4. 皮下組織（脂肪隔熱層）Subcutaneous layer (y: 118 ~ 176)
+        ctx.fillStyle = "#e7c578";
+        ctx.fillRect(sx, 118, sw, 58);
+        // 脂肪細胞圓粒紋理
+        ctx.fillStyle = "rgba(253, 224, 71, 0.42)";
+        ctx.strokeStyle = "rgba(180, 120, 40, 0.28)";
+        ctx.lineWidth = 1;
+        for (let fx = sx + 18; fx < sx + sw - 12; fx += 34) {
+          for (let fy = 134; fy <= 162; fy += 24) {
+            ctx.beginPath();
+            ctx.ellipse(fx + (fy % 2 === 0 ? 6 : -4), fy, 13, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // 5. 深層骨骼肌層 Skeletal Muscle (y: 176 ~ 244)
+        const muscleShiverX = sim.shiverLevel > 0.03
+          ? Math.sin(sim.time * 50) * (1.0 + sim.shiverLevel * 3.8)
+          : 0;
+        ctx.save();
+        ctx.beginPath();
+        drawRoundedRect(sx, 176, sw, 68, 12);
+        ctx.clip();
+
+        ctx.fillStyle = lerpColor([156, 54, 68], [218, 58, 72], sim.shiverLevel + sim.activityLevel * 0.3);
+        ctx.fillRect(sx - 10, 176, sw + 20, 70);
+
+        // 肌纖維束橫紋動畫
+        ctx.strokeStyle = "rgba(255, 205, 210, 0.28)";
+        ctx.lineWidth = 2.2;
+        const spacing = lerp(22, 15, sim.shiverLevel); // 收縮時肌節間距變密
+        for (let mx = sx - 20 + muscleShiverX; mx < sx + sw + 20; mx += spacing) {
+          ctx.beginPath();
+          ctx.moveTo(mx, 178);
+          ctx.lineTo(mx + 6, 244);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 剖面外框邊線
+        drawRoundedRect(sx, -148, sw, 392, 12);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 右側分層小標記
+        if (sim.layers.labels) {
+          drawLayerSideLabels(sx + sw + 8);
+        }
+
+        // 6. 毛囊、毛髮與豎毛肌（寒冷時豎毛肌收縮使毛髮直立，炎熱時平貼）
+        drawHairFollicle(32, -148, sim.shiverLevel);
+
+        // 7. 血管系統：深層動脈/靜脈 ＋ 小動脈括約肌 ＋ 皮膚表面微血管網
+        drawVascularNetwork();
+
+        // 8. 汗腺、排汗管與汗水蒸發水氣粒子
+        drawSweatGlands();
+
+        // 9. 皮膚表面散熱波浪箭頭與深層肌肉產熱粒子
+        if (sim.layers.flows) {
+          drawHeatTransferArrows();
+        }
+
+        for (const mp of muscleHeatParticles) {
+          if (mp.x >= -20) {
+            const alpha = 1 - mp.life / mp.maxLife;
+            ctx.fillStyle = `rgba(253, 186, 116, ${alpha * 0.9})`;
+            ctx.beginPath();
+            ctx.arc(mp.x, mp.y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawLayerSideLabels(lx) {
+        ctx.save();
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 11.5px sans-serif";
+        ctx.fillText("表皮", lx, -124);
+        ctx.fillText("真皮", lx, 10);
+        ctx.fillText("皮下", lx, 145);
+        ctx.fillText("組織", lx, 160);
+        ctx.fillStyle = "#fda4af";
+        ctx.fillText("骨骼肌", lx, 214);
+        ctx.restore();
+      }
+
+      function drawHairFollicle(hx, surfaceY, erectRatio) {
+        ctx.save();
+        // 毛囊根部 (hx, 45) -> 表皮出口 (hx + 16, surfaceY)
+        const tiltAngle = lerp(-0.58, -0.06, clamp(erectRatio * 1.2, 0, 1)); // 寒冷時趨近垂直豎立
+        ctx.strokeStyle = "#3f271e";
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(hx, 38);
+        ctx.quadraticCurveTo(hx + 8, -50, hx + 14, surfaceY);
+        ctx.lineTo(
+          hx + 14 + Math.sin(tiltAngle) * 74,
+          surfaceY - Math.cos(tiltAngle) * 74
+        );
+        ctx.stroke();
+
+        // 毛囊球部
+        ctx.fillStyle = "#5c3a2e";
+        ctx.beginPath();
+        ctx.ellipse(hx, 42, 9, 13, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 豎毛肌束
+        ctx.strokeStyle = erectRatio > 0.3 ? "#e11d48" : "#be6a7a";
+        ctx.lineWidth = lerp(3.5, 6.5, erectRatio);
+        ctx.beginPath();
+        ctx.moveTo(hx + 5, 10);
+        ctx.lineTo(hx + 44, -98);
+        ctx.stroke();
+
+        if (sim.layers.labels) {
+          ctx.fillStyle = "rgba(30, 41, 59, 0.78)";
+          drawRoundedRect(hx - 20, 58, 72, 22, 6);
+          ctx.fill();
+          ctx.fillStyle = "#e2e8f0";
+          ctx.font = "600 11px sans-serif";
+          ctx.fillText(erectRatio > 0.3 ? "體毛豎立" : "毛囊與體毛", hx - 14, 73);
+        }
+        ctx.restore();
+      }
+
+      function drawVascularNetwork() {
+        ctx.save();
+
+        // 深層主幹動脈（紅）與靜脈（藍紫）位於真皮深處 y = 86 / y = 102
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // 深層小動脈主幹
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(-16, 84);
+        ctx.lineTo(310, 84);
+        ctx.stroke();
+
+        // 深層小靜脈主幹
+        ctx.strokeStyle = "#2563eb";
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(-16, 102);
+        ctx.lineTo(310, 102);
+        ctx.stroke();
+
+        // 深層動靜脈分流吻合支（寒冷時血液多由此直接回流，減少流向皮膚表面）
+        const shuntWidth = lerp(9.5, 3.5, sim.skinBloodFlow);
+        ctx.strokeStyle = "#9333ea";
+        ctx.lineWidth = shuntWidth;
+        ctx.beginPath();
+        ctx.moveTo(115, 84);
+        ctx.quadraticCurveTo(132, 93, 115, 102);
+        ctx.moveTo(275, 84);
+        ctx.quadraticCurveTo(292, 93, 275, 102);
+        ctx.stroke();
+
+        // 繪製三個皮膚表面微血管網迴路（位置固定於表皮下方 y = -112，管徑與紅血球數量隨 skinBloodFlow 變化！）
+        const loopCenters = [125, 195, 265];
+        const vesselWidth = lerp(2.8, 10.5, sim.skinBloodFlow);
+        const vesselAlpha = lerp(0.38, 0.96, sim.skinBloodFlow);
+
+        for (const cx of loopCenters) {
+          // 上升小動脈支 -> 表面微血管拱弧 -> 下降微靜脈支
+          const grad = ctx.createLinearGradient(cx - 24, 0, cx + 24, 0);
+          grad.addColorStop(0, `rgba(239, 68, 68, ${vesselAlpha})`);
+          grad.addColorStop(0.5, `rgba(244, 63, 94, ${vesselAlpha})`);
+          grad.addColorStop(1, `rgba(59, 130, 246, ${vesselAlpha})`);
+
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = vesselWidth;
+          ctx.beginPath();
+          ctx.moveTo(cx - 22, 84);
+          ctx.bezierCurveTo(cx - 24, -40, cx - 22, -122, cx, -122);
+          ctx.bezierCurveTo(cx + 22, -122, cx + 24, -40, cx + 22, 102);
+          ctx.stroke();
+        }
+
+        // 繪製表面微血管內的紅血球粒子（密度隨 skinBloodFlow 顯著改變）
+        const activeRbcCount = Math.max(4, Math.round(rbcParticles.length * sim.skinBloodFlow));
+        for (let i = 0; i < activeRbcCount; i++) {
+          const p = rbcParticles[i];
+          const cx = loopCenters[p.loopIdx];
+          const pt = sampleCapillaryLoop(cx, p.t);
+          ctx.fillStyle = p.t < 0.58 ? "#fecdd3" : "#bfdbfe";
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, lerp(2.0, 3.4, sim.skinBloodFlow), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 深層血管紅血球粒子
+        for (const dp of deepRbcParticles) {
+          const dx = lerp(-12, 305, dp.t);
+          ctx.fillStyle = "#fca5a5";
+          ctx.beginPath();
+          ctx.arc(dx, 84, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (sim.layers.labels) {
+          const flowStateText = sim.skinBloodFlow > 0.62
+            ? "表面微血管：血液量增加（加速散熱）"
+            : sim.skinBloodFlow < 0.32
+              ? "表面微血管：血液量減少（降低散熱）"
+              : "表面微血管：中度血流量";
+          drawTagPill(195, -62, flowStateText, sim.skinBloodFlow > 0.5 ? "#fb7185" : "#7dd3fc");
+        }
+
+        ctx.restore();
+      }
+
+      function sampleCapillaryLoop(cx, t) {
+        // 分兩段三次貝茲曲線取樣
+        if (t < 0.5) {
+          const u = t * 2;
+          return cubicBezier(
+            cx - 22, 84,
+            cx - 24, -40,
+            cx - 22, -122,
+            cx, -122,
+            u
+          );
+        } else {
+          const u = (t - 0.5) * 2;
+          return cubicBezier(
+            cx, -122,
+            cx + 22, -122,
+            cx + 24, -40,
+            cx + 22, 102,
+            u
+          );
+        }
+      }
+
+      function cubicBezier(x0, y0, x1, y1, x2, y2, x3, y3, t) {
+        const mt = 1 - t;
+        const a = mt * mt * mt;
+        const b = 3 * mt * mt * t;
+        const c = 3 * mt * t * t;
+        const d = t * t * t;
+        return {
+          x: a * x0 + b * x1 + c * x2 + d * x3,
+          y: a * y0 + b * y1 + c * y2 + d * y3
+        };
+      }
+
+      function drawSweatGlands() {
+        ctx.save();
+        const glands = [355, 445];
+        const activeAlpha = lerp(0.45, 0.95, sim.sweatRate);
+
+        for (const gx of glands) {
+          // 盤曲分泌部（位於真皮深處與皮下交界 y ≈ 100）
+          ctx.strokeStyle = `rgba(34, 211, 238, ${activeAlpha})`;
+          ctx.lineWidth = lerp(5.5, 8.0, sim.sweatRate);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(gx - 7, 102, 11, 0, Math.PI * 1.6);
+          ctx.arc(gx + 7, 106, 11, Math.PI * 0.3, Math.PI * 2);
+          ctx.arc(gx, 94, 10, 0, Math.PI * 1.8);
+          ctx.stroke();
+
+          // 螺旋排汗管通往表皮汗孔 (y: 86 -> -148)
+          ctx.lineWidth = lerp(3.2, 5.4, sim.sweatRate);
+          ctx.beginPath();
+          ctx.moveTo(gx, 86);
+          for (let y = 86; y >= -148; y -= 8) {
+            const wx = gx + Math.sin(y * 0.12) * 3.8;
+            ctx.lineTo(wx, y);
+          }
+          ctx.stroke();
+
+          // 皮膚表面積聚汗珠（排汗率高時出現）
+          if (sim.sweatRate > 0.15) {
+            const dropR = lerp(2.2, 6.2, sim.sweatRate);
+            ctx.fillStyle = "rgba(103, 232, 249, 0.88)";
+            ctx.beginPath();
+            ctx.ellipse(gx, -150, dropR * 1.35, dropR * 0.85, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 繪製汗滴上升與表面蒸發水氣（帶走熱量粒子）
+        for (const sp of sweatParticles) {
+          if (sp.phase === "duct") {
+            ctx.fillStyle = "#67e8f9";
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 2.8, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const alpha = clamp(1 - sp.life / 1.85, 0, 1);
+            // 水氣粒子（青色）＋ 被帶走的潛熱光暈（粉橘）
+            ctx.fillStyle = `rgba(103, 232, 249, ${alpha * 0.88})`;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 3.6 + sp.life * 1.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(251, 146, 60, ${alpha * 0.7})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(sp.x + 5, sp.y - 4, 2.4, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        if (sim.layers.labels) {
+          const sweatText = sim.sweatRate > 0.25
+            ? "汗水蒸發：帶走過多熱量"
+            : "汗腺：低排汗（減少蒸發散熱）";
+          drawTagPill(402, 28, sweatText, "#22d3ee");
+        }
+
+        ctx.restore();
+      }
+
+      function drawHeatTransferArrows() {
+        ctx.save();
+
+        // 皮膚表面輻射／對流散熱上升粒子與波浪箭頭
+        for (const hp of heatWaveParticles) {
+          const alpha = clamp(1 - hp.life / hp.maxLife, 0, 1);
+          const wx = hp.x + Math.sin(hp.life * 7) * hp.amp;
+          ctx.fillStyle = `rgba(251, 113, 133, ${alpha * 0.78})`;
+          ctx.beginPath();
+          ctx.arc(wx, hp.y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 三支動態散熱波浪箭頭（粗細與透明度對應皮膚表面微血管散熱強度）
+        const arrowStrength = clamp(0.2 + sim.skinBloodFlow * 0.85, 0.2, 1.0);
+        const arrowXs = [125, 195, 265];
+        ctx.strokeStyle = `rgba(251, 113, 133, ${0.25 + arrowStrength * 0.68})`;
+        ctx.fillStyle = `rgba(251, 113, 133, ${0.25 + arrowStrength * 0.68})`;
+        ctx.lineWidth = 1.5 + arrowStrength * 3.8;
+        ctx.lineCap = "round";
+
+        const arrowHeight = lerp(34, 86, arrowStrength);
+        for (const ax of arrowXs) {
+          const startY = -154;
+          const endY = startY - arrowHeight;
+          ctx.beginPath();
+          for (let y = startY; y >= endY; y -= 5) {
+            const waveX = ax + Math.sin((y + sim.time * 55) * 0.11) * (3.5 * arrowStrength);
+            if (y === startY) ctx.moveTo(waveX, y);
+            else ctx.lineTo(waveX, y);
+          }
+          ctx.stroke();
+
+          // 箭頭尖端
+          const tipX = ax + Math.sin((endY + sim.time * 55) * 0.11) * (3.5 * arrowStrength);
+          const headSize = 5 + arrowStrength * 5;
+          ctx.beginPath();
+          ctx.moveTo(tipX, endY - headSize);
+          ctx.lineTo(tipX - headSize * 0.75, endY + 2);
+          ctx.lineTo(tipX + headSize * 0.75, endY + 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (sim.layers.labels) {
+          const muscleLabel = sim.shiverLevel > 0.18
+            ? "深層骨骼肌：收縮與顫抖產生熱量"
+            : "深層骨骼肌：基礎產熱";
+          drawTagPill(250, 212, muscleLabel, "#fb923c");
+        }
+
+        ctx.restore();
+      }
+
+      function drawZoomConnector() {
+        ctx.save();
+        // 連接左側人體手臂皮膚點 (-278, -95) 至右側皮膚剖面框 (-62, -120 / 80)
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
+
+        ctx.beginPath();
+        ctx.moveTo(-270, -108);
+        ctx.lineTo(-62, -165);
+        ctx.moveTo(-270, -84);
+        ctx.lineTo(-62, 65);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 手臂皮膚取樣圈
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(-282, -96, 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawNeuralPulses() {
+        ctx.save();
+        for (const np of neuralPulses) {
+          const px = lerp(np.sx, np.tx, np.t);
+          const py = lerp(np.sy, np.ty, np.t) - Math.sin(np.t * Math.PI) * 28;
+
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(np.sx, np.sy);
+          ctx.quadraticCurveTo((np.sx + np.tx) * 0.5, (np.sy + np.ty) * 0.5 - 28, np.tx, np.ty);
+          ctx.stroke();
+
+          ctx.fillStyle = np.color;
+          ctx.beginPath();
+          ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      /* ---------------------------------------------------------
+       * 底部區域：產熱 vs 散熱動態天平與即時核心體溫曲線圖
+       * --------------------------------------------------------- */
+      function drawBottomAnalyticsBar() {
+        ctx.save();
+
+        // 左下：產熱 vs 散熱能量平衡儀 (-590, 214, w: 500, h: 146)
+        drawRoundedRect(-590, 214, 500, 146, 18);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "700 14px sans-serif";
+        ctx.fillText("產熱與散熱功率平衡", -566, 242);
+
+        const maxBarW = 330;
+        const prodRatio = clamp(sim.heatProduction / 320, 0.05, 1);
+        const lossRatio = clamp(sim.heatLoss / 320, 0.05, 1);
+
+        // 產熱條
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 12.5px sans-serif";
+        ctx.fillText("產熱速率", -566, 274);
+        drawRoundedRect(-496, 262, maxBarW, 14, 7);
+        ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+        ctx.fill();
+        drawRoundedRect(-496, 262, maxBarW * prodRatio, 14, 7);
+        ctx.fillStyle = "#fb923c";
+        ctx.fill();
+        ctx.fillStyle = "#fdba74";
+        ctx.font = "700 12.5px sans-serif";
+        ctx.fillText(`${Math.round(sim.heatProduction)} W`, -152, 274);
+
+        // 散熱條
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 12.5px sans-serif";
+        ctx.fillText("散熱速率", -566, 306);
+        drawRoundedRect(-496, 294, maxBarW, 14, 7);
+        ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+        ctx.fill();
+        drawRoundedRect(-496, 294, maxBarW * lossRatio, 14, 7);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+        ctx.fillStyle = "#7dd3fc";
+        ctx.font = "700 12.5px sans-serif";
+        ctx.fillText(`${Math.round(sim.heatLoss)} W`, -152, 306);
+
+        // 淨熱流狀態說明
+        const diff = sim.heatProduction - sim.heatLoss;
+        let balanceNote = "產熱 ≈ 散熱（核心體溫保持穩定）";
+        let noteColor = "#34d399";
+        if (diff > 18) {
+          balanceNote = `產熱 > 散熱 (+${Math.round(diff)} W)：核心體溫上升中`;
+          noteColor = "#fda4af";
+        } else if (diff < -18) {
+          balanceNote = `產熱 < 散熱 (${Math.round(diff)} W)：核心體溫下降中`;
+          noteColor = "#7dd3fc";
+        }
+        ctx.fillStyle = noteColor;
+        ctx.font = "700 12.5px sans-serif";
+        ctx.fillText(balanceNote, -566, 340);
+
+        // 右下：即時核心體溫變化曲線 (-62, 214, w: 652, h: 146)
+        drawRoundedRect(-62, 214, 652, 146, 18);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "700 14px sans-serif";
+        ctx.fillText("核心體溫即時趨勢曲線（綠色區間為 36.5°C - 37.5°C 恆定範圍）", -36, 242);
+
+        const gx = -12;
+        const gy = 256;
+        const gw = 574;
+        const gh = 88;
+
+        // 圖表底色與安全恆定帶 (36.5 ~ 37.5, 量程 34.5 ~ 39.5)
+        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        ctx.fillRect(gx, gy, gw, gh);
+
+        const mapTempY = (t) => gy + gh - ((clamp(t, 34.5, 39.5) - 34.5) / 5.0) * gh;
+        const ySafeTop = mapTempY(37.5);
+        const ySafeBot = mapTempY(36.5);
+        ctx.fillStyle = "rgba(52, 211, 153, 0.16)";
+        ctx.fillRect(gx, ySafeTop, gw, ySafeBot - ySafeTop);
+
+        // 37.0°C 基準虛線
+        const y37 = mapTempY(37.0);
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.5)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(gx, y37);
+        ctx.lineTo(gx + gw, y37);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Y 軸刻度文字
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 10.5px sans-serif";
+        ctx.fillText("39°C", gx - 32, mapTempY(39.0) + 4);
+        ctx.fillStyle = "#34d399";
+        ctx.fillText("37°C", gx - 32, y37 + 4);
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText("35°C", gx - 32, mapTempY(35.0) + 4);
+
+        // 繪製核心體溫折線
+        if (sim.history.length > 1) {
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let i = 0; i < sim.history.length; i++) {
+            const px = gx + (i / (sim.history.length - 1)) * gw;
+            const py = mapTempY(sim.history[i].core);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          const lastPt = sim.history[sim.history.length - 1];
+          const lx = gx + gw;
+          const ly = mapTempY(lastPt.core);
+          ctx.fillStyle = lastPt.core > 37.6 ? "#f43f5e" : lastPt.core < 36.4 ? "#38bdf8" : "#34d399";
+          ctx.beginPath();
+          ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawTagPill(cx, cy, text, accentColor) {
+        ctx.save();
+        ctx.font = "700 12px sans-serif";
+        const tw = ctx.measureText(text).width;
+        const pw = tw + 22;
+        const ph = 25;
+        drawRoundedRect(cx - pw * 0.5, cy - ph * 0.5, pw, ph, 12);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+        ctx.fill();
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f1f5f9";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, cx, cy + 0.5);
+        ctx.restore();
+      }
+
+      function drawHotspotIndicators() {
+        ctx.save();
+        const pulse = 0.5 + 0.5 * Math.sin(sim.time * 4.2);
+        for (const spot of HOTSPOTS) {
+          const isSelected = sim.selectedSpot === spot.id;
+          const isHovered = sim.hoveredSpot === spot.id;
+
+          if (isSelected || isHovered) {
+            ctx.strokeStyle = isSelected ? "#38bdf8" : "rgba(248, 250, 252, 0.7)";
+            ctx.lineWidth = isSelected ? 2.4 : 1.6;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.arc(spot.wx, spot.wy, spot.r + pulse * 4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+
+          // 小型定位節點標記（提示使用者可點擊檢視）
+          const dotX = spot.wx + spot.r * 0.68;
+          const dotY = spot.wy - spot.r * 0.68;
+          ctx.fillStyle = isSelected ? "#0ea5e9" : "rgba(15, 23, 42, 0.85)";
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "700 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("i", dotX, dotY + 0.5);
+        }
+        ctx.restore();
+      }
+
+      /* =========================================================
+       * 10. 主動畫迴圈（狀態更新與渲染分離 + dt 上限防暴衝）
+       * ========================================================= */
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+      syncSlidersFromSim();
+      updateInfoCardText();
+
+      let lastTimestamp = performance.now();
+      function frameLoop(now) {
+        const rawDt = (now - lastTimestamp) / 1000;
+        lastTimestamp = now;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+        update(dt);
+        render();
+        requestAnimationFrame(frameLoop);
+      }
+      requestAnimationFrame(frameLoop);
+    })();
+  </script>
+</body>
+</html>
