@@ -18,9 +18,13 @@
   let totalSec = 10;
   let timeLeft = 10;
   let clicks = 0;
-  let running = false;
+  // 明確區分三種狀態：結束後（finished）點擊一律忽略，
+  // 不能和未開始（idle）共用旗標，否則結束後的點擊會直接重開新一輪。
+  let state = 'idle'; // 'idle' | 'running' | 'finished'
   let iv = null;
   let endAt = 0;
+  let restartTimer = null;
+  let restartUnlockAt = 0;
   let confirmClear = false;
   let history = loadHistory();
 
@@ -43,9 +47,13 @@
   }
 
   function startTest() {
-    running = true;
+    if (state !== 'idle') return;
+    state = 'running';
     clicks = 0;
+    clickCountEl.textContent = '0';
+    timeLeft = totalSec;
     endAt = performance.now() + totalSec * 1000;
+    tapBtn.disabled = false;
     tapBtn.textContent = '快速點擊！';
     iv = setInterval(() => {
       timeLeft = Math.max(0, (endAt - performance.now()) / 1000);
@@ -56,13 +64,27 @@
   }
 
   function endTest() {
+    if (state !== 'running') return;
+    state = 'finished';
     clearInterval(iv);
-    running = false;
+    iv = null;
+    timeLeft = 0;
+    timerEl.textContent = '0.0';
     const rate = +(clicks / totalSec).toFixed(2);
     history.push({ rate, clicks, sec: totalSec });
     saveHistory();
 
+    // 倒數結束就停止接受點擊：按鈕停用並隱藏，
+    // 「再測一次」先鎖 0.8 秒，避免連點慣性誤觸、結果還沒看就被重開。
+    tapBtn.disabled = true;
+    tapBtn.classList.remove('pressed');
     tapBtn.classList.add('hidden');
+    restartBtn.disabled = true;
+    restartUnlockAt = performance.now() + 800;
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (state === 'finished') restartBtn.disabled = false;
+    }, 800);
     resultBox.classList.remove('hidden');
     resSecEl.textContent = totalSec;
     finalCountEl.textContent = clicks;
@@ -74,14 +96,21 @@
 
   function resetTest() {
     clearInterval(iv);
-    running = false;
+    iv = null;
+    clearTimeout(restartTimer);
+    restartTimer = null;
+    restartUnlockAt = 0;
+    state = 'idle';
     clicks = 0;
     timeLeft = totalSec;
     timerEl.textContent = totalSec.toFixed(1);
     timerEl.classList.remove('urgent');
     clickCountEl.textContent = '0';
+    tapBtn.disabled = false;
+    tapBtn.classList.remove('pressed');
     tapBtn.textContent = '點擊開始';
     tapBtn.classList.remove('hidden');
+    restartBtn.disabled = false;
     resultBox.classList.add('hidden');
   }
 
@@ -160,8 +189,14 @@
   tapBtn.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    if (!running) startTest();
-    if (running) {
+    if (state === 'finished') return; // 倒數已結束，不再接受點擊、也不重開
+    // 已過結束時刻但計時器還沒檢查到：立刻結束，這一下不計入。
+    if (state === 'running' && performance.now() >= endAt) {
+      endTest();
+      return;
+    }
+    if (state === 'idle') startTest();
+    if (state === 'running' && performance.now() < endAt) {
       clicks++;
       clickCountEl.textContent = clicks;
       tapBtn.classList.add('pressed');
@@ -169,11 +204,14 @@
     }
   });
 
-  restartBtn.addEventListener('click', resetTest);
+  restartBtn.addEventListener('click', () => {
+    if (performance.now() < restartUnlockAt) return; // 防連點慣性誤觸
+    resetTest();
+  });
 
   document.querySelectorAll('.dur-btn').forEach((b) => {
     b.addEventListener('click', () => {
-      if (running) return;
+      if (state === 'running') return;
       document.querySelectorAll('.dur-btn').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       totalSec = Number(b.dataset.sec);
