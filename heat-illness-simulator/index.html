@@ -1,0 +1,1982 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>熱衰竭與中暑生理機制互動模擬器</title>
+    <style>
+        /* 全域重設與變數定義：採用高對比、無雜訊的醫學教學配色 */
+        :root {
+            --bg-app: #f1f5f9;
+            --bg-panel: rgba(255, 255, 255, 0.94);
+            --bg-subtle: #f8fafc;
+            --border-color: #cbd5e1;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --accent-primary: #0284c7;
+            --accent-hover: #0369a1;
+            --status-normal: #059669;
+            --status-normal-bg: #ecfdf5;
+            --status-exhaustion: #d97706;
+            --status-exhaustion-bg: #fffbeb;
+            --status-stroke: #dc2626;
+            --status-stroke-bg: #fef2f2;
+            --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+            --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
+            --radius-md: 10px;
+            --radius-lg: 14px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-app);
+            color: var(--text-main);
+            height: 100dvh;
+            width: 100vw;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 頂部標題列 */
+        header {
+            background-color: #ffffff;
+            border-bottom: 1px solid var(--border-color);
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-shrink: 0;
+            box-shadow: var(--shadow-sm);
+            z-index: 10;
+        }
+
+        .header-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .header-badge {
+            background-color: var(--accent-primary);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 6px;
+            letter-spacing: 0.5px;
+        }
+
+        h1 {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--text-main);
+            letter-spacing: 0.5px;
+        }
+
+        .header-subtitle {
+            font-size: 12.5px;
+            color: var(--text-muted);
+        }
+
+        /* 主工作區：三欄響應式佈局，支援面板收合 */
+        .workspace {
+            display: grid;
+            grid-template-columns: 310px 1fr 330px;
+            gap: 12px;
+            padding: 12px;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            transition: grid-template-columns 0.2s ease;
+        }
+
+        .workspace.left-collapsed {
+            grid-template-columns: 0px 1fr 330px;
+        }
+
+        .workspace.right-collapsed {
+            grid-template-columns: 310px 1fr 0px;
+        }
+
+        .workspace.left-collapsed.right-collapsed {
+            grid-template-columns: 0px 1fr 0px;
+        }
+
+        /* 側邊面板通用樣式 */
+        .panel {
+            background-color: var(--bg-panel);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            overflow-y: auto;
+            touch-action: pan-y;
+            box-shadow: var(--shadow-sm);
+            min-width: 0;
+        }
+
+        .panel.collapsed {
+            display: none;
+        }
+
+        .panel-header-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .panel-header-title {
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--text-main);
+        }
+
+        .btn-collapse {
+            min-width: 44px;
+            min-height: 44px;
+            padding: 6px 12px;
+            border: 1px solid var(--border-color);
+            background-color: var(--bg-subtle);
+            color: var(--text-main);
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+
+        .btn-collapse:hover {
+            background-color: #e2e8f0;
+        }
+
+        .panel-section {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .panel-section:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .section-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-left: 4px solid var(--accent-primary);
+            padding-left: 8px;
+        }
+
+        /* 預設情境按鈕群組 */
+        .preset-group {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+        }
+
+        .btn-preset {
+            min-height: 44px;
+            padding: 11px 14px;
+            border-radius: var(--radius-md);
+            border: 1.5px solid var(--border-color);
+            background-color: var(--bg-subtle);
+            color: var(--text-main);
+            font-size: 14px;
+            font-weight: 600;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .btn-preset span.desc {
+            font-size: 12px;
+            font-weight: 400;
+            color: var(--text-muted);
+        }
+
+        .btn-preset:hover {
+            border-color: var(--accent-primary);
+            background-color: #f0f9ff;
+        }
+
+        .btn-preset.active-normal {
+            border-color: var(--status-normal);
+            background-color: var(--status-normal-bg);
+            color: #065f46;
+        }
+
+        .btn-preset.active-exhaustion {
+            border-color: var(--status-exhaustion);
+            background-color: var(--status-exhaustion-bg);
+            color: #92400e;
+        }
+
+        .btn-preset.active-stroke {
+            border-color: var(--status-stroke);
+            background-color: var(--status-stroke-bg);
+            color: #991b1b;
+        }
+
+        /* 控制項滑桿與切換開關 */
+        .control-item {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .control-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .control-value {
+            font-family: "SF Mono", Consolas, monospace;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--accent-primary);
+            background-color: #e0f2fe;
+            padding: 2px 8px;
+            border-radius: 6px;
+        }
+
+        /* 觸控友善大型滑桿（感應高度 >= 44px） */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 44px;
+            background: transparent;
+            outline: none;
+            cursor: pointer;
+            touch-action: pan-x;
+        }
+
+        input[type="range"]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 10px;
+            background: #e2e8f0;
+            border-radius: 5px;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 28px;
+            height: 28px;
+            margin-top: -9px;
+            border-radius: 50%;
+            background: var(--accent-primary);
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:active {
+            transform: scale(1.15);
+        }
+
+        input[type="range"]::-moz-range-track {
+            width: 100%;
+            height: 10px;
+            background: #e2e8f0;
+            border-radius: 5px;
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--accent-primary);
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+            cursor: pointer;
+        }
+
+        /* 中樞狀態分段切換鈕 */
+        .segmented-control {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background-color: #e2e8f0;
+            padding: 3px;
+            border-radius: var(--radius-md);
+            gap: 3px;
+        }
+
+        .seg-btn {
+            min-height: 44px;
+            padding: 8px 6px;
+            border: none;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            background: transparent;
+            color: var(--text-muted);
+            transition: all 0.15s;
+        }
+
+        .seg-btn.active-ok {
+            background-color: var(--status-normal);
+            color: #ffffff;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .seg-btn.active-fail {
+            background-color: var(--status-stroke);
+            color: #ffffff;
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* 中央畫布容器 */
+        .canvas-stage {
+            position: relative;
+            background-color: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        /* 畫布右上角視角控制浮動列 */
+        .canvas-toolbar {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            background-color: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            padding: 6px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-md);
+            z-index: 5;
+        }
+
+        /* 左側與右側面板展開浮動按鈕 */
+        .canvas-expand-bar {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            display: flex;
+            gap: 6px;
+            z-index: 5;
+        }
+
+        .tool-btn {
+            min-height: 44px;
+            min-width: 44px;
+            padding: 8px 12px;
+            border: 1px solid var(--border-color);
+            background-color: #ffffff;
+            color: var(--text-main);
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .tool-btn:hover {
+            background-color: #f1f5f9;
+        }
+
+        .tool-btn:active {
+            background-color: #e2e8f0;
+        }
+
+        .tool-btn.active-toggle {
+            background-color: var(--accent-primary);
+            border-color: var(--accent-primary);
+            color: #ffffff;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* 畫布底部圖例提示 */
+        .canvas-hint {
+            position: absolute;
+            bottom: 10px;
+            left: 12px;
+            background-color: rgba(255, 255, 255, 0.92);
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            color: var(--text-muted);
+            border: 1px solid #e2e8f0;
+            pointer-events: none;
+        }
+
+        /* 右側數據儀表板卡片 */
+        .status-banner {
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            border: 1.5px solid var(--status-normal);
+            background-color: var(--status-normal-bg);
+            transition: all 0.25s ease;
+        }
+
+        .status-banner.exhaustion {
+            border-color: var(--status-exhaustion);
+            background-color: var(--status-exhaustion-bg);
+        }
+
+        .status-banner.stroke {
+            border-color: var(--status-stroke);
+            background-color: var(--status-stroke-bg);
+        }
+
+        .status-label {
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            opacity: 0.85;
+        }
+
+        .status-main-text {
+            font-size: 20px;
+            font-weight: 800;
+            margin: 2px 0 4px 0;
+        }
+
+        .status-sub-text {
+            font-size: 12.5px;
+            line-height: 1.45;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .metric-card {
+            background-color: var(--bg-subtle);
+            border: 1px solid #e2e8f0;
+            border-radius: var(--radius-md);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .metric-card.full-width {
+            grid-column: span 2;
+        }
+
+        .metric-name {
+            font-size: 12px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .metric-val {
+            font-size: 17px;
+            font-weight: 800;
+            color: var(--text-main);
+        }
+
+        .metric-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        /* 急救處置按鈕區 */
+        .first-aid-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .btn-aid {
+            min-height: 44px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+            border: 1.5px solid #94a3b8;
+            background-color: #ffffff;
+            color: var(--text-main);
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            text-align: left;
+            transition: all 0.15s;
+        }
+
+        .btn-aid:hover {
+            border-color: var(--accent-primary);
+            background-color: #f0f9ff;
+        }
+
+        .btn-aid.active-aid {
+            background-color: var(--accent-primary);
+            border-color: var(--accent-primary);
+            color: #ffffff;
+        }
+
+        .btn-aid span.tag {
+            font-size: 11px;
+            padding: 3px 7px;
+            border-radius: 4px;
+            background-color: rgba(0, 0, 0, 0.08);
+            white-space: nowrap;
+        }
+
+        .btn-aid.active-aid span.tag {
+            background-color: rgba(255, 255, 255, 0.22);
+        }
+
+        /* 臨床警示訊息框 */
+        .clinical-alert-box {
+            background-color: #fff1f2;
+            border-left: 4px solid var(--status-stroke);
+            padding: 10px 12px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            line-height: 1.5;
+            color: #881337;
+            display: none;
+        }
+
+        .clinical-alert-box.visible {
+            display: block;
+        }
+
+        .feedback-toast {
+            background-color: #f0f9ff;
+            border: 1px solid #bae6fd;
+            color: #0369a1;
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            line-height: 1.45;
+            min-height: 42px;
+        }
+
+        /* 響應式適配：平板與直立式螢幕 */
+        @media (max-width: 1100px) {
+            body {
+                height: auto;
+                min-height: 100dvh;
+                overflow-y: auto;
+            }
+            .workspace,
+            .workspace.left-collapsed,
+            .workspace.right-collapsed,
+            .workspace.left-collapsed.right-collapsed {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 480px auto;
+                overflow: visible;
+            }
+            .header-subtitle {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-title">
+        <span class="header-badge">國中生物：體溫恆定與熱傷害</span>
+        <h1>熱衰竭 (Heat Exhaustion) 與 中暑 (Heat Stroke) 生理機制模擬器</h1>
+    </div>
+    <div class="header-subtitle">支援互動電子白板觸控縮放與即時生理動態演示</div>
+</header>
+
+<main class="workspace" id="workspace">
+    <!-- 左側：互動控制與情境設定 -->
+    <aside class="panel" id="left-panel" aria-label="模擬參數控制區">
+        <div class="panel-header-bar">
+            <span class="panel-header-title">參數與情境控制</span>
+            <button type="button" class="btn-collapse" onclick="togglePanel('left')" aria-label="收合控制面板">收合</button>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">一鍵典型情境切換</div>
+            <div class="preset-group">
+                <button type="button" class="btn-preset active-normal" id="preset-normal" onclick="applyPreset('normal')">
+                    <span>1. 正常體溫恆定狀態</span>
+                    <span class="desc">調節中樞正常、排汗與散熱維持平衡</span>
+                </button>
+                <button type="button" class="btn-preset" id="preset-exhaustion" onclick="applyPreset('exhaustion')">
+                    <span>2. 熱衰竭 (Heat Exhaustion)</span>
+                    <span class="desc">大量流汗致水分鹽類流失、皮膚溼冷蒼白</span>
+                </button>
+                <button type="button" class="btn-preset" id="preset-stroke" onclick="applyPreset('stroke')">
+                    <span>3. 中暑 (Heat Stroke)</span>
+                    <span class="desc">體溫調節中樞失衡、無法流汗、乾熱潮紅</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">環境與生理參數調整</div>
+
+            <div class="control-item">
+                <div class="control-header">
+                    <label for="slider-temp">環境溫度</label>
+                    <span class="control-value" id="val-temp">28.0 °C</span>
+                </div>
+                <input type="range" id="slider-temp" min="25" max="45" step="0.5" value="28">
+            </div>
+
+            <div class="control-item">
+                <div class="control-header">
+                    <label for="slider-activity">活動強度（產熱速率）</label>
+                    <span class="control-value" id="val-activity">低度活動 (1.0x)</span>
+                </div>
+                <input type="range" id="slider-activity" min="1" max="5" step="0.5" value="1">
+            </div>
+
+            <div class="control-item">
+                <div class="control-header">
+                    <label for="slider-hydration">體內水分與鹽類存量</label>
+                    <span class="control-value" id="val-hydration">95 %</span>
+                </div>
+                <input type="range" id="slider-hydration" min="20" max="100" step="1" value="95">
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">下視丘體溫調節中樞狀態</div>
+            <div class="segmented-control" role="group" aria-label="體溫調節中樞狀態">
+                <button type="button" class="seg-btn active-ok" id="btn-cns-normal" onclick="setCnsState(true)">正常運作中</button>
+                <button type="button" class="seg-btn" id="btn-cns-fail" onclick="setCnsState(false)">失衡當機（中斷）</button>
+            </div>
+            <p style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">
+                當處於極端高溫過久，下視丘體溫調節中樞可能因過載而失衡，導致汗腺停止排汗、體熱無法排出。
+            </p>
+        </div>
+    </aside>
+
+    <!-- 中央：高解析度生理橫切面 Canvas -->
+    <section class="canvas-stage" id="canvas-container" aria-label="生理機制動態畫布">
+        <canvas id="simCanvas"></canvas>
+        <div class="canvas-expand-bar">
+            <button type="button" class="tool-btn hidden" id="expand-left-btn" onclick="togglePanel('left')">展開控制面板</button>
+            <button type="button" class="tool-btn hidden" id="expand-right-btn" onclick="togglePanel('right')">展開數據面板</button>
+        </div>
+        <div class="canvas-toolbar">
+            <button type="button" class="tool-btn active-toggle" id="btn-toggle-labels" onclick="toggleLabels()" title="切換畫布文字標註">標註：開</button>
+            <button type="button" class="tool-btn" onclick="adjustZoom(1.2)" title="放大檢視">放大 (+)</button>
+            <button type="button" class="tool-btn" onclick="adjustZoom(0.83)" title="縮小檢視">縮小 (-)</button>
+            <button type="button" class="tool-btn" onclick="resetView()" title="恢復預設視野">重置視角</button>
+        </div>
+        <div class="canvas-hint" id="canvas-hint">
+            操作提示：單指或滑鼠拖曳可平移畫面；雙指開合或滾輪可依游標/中心點自由縮放
+        </div>
+    </section>
+
+    <!-- 右側：即時生理數據與急救模擬 -->
+    <aside class="panel" id="right-panel" aria-label="生理數據與急救模擬區">
+        <div class="panel-header-bar">
+            <span class="panel-header-title">生理監測與急救處置</span>
+            <button type="button" class="btn-collapse" onclick="togglePanel('right')" aria-label="收合數據面板">收合</button>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">即時臨床診斷評估</div>
+            <div class="status-banner" id="diagnosis-banner">
+                <div class="status-label" id="diag-category">生理狀態：恆定維持</div>
+                <div class="status-main-text" id="diag-title">體溫調節正常</div>
+                <div class="status-sub-text" id="diag-desc">下視丘感測血液溫度穩定，皮膚微血管與汗腺協調運作，維持核心體溫在 36.8°C 左右。</div>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">關鍵生理指標監測</div>
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <span class="metric-name">核心體溫</span>
+                    <span class="metric-val" id="metric-core-temp">36.8 °C</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-name">排汗散熱速率</span>
+                    <span class="metric-val" id="metric-sweat-rate">正常基礎量</span>
+                </div>
+                <div class="metric-card full-width">
+                    <span class="metric-name">皮膚外觀與觸感特徵（考題判斷重點）</span>
+                    <span class="metric-val" id="metric-skin-state" style="font-size: 15px;">紅潤溫暖、微潤</span>
+                    <span class="metric-desc" id="metric-skin-detail">表皮微血管適度灌流，散熱順暢。</span>
+                </div>
+                <div class="metric-card full-width">
+                    <span class="metric-name">血液循環功能評估</span>
+                    <span class="metric-val" id="metric-circ-state" style="font-size: 15px;">循環血量充足、血壓穩定</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <div class="section-title">互動式急救處置模擬</div>
+            <div class="first-aid-grid">
+                <button type="button" class="btn-aid" id="aid-shade" onclick="toggleFirstAid('shade')">
+                    <span>1. 移至陰涼通風處</span>
+                    <span class="tag" id="tag-shade">點擊執行</span>
+                </button>
+                <button type="button" class="btn-aid" id="aid-hydrate" onclick="toggleFirstAid('hydrate')">
+                    <span>2. 補充水分與電解質（鹽分）</span>
+                    <span class="tag" id="tag-hydrate">點擊執行</span>
+                </button>
+                <button type="button" class="btn-aid" id="aid-cool" onclick="toggleFirstAid('cool')">
+                    <span>3. 物理降溫（擦拭、灑水、冰敷）</span>
+                    <span class="tag" id="tag-cool">點擊執行</span>
+                </button>
+            </div>
+
+            <div class="clinical-alert-box" id="stroke-warning">
+                <strong>【緊急醫療警告】中暑為致命急症！</strong><br>
+                患者體溫調節已失衡且可能意識不清，<strong>切勿強行灌水</strong>（易導致嗆咳或吸入性肺炎），必須立即啟動物理快速降溫並<strong>撥打 119 緊急送醫</strong>。
+            </div>
+
+            <div class="feedback-toast" id="aid-feedback">
+                請選擇上方急救處置項目，觀察患者體溫、水分與皮膚狀態的即時恢復變化。
+            </div>
+        </div>
+    </aside>
+</main>
+
+<script>
+/**
+ * 熱衰竭與中暑生理機制互動模擬器
+ * 架構設計：
+ * 1. State Management: 維護環境溫度、活動強度、水分鹽類存量、下視丘調節中樞狀態、核心體溫、急救狀態與標註顯示開關。
+ * 2. Physiological Engine: 依據真實生物學與課本定義計算體溫動態、汗腺分泌率、微血管管徑與血液灌流表現。
+ * 3. High-DPI Canvas Renderer: 繪製包含「下視丘與神經訊號傳導」、「核心體溫計與體液槽」、「皮膚橫切面微觀（汗腺、汗珠蒸發、微血管擴張/收縮）」的動態圖解。
+ * 4. Pointer Events Gesture Engine: 統一滑鼠與觸控事件，支援單指/左鍵平移、雙指中心點縮放與平移、滑鼠滾輪游標中心縮放。
+ */
+
+(function() {
+    const MIN_SCALE = 0.25;
+    const MAX_SCALE = 5.0;
+
+    // 系統狀態物件
+    const state = {
+        envTemp: 28.0,          // 環境溫度 (°C)
+        activity: 1.0,          // 活動強度 (1.0 ~ 5.0)
+        hydration: 95.0,        // 體內水分與鹽類存量 (%)
+        cnsIntact: true,        // 下視丘體溫調節中樞是否正常 (true: 正常, false: 失衡當機)
+        coreTemp: 36.8,         // 核心體溫 (°C)
+        sweatRate: 0.15,        // 排汗速率 (0 ~ 1)
+        vasodilation: 0.4,      // 皮膚微血管擴張程度 (0 ~ 1)
+        skinPerfusion: 0.8,     // 皮膚有效血流灌注 (影響蒼白或潮紅程度)
+        condition: 'normal',    // 'normal' | 'exhaustion' | 'stroke'
+        showLabels: true,       // 畫布輔助標註顯示開關
+
+        // 急救處置狀態
+        aid: {
+            shade: false,
+            hydrate: false,
+            cool: false
+        },
+
+        // 動畫時間與粒子系統
+        time: 0,
+        nervePulses: [],
+        sweatDrops: [],
+        evapParticles: [],
+        bloodCells: []
+    };
+
+    // 標準視口狀態管理
+    const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1
+    };
+
+    // 面板收合狀態
+    const panelState = {
+        leftCollapsed: false,
+        rightCollapsed: false
+    };
+
+    // DOM 參照快取
+    const workspace = document.getElementById('workspace');
+    const leftPanel = document.getElementById('left-panel');
+    const rightPanel = document.getElementById('right-panel');
+    const expandLeftBtn = document.getElementById('expand-left-btn');
+    const expandRightBtn = document.getElementById('expand-right-btn');
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+
+    const sliderTemp = document.getElementById('slider-temp');
+    const sliderActivity = document.getElementById('slider-activity');
+    const sliderHydration = document.getElementById('slider-hydration');
+
+    // 初始化粒子池
+    function initParticles() {
+        for (let i = 0; i < 6; i++) {
+            state.nervePulses.push({ progress: i / 6 });
+        }
+        for (let i = 0; i < 28; i++) {
+            state.bloodCells.push({
+                t: Math.random(),
+                offsetY: (Math.random() - 0.5) * 0.6,
+                speed: 0.25 + Math.random() * 0.15
+            });
+        }
+    }
+
+    // 響應式高解析度 Canvas 尺寸設定（DPR 上限為 2 兼顧清晰度與效能）
+    let logicalWidth = 800;
+    let logicalHeight = 600;
+
+    function resizeCanvas() {
+        const rect = container.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        logicalWidth = rect.width;
+        logicalHeight = rect.height;
+        canvas.width = Math.round(logicalWidth * dpr);
+        canvas.height = Math.round(logicalHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // 螢幕座標與世界座標轉換工具函式
+    function screenToWorld(sx, sy) {
+        return {
+            x: (sx - logicalWidth / 2 - viewport.x) / viewport.scale + logicalWidth / 2,
+            y: (sy - logicalHeight / 2 - viewport.y) / viewport.scale + logicalHeight / 2
+        };
+    }
+
+    function worldToScreen(wx, wy) {
+        return {
+            x: (wx - logicalWidth / 2) * viewport.scale + logicalWidth / 2 + viewport.x,
+            y: (wy - logicalHeight / 2) * viewport.scale + logicalHeight / 2 + viewport.y
+        };
+    }
+
+    // 以指定螢幕座標為基準縮放 (Zoom-to-Center)
+    function zoomAt(cx, cy, targetScale) {
+        const clamped = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
+        const worldBefore = screenToWorld(cx, cy);
+        viewport.scale = clamped;
+        const screenAfter = worldToScreen(worldBefore.x, worldBefore.y);
+        viewport.x += cx - screenAfter.x;
+        viewport.y += cy - screenAfter.y;
+    }
+
+    // 面板收合／展開控制
+    window.togglePanel = function(side) {
+        if (side === 'left') {
+            panelState.leftCollapsed = !panelState.leftCollapsed;
+            leftPanel.classList.toggle('collapsed', panelState.leftCollapsed);
+            workspace.classList.toggle('left-collapsed', panelState.leftCollapsed);
+            expandLeftBtn.classList.toggle('hidden', !panelState.leftCollapsed);
+        } else if (side === 'right') {
+            panelState.rightCollapsed = !panelState.rightCollapsed;
+            rightPanel.classList.toggle('collapsed', panelState.rightCollapsed);
+            workspace.classList.toggle('right-collapsed', panelState.rightCollapsed);
+            expandRightBtn.classList.toggle('hidden', !panelState.rightCollapsed);
+        }
+        // 等待版面過渡後重新量測畫布尺寸
+        requestAnimationFrame(resizeCanvas);
+        setTimeout(resizeCanvas, 220);
+    };
+
+    // 畫布標註顯示切換
+    window.toggleLabels = function() {
+        state.showLabels = !state.showLabels;
+        const btn = document.getElementById('btn-toggle-labels');
+        const hint = document.getElementById('canvas-hint');
+        btn.textContent = state.showLabels ? '標註：開' : '標註：關';
+        btn.classList.toggle('active-toggle', state.showLabels);
+        hint.classList.toggle('hidden', !state.showLabels);
+    };
+
+    // 滑桿事件綁定
+    sliderTemp.addEventListener('input', (e) => {
+        state.envTemp = parseFloat(e.target.value);
+        if (state.aid.shade && state.envTemp > 28) {
+            state.aid.shade = false;
+            updateAidButtonsUI();
+        }
+        clearPresetHighlight();
+    });
+
+    sliderActivity.addEventListener('input', (e) => {
+        state.activity = parseFloat(e.target.value);
+        clearPresetHighlight();
+    });
+
+    sliderHydration.addEventListener('input', (e) => {
+        state.hydration = parseFloat(e.target.value);
+        clearPresetHighlight();
+    });
+
+    function clearPresetHighlight() {
+        document.getElementById('preset-normal').className = 'btn-preset';
+        document.getElementById('preset-exhaustion').className = 'btn-preset';
+        document.getElementById('preset-stroke').className = 'btn-preset';
+    }
+
+    // 設定下視丘調節中樞狀態
+    window.setCnsState = function(isIntact) {
+        state.cnsIntact = isIntact;
+        const btnOk = document.getElementById('btn-cns-normal');
+        const btnFail = document.getElementById('btn-cns-fail');
+        if (isIntact) {
+            btnOk.className = 'seg-btn active-ok';
+            btnFail.className = 'seg-btn';
+        } else {
+            btnOk.className = 'seg-btn';
+            btnFail.className = 'seg-btn active-fail';
+        }
+        clearPresetHighlight();
+    };
+
+    // 一鍵套用典型教學情境
+    window.applyPreset = function(type) {
+        state.aid.shade = false;
+        state.aid.hydrate = false;
+        state.aid.cool = false;
+        updateAidButtonsUI();
+        clearPresetHighlight();
+
+        if (type === 'normal') {
+            state.envTemp = 27.5;
+            state.activity = 1.0;
+            state.hydration = 95;
+            state.coreTemp = 36.8;
+            setCnsState(true);
+            document.getElementById('preset-normal').classList.add('active-normal');
+            document.getElementById('aid-feedback').textContent = '目前為正常體溫恆定狀態：體內水分充足，下視丘正常微調排汗與微血管散熱。';
+        } else if (type === 'exhaustion') {
+            state.envTemp = 36.5;
+            state.activity = 4.0;
+            state.hydration = 46;
+            state.coreTemp = 38.4;
+            setCnsState(true);
+            document.getElementById('preset-exhaustion').classList.add('active-exhaustion');
+            document.getElementById('aid-feedback').textContent = '模擬熱衰竭：體溫調節仍在運作（大量流汗），但水分與鹽類嚴重流失，循環下降導致皮膚溼冷蒼白。';
+        } else if (type === 'stroke') {
+            state.envTemp = 41.0;
+            state.activity = 4.5;
+            state.hydration = 35;
+            state.coreTemp = 40.8;
+            setCnsState(false);
+            document.getElementById('preset-stroke').classList.add('active-stroke');
+            document.getElementById('aid-feedback').textContent = '模擬中暑：下視丘調節機制已失衡當機，汗腺停止排汗，體熱累積使皮膚乾熱潮紅、體溫飆破 40°C！';
+        }
+
+        syncSlidersFromState();
+    };
+
+    function syncSlidersFromState() {
+        sliderTemp.value = state.envTemp;
+        sliderActivity.value = state.activity;
+        sliderHydration.value = state.hydration;
+    }
+
+    // 互動式急救處置模擬
+    window.toggleFirstAid = function(action) {
+        if (action === 'shade') {
+            state.aid.shade = !state.aid.shade;
+            if (state.aid.shade) {
+                state.envTemp = Math.min(state.envTemp, 26.0);
+                state.activity = 1.0;
+                syncSlidersFromState();
+                document.getElementById('aid-feedback').textContent = '【處置生效】已將患者移至陰涼通風處並停止活動，環境熱負荷大幅降低。';
+            }
+        } else if (action === 'hydrate') {
+            if (state.condition === 'stroke' || !state.cnsIntact) {
+                document.getElementById('aid-feedback').innerHTML = '<strong style="color:#dc2626;">【危險操作阻擋】</strong>中暑患者體溫調節失衡且常伴隨意識不清，<strong>不可強行灌水</strong>！應優先進行外部物理降溫並立即送醫。';
+                return;
+            }
+            state.aid.hydrate = !state.aid.hydrate;
+            if (state.aid.hydrate) {
+                document.getElementById('aid-feedback').textContent = '【處置生效】持續補充含電解質（鹽分）的水分，體內循環血量正在逐步回升。';
+            }
+        } else if (action === 'cool') {
+            state.aid.cool = !state.aid.cool;
+            if (state.aid.cool) {
+                document.getElementById('aid-feedback').textContent = '【處置生效】啟動外部物理降溫（濕毛巾擦拭、灑水扇風、頸部腋下冰敷），強制帶走體表高熱。';
+            }
+        }
+        updateAidButtonsUI();
+    };
+
+    function updateAidButtonsUI() {
+        const actions = ['shade', 'hydrate', 'cool'];
+        actions.forEach(act => {
+            const btn = document.getElementById('aid-' + act);
+            const tag = document.getElementById('tag-' + act);
+            if (state.aid[act]) {
+                btn.classList.add('active-aid');
+                tag.textContent = '進行中';
+            } else {
+                btn.classList.remove('active-aid');
+                tag.textContent = '點擊執行';
+            }
+        });
+    }
+
+    // 防止雙擊誤觸放大
+    document.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+    }, { passive: false });
+
+    // ==================== 統一 Pointer Events 手勢引擎 ====================
+    const activePointers = new Map();
+    let lastPanPos = null;
+    let prevPinchDist = null;
+    let prevPinchMid = null;
+
+    function getLocalPos(clientX, clientY) {
+        const rect = container.getBoundingClientRect();
+        return {
+            x: clientX - rect.left,
+            y: clientY - rect.top
+        };
+    }
+
+    function clearAllPointers() {
+        activePointers.clear();
+        lastPanPos = null;
+        prevPinchDist = null;
+        prevPinchMid = null;
+    }
+
+    window.addEventListener('blur', clearAllPointers);
+
+    container.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.canvas-toolbar') || e.target.closest('.canvas-expand-bar')) return;
+        container.setPointerCapture(e.pointerId);
+        const pos = getLocalPos(e.clientX, e.clientY);
+        activePointers.set(e.pointerId, pos);
+
+        if (activePointers.size === 1) {
+            lastPanPos = pos;
+            prevPinchDist = null;
+            prevPinchMid = null;
+        } else if (activePointers.size === 2) {
+            const pts = Array.from(activePointers.values());
+            prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            prevPinchMid = {
+                x: (pts[0].x + pts[1].x) / 2,
+                y: (pts[0].y + pts[1].y) / 2
+            };
+            lastPanPos = null;
+        }
+    });
+
+    container.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        const pos = getLocalPos(e.clientX, e.clientY);
+        activePointers.set(e.pointerId, pos);
+
+        if (activePointers.size === 1 && lastPanPos) {
+            viewport.x += pos.x - lastPanPos.x;
+            viewport.y += pos.y - lastPanPos.y;
+            lastPanPos = pos;
+        } else if (activePointers.size === 2 && prevPinchDist && prevPinchMid) {
+            const pts = Array.from(activePointers.values());
+            const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            const curMid = {
+                x: (pts[0].x + pts[1].x) / 2,
+                y: (pts[0].y + pts[1].y) / 2
+            };
+
+            // 1. 兩指中心點平移
+            viewport.x += curMid.x - prevPinchMid.x;
+            viewport.y += curMid.y - prevPinchMid.y;
+
+            // 2. 以兩指中心點為基準進行縮放
+            if (prevPinchDist > 0) {
+                const factor = curDist / prevPinchDist;
+                zoomAt(curMid.x, curMid.y, viewport.scale * factor);
+            }
+
+            prevPinchDist = curDist;
+            prevPinchMid = curMid;
+        }
+    });
+
+    function removePointer(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+            prevPinchDist = null;
+            prevPinchMid = null;
+        }
+        if (activePointers.size === 1) {
+            const remaining = Array.from(activePointers.values())[0];
+            lastPanPos = { x: remaining.x, y: remaining.y };
+        } else {
+            lastPanPos = null;
+        }
+    }
+
+    container.addEventListener('pointerup', removePointer);
+    container.addEventListener('pointercancel', removePointer);
+
+    // 滑鼠滾輪縮放：以滑鼠游標所在世界座標為中心
+    container.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const pos = getLocalPos(e.clientX, e.clientY);
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        zoomAt(pos.x, pos.y, viewport.scale * factor);
+    }, { passive: false });
+
+    window.adjustZoom = function(factor) {
+        zoomAt(logicalWidth / 2, logicalHeight / 2, viewport.scale * factor);
+    };
+
+    window.resetView = function() {
+        viewport.scale = 1;
+        viewport.x = 0;
+        viewport.y = 0;
+    };
+
+    // ==================== 生理模擬核心運算迴圈 ====================
+    function update(dt) {
+        state.time += dt;
+
+        // 1. 急救補水效果
+        if (state.aid.hydrate && state.cnsIntact) {
+            state.hydration = Math.min(100, state.hydration + 6.5 * dt);
+            sliderHydration.value = Math.round(state.hydration);
+        }
+
+        // 2. 計算熱負荷與目標體溫
+        const heatGain = (state.envTemp - 27) * 0.08 + (state.activity - 1.0) * 0.45;
+        let coolingPower = 0;
+
+        if (state.cnsIntact) {
+            const thermalDemand = Math.max(0, (state.envTemp - 26) / 14 + (state.activity - 1) * 0.22);
+            const hydrationFactor = Math.max(0.15, state.hydration / 100);
+            const targetSweat = Math.min(1.0, thermalDemand * hydrationFactor);
+            state.sweatRate += (targetSweat - state.sweatRate) * Math.min(1, dt * 3);
+
+            if (state.sweatRate > 0.35 && !state.aid.hydrate) {
+                state.hydration = Math.max(20, state.hydration - state.sweatRate * 1.4 * dt);
+                sliderHydration.value = Math.round(state.hydration);
+            }
+
+            coolingPower = state.sweatRate * 1.65;
+        } else {
+            state.sweatRate += (0 - state.sweatRate) * Math.min(1, dt * 4);
+            coolingPower = 0.05;
+        }
+
+        if (state.aid.cool) {
+            coolingPower += 1.45;
+        }
+
+        const targetCoreTemp = state.cnsIntact
+            ? Math.max(36.6, Math.min(39.4, 36.8 + Math.max(0, heatGain - coolingPower * 0.75)))
+            : Math.max(36.8, Math.min(42.2, 36.8 + Math.max(0.2, heatGain + 2.8 - (state.aid.cool ? 2.4 : 0))));
+
+        state.coreTemp += (targetCoreTemp - state.coreTemp) * Math.min(1, dt * 0.65);
+
+        if (state.coreTemp >= 40.2 && state.cnsIntact) {
+            setCnsState(false);
+        }
+
+        // 3. 判斷當前病理分類
+        if (!state.cnsIntact || state.coreTemp >= 40.0) {
+            state.condition = 'stroke';
+        } else if (state.hydration < 68 || (state.sweatRate > 0.55 && state.hydration < 78)) {
+            state.condition = 'exhaustion';
+        } else {
+            state.condition = 'normal';
+        }
+
+        // 4. 皮膚微血管擴張與有效灌流
+        if (state.condition === 'stroke') {
+            state.vasodilation += (1.0 - state.vasodilation) * Math.min(1, dt * 3);
+            state.skinPerfusion += (1.0 - state.skinPerfusion) * Math.min(1, dt * 3);
+        } else if (state.condition === 'exhaustion') {
+            state.vasodilation += (0.35 - state.vasodilation) * Math.min(1, dt * 3);
+            state.skinPerfusion += (0.25 - state.skinPerfusion) * Math.min(1, dt * 3);
+        } else {
+            const normDil = 0.4 + Math.max(0, (state.envTemp - 26) * 0.025);
+            state.vasodilation += (normDil - state.vasodilation) * Math.min(1, dt * 3);
+            state.skinPerfusion += (0.78 - state.skinPerfusion) * Math.min(1, dt * 3);
+        }
+
+        // 5. 更新粒子動畫狀態
+        updateParticles(dt);
+
+        // 6. 更新右側 UI 數據面板
+        updateDashboardUI();
+    }
+
+    function updateParticles(dt) {
+        if (state.cnsIntact) {
+            const pulseSpeed = 0.4 + state.sweatRate * 0.9;
+            state.nervePulses.forEach(p => {
+                p.progress = (p.progress + pulseSpeed * dt) % 1;
+            });
+        }
+
+        const flowSpeed = state.condition === 'exhaustion' ? 0.14 : (state.condition === 'stroke' ? 0.52 : 0.32);
+        state.bloodCells.forEach(cell => {
+            cell.t = (cell.t + cell.speed * flowSpeed * dt * 2.5) % 1;
+        });
+
+        if (state.sweatRate > 0.12 && Math.random() < state.sweatRate * 14 * dt) {
+            const glandIdx = Math.floor(Math.random() * 3);
+            state.sweatDrops.push({
+                glandIdx: glandIdx,
+                yOffset: 0,
+                xDrift: (Math.random() - 0.5) * 8,
+                radius: 3.5 + state.sweatRate * 3.5,
+                alpha: 0.95,
+                phase: 'duct'
+            });
+        }
+
+        for (let i = state.sweatDrops.length - 1; i >= 0; i--) {
+            const drop = state.sweatDrops[i];
+            if (drop.phase === 'duct') {
+                drop.yOffset += (65 + state.sweatRate * 80) * dt;
+                if (drop.yOffset >= 95) {
+                    drop.phase = 'surface';
+                    drop.yOffset = 0;
+                }
+            } else {
+                drop.yOffset += 18 * dt;
+                drop.alpha -= 0.45 * dt;
+                if (Math.random() < 0.15) {
+                    state.evapParticles.push({
+                        glandIdx: drop.glandIdx,
+                        x: drop.xDrift,
+                        y: -8,
+                        vy: -25 - Math.random() * 15,
+                        alpha: 0.75
+                    });
+                }
+                if (drop.alpha <= 0) {
+                    state.sweatDrops.splice(i, 1);
+                }
+            }
+        }
+
+        for (let i = state.evapParticles.length - 1; i >= 0; i--) {
+            const ev = state.evapParticles[i];
+            ev.y += ev.vy * dt;
+            ev.alpha -= 0.8 * dt;
+            if (ev.alpha <= 0) {
+                state.evapParticles.splice(i, 1);
+            }
+        }
+    }
+
+    // 同步右側數據儀表板文字與樣式
+    function updateDashboardUI() {
+        document.getElementById('val-temp').textContent = state.envTemp.toFixed(1) + ' °C';
+
+        const actLabel = state.activity <= 1.5 ? '低度活動' : (state.activity <= 3.0 ? '中度運動' : '劇烈勞動/運動');
+        document.getElementById('val-activity').textContent = `${actLabel} (${state.activity.toFixed(1)}x)`;
+        document.getElementById('val-hydration').textContent = Math.round(state.hydration) + ' %';
+
+        document.getElementById('metric-core-temp').textContent = state.coreTemp.toFixed(1) + ' °C';
+
+        const banner = document.getElementById('diagnosis-banner');
+        const diagCategory = document.getElementById('diag-category');
+        const diagTitle = document.getElementById('diag-title');
+        const diagDesc = document.getElementById('diag-desc');
+        const sweatText = document.getElementById('metric-sweat-rate');
+        const skinState = document.getElementById('metric-skin-state');
+        const skinDetail = document.getElementById('metric-skin-detail');
+        const circState = document.getElementById('metric-circ-state');
+        const strokeWarn = document.getElementById('stroke-warning');
+
+        if (state.condition === 'stroke') {
+            banner.className = 'status-banner stroke';
+            diagCategory.textContent = '緊急危急狀態（重度熱傷害）';
+            diagTitle.textContent = '中暑 (Heat Stroke)';
+            diagTitle.style.color = '#991b1b';
+            diagDesc.textContent = '下視丘體溫調節機制失衡，汗腺停止排汗，體熱無法散失導致核心體溫急劇飆升！';
+
+            sweatText.textContent = '無法流汗（停止）';
+            sweatText.style.color = '#dc2626';
+
+            skinState.textContent = '熱、乾、潮紅';
+            skinState.style.color = '#dc2626';
+            skinDetail.textContent = '汗腺停止分泌且皮膚微血管極度擴張充血，摸起來乾燥發燙。';
+
+            circState.textContent = '高體溫引發中樞神經與器官受損風險';
+            circState.style.color = '#dc2626';
+
+            strokeWarn.classList.add('visible');
+        } else if (state.condition === 'exhaustion') {
+            banner.className = 'status-banner exhaustion';
+            diagCategory.textContent = '中度熱傷害警示';
+            diagTitle.textContent = '熱衰竭 (Heat Exhaustion)';
+            diagTitle.style.color = '#92400e';
+            diagDesc.textContent = '體溫調節機制仍在運作（大量流汗），但體內水分與鹽類大量流失，影響血液循環功能。';
+
+            sweatText.textContent = '大量流汗（劇烈）';
+            sweatText.style.color = '#d97706';
+
+            skinState.textContent = '溼冷、蒼白';
+            skinState.style.color = '#d97706';
+            skinDetail.textContent = '大量冷汗覆蓋表皮帶走熱量，且血容量不足使皮膚微血管灌流下降呈蒼白色。';
+
+            circState.textContent = '血容量下降、循環功能受影響（頭暈無力）';
+            circState.style.color = '#d97706';
+
+            strokeWarn.classList.remove('visible');
+        } else {
+            banner.className = 'status-banner';
+            diagCategory.textContent = '生理狀態：恆定維持';
+            diagTitle.textContent = '正常體溫恆定';
+            diagTitle.style.color = '#065f46';
+            diagDesc.textContent = '下視丘正常調節排汗與皮膚血流量，產熱與散熱達成動態平衡。';
+
+            sweatText.textContent = state.sweatRate > 0.35 ? '適度流汗散熱' : '正常基礎排汗';
+            sweatText.style.color = '#059669';
+
+            skinState.textContent = '紅潤、溫暖、微潤';
+            skinState.style.color = '#059669';
+            skinDetail.textContent = '皮膚微血管血流正常，汗水適度蒸發維持舒適體溫。';
+
+            circState.textContent = '循環血量充足、功能正常';
+            circState.style.color = '#0f172a';
+
+            strokeWarn.classList.remove('visible');
+        }
+    }
+
+    // ==================== Canvas 繪圖引擎 ====================
+    function drawRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+    }
+
+    function render() {
+        ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+
+        ctx.save();
+        ctx.translate(logicalWidth / 2 + viewport.x, logicalHeight / 2 + viewport.y);
+        ctx.scale(viewport.scale, viewport.scale);
+        ctx.translate(-logicalWidth / 2, -logicalHeight / 2);
+
+        const baseW = 900;
+        const baseH = 620;
+        const fitScale = Math.min((logicalWidth - 24) / baseW, (logicalHeight - 24) / baseH);
+        const offsetX = (logicalWidth - baseW * fitScale) / 2;
+        const offsetY = (logicalHeight - baseH * fitScale) / 2;
+
+        ctx.translate(offsetX, offsetY);
+        ctx.scale(fitScale, fitScale);
+
+        drawEnvironmentBackdrop(baseW, baseH);
+        drawHypothalamusModule(35, 35, 390, 215);
+        drawBodyCoreModule(35, 275, 390, 310);
+        drawNervePathway();
+        drawSkinCrossSectionModule(465, 35, 400, 550);
+
+        ctx.restore();
+    }
+
+    function drawEnvironmentBackdrop(w, h) {
+        const heatRatio = Math.max(0, Math.min(1, (state.envTemp - 25) / 20));
+        const r = Math.round(240 + heatRatio * 15);
+        const g = Math.round(249 - heatRatio * 24);
+        const b = Math.round(255 - heatRatio * 35);
+
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        drawRoundedRect(ctx, 10, 10, w - 20, h - 20, 16);
+        ctx.fill();
+
+        ctx.strokeStyle = heatRatio > 0.6 ? '#fca5a5' : '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (state.showLabels && state.envTemp >= 33) {
+            ctx.fillStyle = 'rgba(220, 38, 38, 0.12)';
+            drawRoundedRect(ctx, 465, 16, 400, 16, 8);
+            ctx.fill();
+            ctx.fillStyle = '#b91c1c';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`外部高溫環境熱負荷 (${state.envTemp.toFixed(1)}°C)`, 665, 28);
+        }
+    }
+
+    function drawHypothalamusModule(x, y, w, h) {
+        ctx.fillStyle = '#ffffff';
+        drawRoundedRect(ctx, x, y, w, h, 14);
+        ctx.fill();
+        ctx.strokeStyle = state.cnsIntact ? '#cbd5e1' : '#ef4444';
+        ctx.lineWidth = state.cnsIntact ? 1.5 : 2.5;
+        ctx.stroke();
+
+        if (state.showLabels) {
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 15px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('一、下視丘（體溫調節中樞）', x + 16, y + 28);
+        }
+
+        const cx = x + 115;
+        const cy = y + 122;
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 65, cy + 25);
+        ctx.bezierCurveTo(cx - 80, cy - 35, cx - 25, cy - 68, cx + 25, cy - 62);
+        ctx.bezierCurveTo(cx + 75, cy - 55, cx + 85, cy + 5, cx + 52, cy + 35);
+        ctx.bezierCurveTo(cx + 35, cy + 48, cx + 15, cy + 45, cx + 5, cy + 62);
+        ctx.lineTo(cx - 18, cy + 62);
+        ctx.bezierCurveTo(cx - 18, cy + 38, cx - 45, cy + 38, cx - 65, cy + 25);
+        ctx.closePath();
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 35, cy - 35);
+        ctx.quadraticCurveTo(cx - 10, cy - 20, cx - 20, cy - 5);
+        ctx.moveTo(cx + 15, cy - 42);
+        ctx.quadraticCurveTo(cx + 35, cy - 25, cx + 22, cy - 8);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const pulse = 0.5 + 0.5 * Math.sin(state.time * (state.cnsIntact ? 4 : 12));
+        const nodeColor = state.cnsIntact ? '#059669' : '#dc2626';
+
+        ctx.beginPath();
+        ctx.arc(cx - 2, cy + 12, 16 + pulse * 5, 0, Math.PI * 2);
+        ctx.fillStyle = state.cnsIntact ? 'rgba(5, 150, 105, 0.2)' : 'rgba(220, 38, 38, 0.28)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx - 2, cy + 12, 11, 0, Math.PI * 2);
+        ctx.fillStyle = nodeColor;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (state.showLabels) {
+            const infoX = x + 210;
+            ctx.fillStyle = nodeColor;
+            ctx.font = 'bold 14px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(state.cnsIntact ? '狀態：調節功能正常' : '狀態：調節機制失衡', infoX, y + 68);
+
+            ctx.fillStyle = '#334155';
+            ctx.font = '12.5px sans-serif';
+            if (state.cnsIntact) {
+                ctx.fillText('• 感測血液溫度變化', infoX, y + 96);
+                ctx.fillText('• 發出神經指令至汗腺', infoX, y + 118);
+                ctx.fillText('• 調控皮膚微血管口徑', infoX, y + 140);
+                ctx.fillStyle = '#059669';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.fillText('指令傳導：暢通無阻', infoX, y + 170);
+            } else {
+                ctx.fillText('• 長期高熱致中樞過載', infoX, y + 96);
+                ctx.fillText('• 無法發出排汗散熱指令', infoX, y + 118);
+                ctx.fillText('• 體溫失控持續向上飆升', infoX, y + 140);
+                ctx.fillStyle = '#dc2626';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.fillText('指令傳導：中斷當機！', infoX, y + 170);
+            }
+        }
+    }
+
+    function drawBodyCoreModule(x, y, w, h) {
+        ctx.fillStyle = '#ffffff';
+        drawRoundedRect(ctx, x, y, w, h, 14);
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (state.showLabels) {
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 15px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('二、核心體溫與體液（水分/鹽類）存量', x + 16, y + 28);
+        }
+
+        const thermX = x + 75;
+        const thermTop = y + 60;
+        const thermBottom = y + 235;
+        const tubeH = thermBottom - thermTop;
+
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        for (let t = 36; t <= 42; t++) {
+            const ratio = (t - 36) / 6;
+            const ty = thermBottom - ratio * tubeH;
+            ctx.strokeStyle = t >= 40 ? '#dc2626' : '#94a3b8';
+            ctx.lineWidth = t === 37 || t === 40 ? 2 : 1;
+            ctx.beginPath();
+            ctx.moveTo(thermX - 14, ty);
+            ctx.lineTo(thermX - 24, ty);
+            ctx.stroke();
+
+            if (state.showLabels) {
+                ctx.fillStyle = t >= 40 ? '#dc2626' : '#475569';
+                ctx.fillText(t + '°', thermX - 28, ty + 4);
+            }
+        }
+
+        ctx.fillStyle = '#f1f5f9';
+        drawRoundedRect(ctx, thermX - 9, thermTop - 6, 18, tubeH + 14, 9);
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        const tempRatio = Math.max(0.05, Math.min(1, (state.coreTemp - 36) / 6));
+        const fillH = tempRatio * tubeH;
+        const thermColor = state.coreTemp >= 40.0 ? '#dc2626' : (state.coreTemp >= 38.0 ? '#d97706' : '#059669');
+
+        ctx.fillStyle = thermColor;
+        ctx.fillRect(thermX - 5, thermBottom - fillH, 10, fillH + 8);
+
+        ctx.beginPath();
+        ctx.arc(thermX, thermBottom + 16, 18, 0, Math.PI * 2);
+        ctx.fillStyle = thermColor;
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (state.showLabels) {
+            ctx.textAlign = 'center';
+            ctx.fillStyle = thermColor;
+            ctx.font = 'bold 16px monospace';
+            ctx.fillText(state.coreTemp.toFixed(1) + ' °C', thermX, y + 286);
+        }
+
+        const tankX = x + 195;
+        const tankY = y + 60;
+        const tankW = 155;
+        const tankH = 185;
+
+        ctx.fillStyle = '#f8fafc';
+        drawRoundedRect(ctx, tankX, tankY, tankW, tankH, 10);
+        ctx.fill();
+
+        const hydRatio = state.hydration / 100;
+        const liquidH = tankH * hydRatio;
+        const liquidTop = tankY + tankH - liquidH;
+
+        ctx.save();
+        drawRoundedRect(ctx, tankX, tankY, tankW, tankH, 10);
+        ctx.clip();
+
+        ctx.beginPath();
+        ctx.moveTo(tankX, tankY + tankH);
+        for (let px = 0; px <= tankW; px += 5) {
+            const wave = Math.sin(px * 0.06 + state.time * 3.5) * 3;
+            ctx.lineTo(tankX + px, liquidTop + wave);
+        }
+        ctx.lineTo(tankX + tankW, tankY + tankH);
+        ctx.closePath();
+
+        ctx.fillStyle = state.hydration < 65 ? 'rgba(217, 119, 6, 0.32)' : 'rgba(2, 132, 199, 0.28)';
+        ctx.fill();
+
+        const saltCount = Math.round(hydRatio * 18);
+        ctx.fillStyle = state.hydration < 65 ? '#b45309' : '#0369a1';
+        for (let s = 0; s < saltCount; s++) {
+            const sx = tankX + 18 + ((s * 37) % (tankW - 36));
+            const sy = liquidTop + 14 + ((s * 29) % Math.max(15, liquidH - 22));
+            if (sy < tankY + tankH - 8) {
+                ctx.beginPath();
+                ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = state.hydration < 65 ? '#d97706' : '#0284c7';
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, tankX, tankY, tankW, tankH, 10);
+        ctx.stroke();
+
+        if (state.showLabels) {
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 14px sans-serif';
+            ctx.fillText('水分與鹽類存量', tankX + tankW / 2, tankY + 26);
+
+            ctx.font = 'bold 24px monospace';
+            ctx.fillStyle = state.hydration < 65 ? '#b45309' : '#0284c7';
+            ctx.fillText(Math.round(state.hydration) + '%', tankX + tankW / 2, tankY + 58);
+
+            ctx.font = '11.5px sans-serif';
+            ctx.fillStyle = '#475569';
+            if (state.hydration < 65) {
+                ctx.fillText('脫水且電解質嚴重流失', tankX + tankW / 2, tankY + tankH - 14);
+            } else {
+                ctx.fillText('體液與滲透壓維持平衡', tankX + tankW / 2, tankY + tankH - 14);
+            }
+
+            ctx.fillStyle = '#334155';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText('循環血量指標', tankX + tankW / 2, y + 286);
+        }
+    }
+
+    function drawNervePathway() {
+        const startX = 425;
+        const startY = 140;
+        const endX = 465;
+
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, startY);
+        ctx.strokeStyle = state.cnsIntact ? '#059669' : '#dc2626';
+        ctx.lineWidth = 4;
+        if (!state.cnsIntact) {
+            ctx.setLineDash([5, 5]);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (state.cnsIntact) {
+            state.nervePulses.forEach(p => {
+                const px = startX + (endX - startX) * p.progress;
+                ctx.beginPath();
+                ctx.arc(px, startY, 5, 0, Math.PI * 2);
+                ctx.fillStyle = '#10b981';
+                ctx.fill();
+            });
+        } else {
+            const midX = (startX + endX) / 2;
+            ctx.strokeStyle = '#dc2626';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(midX - 7, startY - 7);
+            ctx.lineTo(midX + 7, startY + 7);
+            ctx.moveTo(midX + 7, startY - 7);
+            ctx.lineTo(midX - 7, startY + 7);
+            ctx.stroke();
+        }
+    }
+
+    function drawSkinCrossSectionModule(x, y, w, h) {
+        ctx.fillStyle = '#ffffff';
+        drawRoundedRect(ctx, x, y, w, h, 14);
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (state.showLabels) {
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 15px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('三、皮膚組織橫切面（排汗與血管反應）', x + 16, y + 28);
+        }
+
+        let epidermisColor, dermisColor;
+        if (state.condition === 'stroke') {
+            epidermisColor = '#fca5a5';
+            dermisColor = '#fee2e2';
+        } else if (state.condition === 'exhaustion') {
+            epidermisColor = '#e2e8f0';
+            dermisColor = '#f1f5f9';
+        } else {
+            epidermisColor = '#fed7aa';
+            dermisColor = '#ffedd5';
+        }
+
+        const skinX = x + 22;
+        const skinW = w - 44;
+        const epiTop = y + 125;
+        const epiH = 38;
+        const dermisTop = epiTop + epiH;
+        const dermisH = 265;
+        const subTop = dermisTop + dermisH;
+        const subH = 85;
+
+        ctx.fillStyle = '#f8fafc';
+        drawRoundedRect(ctx, skinX, y + 48, skinW, 77, 8);
+        ctx.fill();
+
+        state.evapParticles.forEach(ev => {
+            const gx = skinX + 75 + ev.glandIdx * 105 + ev.x;
+            const gy = epiTop + ev.y;
+            ctx.beginPath();
+            ctx.arc(gx, gy, 4, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(14, 165, 233, ${ev.alpha * 0.45})`;
+            ctx.fill();
+        });
+
+        ctx.fillStyle = epidermisColor;
+        ctx.fillRect(skinX, epiTop, skinW, epiH);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(skinX, epiTop, skinW, epiH);
+
+        ctx.fillStyle = dermisColor;
+        ctx.fillRect(skinX, dermisTop, skinW, dermisH);
+        ctx.strokeRect(skinX, dermisTop, skinW, dermisH);
+
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(skinX, subTop, skinW, subH);
+        ctx.strokeRect(skinX, subTop, skinW, subH);
+
+        if (state.showLabels) {
+            ctx.fillStyle = '#334155';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('表皮層', skinX + skinW - 8, epiTop + 23);
+            ctx.fillText('真皮層', skinX + skinW - 8, dermisTop + 24);
+            ctx.fillText('皮下組織', skinX + skinW - 8, subTop + 24);
+        }
+
+        drawCapillaryBed(skinX, dermisTop + 175, skinW);
+
+        const glandPositions = [skinX + 75, skinX + 180, skinX + 285];
+        glandPositions.forEach((gx, idx) => {
+            drawSweatGland(gx, epiTop, dermisTop + 115, idx);
+        });
+
+        if (state.condition === 'exhaustion') {
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+            ctx.fillRect(skinX, epiTop - 4, skinW, 8);
+            if (state.showLabels) {
+                ctx.fillStyle = '#0369a1';
+                ctx.font = 'bold 12.5px sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('表皮特徵：大量冷汗覆蓋、溼冷蒼白', skinX + 10, y + 68);
+            }
+        } else if (state.condition === 'stroke') {
+            ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+            ctx.lineWidth = 2;
+            for (let wIdx = 0; wIdx < 4; wIdx++) {
+                const wx = skinX + 45 + wIdx * 78;
+                const wy = epiTop - 16 - Math.sin(state.time * 5 + wIdx) * 4;
+                ctx.beginPath();
+                ctx.moveTo(wx, wy);
+                ctx.quadraticCurveTo(wx - 6, wy - 10, wx, wy - 20);
+                ctx.quadraticCurveTo(wx + 6, wy - 30, wx, wy - 40);
+                ctx.stroke();
+            }
+            if (state.showLabels) {
+                ctx.fillStyle = '#dc2626';
+                ctx.font = 'bold 12.5px sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('表皮特徵：汗腺停擺無法流汗、乾熱潮紅', skinX + 10, y + 68);
+            }
+        } else if (state.showLabels) {
+            ctx.fillStyle = '#059669';
+            ctx.font = 'bold 12.5px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('表皮特徵：正常排汗蒸發、紅潤溫暖', skinX + 10, y + 68);
+        }
+    }
+
+    function drawSweatGland(gx, epiTop, coilY, glandIdx) {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(gx, epiTop);
+        ctx.lineTo(gx, coilY - 12);
+        ctx.stroke();
+
+        ctx.strokeStyle = state.sweatRate > 0.12 ? '#bae6fd' : '#e2e8f0';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(gx, coilY, 15, 0, Math.PI * 2);
+        ctx.fillStyle = state.sweatRate > 0.4 ? '#38bdf8' : (state.sweatRate > 0.1 ? '#7dd3fc' : '#cbd5e1');
+        ctx.fill();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(gx, coilY, 8, 0.2, Math.PI * 1.7);
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        state.sweatDrops.forEach(drop => {
+            if (drop.glandIdx !== glandIdx) return;
+            ctx.beginPath();
+            if (drop.phase === 'duct') {
+                const dy = coilY - 12 - drop.yOffset;
+                ctx.arc(gx, dy, 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#0284c7';
+                ctx.fill();
+            } else {
+                const sx = gx + drop.xDrift;
+                const sy = epiTop - 3 + drop.yOffset * 0.25;
+                ctx.arc(sx, sy, drop.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(14, 165, 233, ${drop.alpha})`;
+                ctx.fill();
+                ctx.strokeStyle = `rgba(255, 255, 255, ${drop.alpha * 0.8})`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        });
+
+        if (state.showLabels && glandIdx === 0) {
+            ctx.fillStyle = '#0369a1';
+            ctx.font = 'bold 11.5px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('汗腺', gx, coilY + 28);
+        }
+    }
+
+    function drawCapillaryBed(skinX, vesselY, skinW) {
+        const startX = skinX + 12;
+        const endX = skinX + skinW - 12;
+        const lumenWidth = 8 + state.vasodilation * 14;
+
+        function traceVesselPath() {
+            ctx.beginPath();
+            ctx.moveTo(startX, vesselY);
+            ctx.bezierCurveTo(startX + 90, vesselY - 22, startX + 160, vesselY + 22, startX + 240, vesselY);
+            ctx.bezierCurveTo(startX + 280, vesselY - 12, endX - 30, vesselY + 10, endX, vesselY);
+        }
+
+        traceVesselPath();
+        ctx.strokeStyle = state.condition === 'stroke' ? '#991b1b' : '#b91c1c';
+        ctx.lineWidth = lumenWidth + 4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        traceVesselPath();
+        ctx.strokeStyle = state.condition === 'exhaustion' ? '#fecaca' : '#ef4444';
+        ctx.lineWidth = lumenWidth;
+        ctx.stroke();
+
+        const visibleCells = Math.round(state.bloodCells.length * (0.35 + state.skinPerfusion * 0.65));
+        for (let i = 0; i < visibleCells; i++) {
+            const cell = state.bloodCells[i];
+            const t = cell.t;
+            const cx = startX + (endX - startX) * t;
+            const cy = vesselY + Math.sin(t * Math.PI * 2.2) * -12 + cell.offsetY * (lumenWidth * 0.45);
+
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, 4.5, 2.8, 0, 0, Math.PI * 2);
+            ctx.fillStyle = state.condition === 'stroke' ? '#fef08a' : '#ffffff';
+            ctx.globalAlpha = 0.75;
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+
+        if (state.showLabels) {
+            ctx.textAlign = 'left';
+            ctx.font = 'bold 12px sans-serif';
+            if (state.condition === 'stroke') {
+                ctx.fillStyle = '#991b1b';
+                ctx.fillText('皮膚微血管：極度擴張充血（皮膚乾熱潮紅）', startX + 4, vesselY + 34);
+            } else if (state.condition === 'exhaustion') {
+                ctx.fillStyle = '#92400e';
+                ctx.fillText('皮膚微血管：血容量下降、灌流減少（皮膚蒼白）', startX + 4, vesselY + 34);
+            } else {
+                ctx.fillStyle = '#334155';
+                ctx.fillText('皮膚微血管：適度擴張與正常血液灌流', startX + 4, vesselY + 34);
+            }
+        }
+    }
+
+    // 主動畫迴圈
+    let lastTimestamp = 0;
+    function mainLoop(timestamp) {
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+        lastTimestamp = timestamp;
+
+        update(dt);
+        render();
+
+        requestAnimationFrame(mainLoop);
+    }
+
+    window.addEventListener('load', () => {
+        resizeCanvas();
+        initParticles();
+        applyPreset('normal');
+        requestAnimationFrame(mainLoop);
+    });
+})();
+</script>
+</body>
+</html>
