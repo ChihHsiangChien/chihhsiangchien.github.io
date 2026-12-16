@@ -1,0 +1,3153 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>人體恆定性與器官系統協調互動模擬</title>
+  <style>
+    :root {
+      --bg-deep: #07101c;
+      --bg-panel: rgba(11, 21, 37, 0.88);
+      --bg-panel-solid: #0d192c;
+      --bg-card: rgba(20, 34, 58, 0.72);
+      --border-subtle: rgba(148, 163, 184, 0.22);
+      --border-highlight: rgba(56, 189, 248, 0.55);
+      --text-primary: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent-cyan: #38bdf8;
+      --accent-emerald: #34d399;
+      --accent-amber: #fbbf24;
+      --accent-coral: #fb7185;
+      --accent-violet: #a78bfa;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #mainCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    #mainCanvas.panning {
+      cursor: grabbing;
+    }
+
+    #mainCanvas.hover-node {
+      cursor: pointer;
+    }
+
+    /* Top HUD Bar */
+    .hud-top {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 30;
+      flex-wrap: wrap;
+    }
+
+    .glass-box {
+      pointer-events: auto;
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .title-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      max-width: min(620px, calc(100vw - 24px));
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-icon svg {
+      width: 22px;
+      height: 22px;
+      stroke: var(--accent-cyan);
+    }
+
+    .title-texts {
+      min-width: 0;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .title-row h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+    }
+
+    .state-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: var(--accent-emerald);
+      transition: background 0.25s, color 0.25s, border-color 0.25s;
+    }
+
+    .state-badge .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .state-badge.exercising {
+      background: rgba(251, 191, 36, 0.16);
+      border-color: rgba(251, 191, 36, 0.5);
+      color: var(--accent-amber);
+    }
+
+    .state-badge.recovering {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: var(--accent-cyan);
+    }
+
+    .state-badge.warning {
+      background: rgba(251, 113, 133, 0.2);
+      border-color: rgba(251, 113, 133, 0.6);
+      color: var(--accent-coral);
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      flex-wrap: wrap;
+    }
+
+    /* Universal Accessible Button >= 44x44px */
+    .btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s, color 0.18s, transform 0.1s;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .btn:hover {
+      background: rgba(51, 65, 85, 0.85);
+      color: #ffffff;
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent-cyan);
+      color: #ffffff;
+    }
+
+    .btn.btn-reset-view {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+    }
+
+    .btn.btn-reset-view:hover {
+      background: rgba(52, 211, 153, 0.28);
+      color: #ffffff;
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .zoom-readout {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      padding: 0 6px;
+      min-width: 48px;
+      text-align: center;
+    }
+
+    /* Floating Side Panels */
+    .side-panel {
+      position: absolute;
+      top: calc(76px + var(--safe-top));
+      width: min(326px, calc(100vw - 24px));
+      max-height: calc(100dvh - 92px - var(--safe-top) - var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      z-index: 25;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s;
+    }
+
+    .panel-left {
+      left: calc(12px + var(--safe-left));
+    }
+
+    .panel-right {
+      right: calc(12px + var(--safe-right));
+      width: min(350px, calc(100vw - 24px));
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px 6px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      min-height: 50px;
+      gap: 8px;
+    }
+
+    .panel-collapsed .panel-header {
+      border-bottom-color: transparent;
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .panel-title svg {
+      width: 17px;
+      height: 17px;
+      stroke: var(--accent-cyan);
+      flex-shrink: 0;
+    }
+
+    .collapse-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: rgba(30, 41, 59, 0.5);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    .collapse-btn:hover {
+      background: rgba(51, 65, 85, 0.8);
+      color: #ffffff;
+    }
+
+    .collapse-btn svg {
+      width: 16px;
+      height: 16px;
+      transition: transform 0.25s;
+    }
+
+    .panel-collapsed .collapse-btn svg {
+      transform: rotate(180deg);
+    }
+
+    .panel-body {
+      padding: 12px 14px 14px;
+      overflow-y: auto;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-collapsed .panel-body {
+      display: none;
+    }
+
+    .panel-collapsed {
+      width: auto;
+      max-width: calc(100vw - 24px);
+    }
+
+    /* Section Styling inside Panels */
+    .ctrl-group {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .group-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .group-label strong {
+      color: var(--accent-cyan);
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .preset-btn {
+      min-height: 46px;
+      padding: 6px 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.6);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      transition: all 0.18s;
+    }
+
+    .preset-btn span.sub {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .preset-btn:hover {
+      background: rgba(51, 65, 85, 0.82);
+      color: #ffffff;
+    }
+
+    .preset-btn.active-rest {
+      background: rgba(52, 211, 153, 0.2);
+      border-color: var(--accent-emerald);
+      color: #ecfdf5;
+    }
+
+    .preset-btn.active-walk {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent-cyan);
+      color: #f0f9ff;
+    }
+
+    .preset-btn.active-run {
+      background: rgba(251, 113, 133, 0.22);
+      border-color: var(--accent-coral);
+      color: #fff1f2;
+    }
+
+    /* Accessible Range Slider >= 44px tall hitbox */
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 4px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 44px;
+      background: transparent;
+      cursor: pointer;
+      margin: 0 8px;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981 0%, #38bdf8 45%, #fbbf24 75%, #fb7185 100%);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 3px solid #0ea5e9;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      margin-top: -9px;
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981 0%, #38bdf8 45%, #fbbf24 75%, #fb7185 100%);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 3px solid #0ea5e9;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Toggle List Buttons >= 44px */
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .toggle-row {
+      min-height: 44px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(20, 32, 54, 0.65);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.18s, border-color 0.18s;
+    }
+
+    .toggle-row:hover {
+      background: rgba(36, 52, 82, 0.8);
+    }
+
+    .toggle-row.active {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.13);
+      color: #f8fafc;
+    }
+
+    .toggle-row.warn-active {
+      border-color: rgba(251, 113, 133, 0.65);
+      background: rgba(251, 113, 133, 0.18);
+      color: #ffe4e6;
+    }
+
+    .switch-pill {
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(100, 116, 139, 0.5);
+      position: relative;
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+
+    .switch-pill::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f8fafc;
+      transition: transform 0.2s;
+    }
+
+    .toggle-row.active .switch-pill {
+      background: #0ea5e9;
+    }
+
+    .toggle-row.warn-active .switch-pill {
+      background: #f43f5e;
+    }
+
+    .toggle-row.active .switch-pill::after,
+    .toggle-row.warn-active .switch-pill::after {
+      transform: translateX(16px);
+    }
+
+    /* Live Metrics Cards */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .metric-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .metric-head {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .metric-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .metric-val {
+      font-size: 17px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #f8fafc;
+    }
+
+    .metric-val small {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 3px;
+    }
+
+    .metric-base {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Trend Chart Box */
+    .chart-box {
+      background: rgba(9, 17, 30, 0.82);
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .legend-btn {
+      min-height: 44px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.55);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .legend-btn.active {
+      color: #f8fafc;
+      border-color: rgba(148, 163, 184, 0.48);
+      background: rgba(51, 65, 85, 0.72);
+    }
+
+    #chartCanvas {
+      width: 100%;
+      height: 132px;
+      display: block;
+      border-radius: 7px;
+    }
+
+    /* Textbook Dynamic Passage Highlight Box */
+    .textbook-box {
+      background: rgba(15, 27, 46, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.62;
+      color: var(--text-secondary);
+    }
+
+    .textbook-box .tb-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tb-seg {
+      transition: background 0.25s, color 0.25s;
+      border-radius: 4px;
+      padding: 1px 2px;
+    }
+
+    .tb-seg.underline-red {
+      border-bottom: 2px solid #f43f5e;
+      color: #f8fafc;
+      font-weight: 700;
+    }
+
+    .tb-seg.hl-active {
+      background: rgba(251, 191, 36, 0.22);
+      color: #fef3c7;
+      font-weight: 600;
+    }
+
+    .tb-seg.hl-rest {
+      background: rgba(52, 211, 153, 0.22);
+      color: #d1fae5;
+      font-weight: 600;
+    }
+
+    /* Organ Detail Bottom Card */
+    .organ-card {
+      position: absolute;
+      bottom: calc(14px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(560px, calc(100vw - 24px));
+      padding: 12px 16px;
+      z-index: 26;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .organ-card.visible {
+      display: flex;
+    }
+
+    .organ-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .organ-card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .organ-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.18);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+
+    .organ-card-desc {
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .organ-card-live {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-emerald);
+      background: rgba(15, 23, 42, 0.65);
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Warning Banner when Compensation Disabled */
+    .imbalance-banner {
+      position: absolute;
+      top: calc(76px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(520px, calc(100vw - 24px));
+      padding: 10px 14px;
+      z-index: 28;
+      background: rgba(69, 10, 26, 0.92);
+      border: 1px solid rgba(251, 113, 133, 0.75);
+      border-radius: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+    }
+
+    .imbalance-banner.visible {
+      display: flex;
+    }
+
+    .imbalance-text {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #ffe4e6;
+    }
+
+    .imbalance-text strong {
+      color: #fda4af;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    /* Challenge Overlay Drawer */
+    .quiz-panel {
+      position: absolute;
+      bottom: calc(14px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(620px, calc(100vw - 24px));
+      max-height: calc(100dvh - 100px - var(--safe-top) - var(--safe-bottom));
+      overflow-y: auto;
+      touch-action: pan-y;
+      padding: 14px 16px;
+      z-index: 29;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .quiz-panel.visible {
+      display: flex;
+    }
+
+    .quiz-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .quiz-step {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      letter-spacing: 0.04em;
+    }
+
+    .quiz-question {
+      font-size: 14.5px;
+      font-weight: 700;
+      line-height: 1.5;
+      color: #f8fafc;
+    }
+
+    .quiz-options {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 7px;
+    }
+
+    .quiz-opt {
+      min-height: 46px;
+      padding: 9px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(24, 38, 64, 0.78);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.16s, border-color 0.16s;
+    }
+
+    .quiz-opt:hover:not(:disabled) {
+      background: rgba(42, 62, 98, 0.9);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .quiz-opt.correct {
+      background: rgba(16, 185, 129, 0.25);
+      border-color: #34d399;
+      color: #ecfdf5;
+    }
+
+    .quiz-opt.wrong {
+      background: rgba(244, 63, 94, 0.22);
+      border-color: #fb7185;
+      color: #ffe4e6;
+    }
+
+    .quiz-feedback {
+      font-size: 12.5px;
+      line-height: 1.55;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      display: none;
+    }
+
+    .quiz-feedback.visible {
+      display: block;
+    }
+
+    .quiz-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    @media (max-width: 900px) {
+      .side-panel {
+        top: calc(122px + var(--safe-top));
+        max-height: calc(100dvh - 138px - var(--safe-top) - var(--safe-bottom));
+      }
+      .imbalance-banner {
+        top: calc(122px + var(--safe-top));
+      }
+    }
+
+    @media (max-width: 600px) {
+      .title-bar {
+        padding: 7px 10px;
+      }
+      .title-row h1 {
+        font-size: 13.5px;
+      }
+      .subtitle {
+        display: none;
+      }
+      .side-panel {
+        top: calc(112px + var(--safe-top));
+        max-height: calc(100dvh - 126px - var(--safe-top) - var(--safe-bottom));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas" aria-label="人體神經與內分泌協調各器官系統維持恆定互動畫布"></canvas>
+
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="title-bar glass-box">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+          </svg>
+        </div>
+        <div class="title-texts">
+          <div class="title-row">
+            <h1>人體恆定性與器官系統協調</h1>
+            <span id="phaseBadge" class="state-badge">
+              <span class="pulse-dot"></span>
+              <span id="phaseText">平靜恆定態</span>
+            </span>
+          </div>
+          <p class="subtitle">神經與內分泌系統協調消化、循環、呼吸、泌尿與骨骼肌共同維持體內恆定（可拖曳平移、雙指或滾輪縮放、點擊器官）</p>
+        </div>
+      </div>
+
+      <div class="top-actions glass-box" role="toolbar" aria-label="模式與視角工具列">
+        <button type="button" id="modeSimBtn" class="btn active" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 7v5l3 3"></path>
+          </svg>
+          <span>動態模擬</span>
+        </button>
+        <button type="button" id="modeQuizBtn" class="btn" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+          <span>課文探究</span>
+        </button>
+        <button type="button" id="soundToggleBtn" class="btn" aria-pressed="false" title="切換心搏與提示音效">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path id="soundWavePath" d="M15.54 8.46a5 5 0 0 1 0 7.07" style="opacity:0.3"></path>
+          </svg>
+          <span id="soundBtnLabel">音效關</span>
+        </button>
+        <button type="button" id="resetViewBtn" class="btn btn-reset-view" title="將畫布平滑恢復至預設位置與 1.0 倍率">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>重置視角</span>
+        </button>
+        <span id="zoomReadout" class="zoom-readout">100%</span>
+      </div>
+    </header>
+
+    <!-- Imbalance Alert Banner for Compensation Inquiry -->
+    <div id="imbalanceBanner" class="imbalance-banner" role="status" aria-live="polite">
+      <div class="imbalance-text">
+        <strong id="imbalanceTitle">恆定失衡警示</strong>
+        <span id="imbalanceDesc">當運動耗氧與產碳增加卻缺乏系統協調加速時，體內氧氣不足且二氧化碳大量累積。</span>
+      </div>
+      <button type="button" id="restoreNormalBtn" class="btn active">恢復正常協調</button>
+    </div>
+
+    <!-- Left Floating Control Panel -->
+    <aside id="leftPanel" class="side-panel panel-left glass-box" aria-label="生理狀態與圖層控制面板">
+      <div class="panel-header">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span>活動強度與協調控制</span>
+        </div>
+        <button type="button" id="collapseLeftBtn" class="collapse-btn" aria-expanded="true">
+          <span class="collapse-label">收合</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="panel-body">
+        <div class="ctrl-group">
+          <div class="group-label">
+            <span>課文情境切換</span>
+            <strong id="activityStateLabel">平靜休息 (0%)</strong>
+          </div>
+          <div class="preset-grid">
+            <button type="button" id="presetRestBtn" class="preset-btn active-rest">
+              <span>平靜休息</span>
+              <span class="sub">恢復恆定值</span>
+            </button>
+            <button type="button" id="presetWalkBtn" class="preset-btn">
+              <span>輕度活動</span>
+              <span class="sub">溫和調節</span>
+            </button>
+            <button type="button" id="presetRunBtn" class="preset-btn">
+              <span>劇烈運動</span>
+              <span class="sub">耗氧產碳劇增</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="group-label">
+            <label for="intensitySlider">連續運動強度調整</label>
+            <strong id="o2DemandReadout">耗氧需求 1.0x</strong>
+          </div>
+          <div class="slider-wrap">
+            <input type="range" id="intensitySlider" min="0" max="100" value="0" step="1" aria-label="運動強度百分比">
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="group-label">
+            <span>反證實驗：為何需要加快循環與呼吸？</span>
+          </div>
+          <div class="toggle-list">
+            <button type="button" id="lockCircBtn" class="toggle-row" aria-pressed="false">
+              <span>限制循環不加快（鎖定平靜脈搏血壓）</span>
+              <span class="switch-pill"></span>
+            </button>
+            <button type="button" id="lockRespBtn" class="toggle-row" aria-pressed="false">
+              <span>限制呼吸不加快（鎖定平靜呼吸速率）</span>
+              <span class="switch-pill"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="group-label">
+            <span>畫布標註與視覺圖層開關</span>
+          </div>
+          <div class="toggle-list">
+            <button type="button" id="toggleLabelsBtn" class="toggle-row active" aria-pressed="true">
+              <span>器官名稱與即時生理數值標註</span>
+              <span class="switch-pill"></span>
+            </button>
+            <button type="button" id="toggleGasBtn" class="toggle-row active" aria-pressed="true">
+              <span>氣體粒子輸送（O2 與 CO2）</span>
+              <span class="switch-pill"></span>
+            </button>
+            <button type="button" id="toggleSignalBtn" class="toggle-row active" aria-pressed="true">
+              <span>神經衝動與內分泌激素訊號</span>
+              <span class="switch-pill"></span>
+            </button>
+            <button type="button" id="toggleGridBtn" class="toggle-row active" aria-pressed="true">
+              <span>背景空間座標網格</span>
+              <span class="switch-pill"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Floating Data & Textbook Panel -->
+    <aside id="rightPanel" class="side-panel panel-right glass-box" aria-label="即時生理數據與課文對照面板">
+      <div class="panel-header">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>生理恆定監測與課文對照</span>
+        </div>
+        <button type="button" id="collapseRightBtn" class="collapse-btn" aria-expanded="true">
+          <span class="collapse-label">收合</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="panel-body">
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-head">
+              <span>呼吸次數</span>
+              <span class="metric-dot" style="background:#38bdf8"></span>
+            </div>
+            <div class="metric-val"><span id="valResp">15</span><small>次/分</small></div>
+            <div class="metric-base">恆定值：約 15 次/分</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-head">
+              <span>脈搏次數</span>
+              <span class="metric-dot" style="background:#fb7185"></span>
+            </div>
+            <div class="metric-val"><span id="valPulse">72</span><small>次/分</small></div>
+            <div class="metric-base">恆定值：約 72 次/分</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-head">
+              <span>動脈血壓</span>
+              <span class="metric-dot" style="background:#fbbf24"></span>
+            </div>
+            <div class="metric-val"><span id="valBp">120/80</span><small>mmHg</small></div>
+            <div class="metric-base">恆定值：120/80 mmHg</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-head">
+              <span>血中 CO2 / 組織 O2</span>
+              <span class="metric-dot" style="background:#a78bfa"></span>
+            </div>
+            <div class="metric-val"><span id="valGas">40 / 98%</span></div>
+            <div class="metric-base">恆定：CO2 40 ｜ O2 98%</div>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <div class="group-label">
+            <span>即時變化趨勢（綠帶為恆定基準範圍）</span>
+          </div>
+          <canvas id="chartCanvas" width="320" height="132" aria-label="呼吸、脈搏、血壓與二氧化碳即時趨勢曲線圖"></canvas>
+          <div class="chart-legend" role="group" aria-label="趨勢曲線顯示開關">
+            <button type="button" class="legend-btn active" data-series="resp">
+              <span class="metric-dot" style="background:#38bdf8"></span>呼吸
+            </button>
+            <button type="button" class="legend-btn active" data-series="pulse">
+              <span class="metric-dot" style="background:#fb7185"></span>脈搏
+            </button>
+            <button type="button" class="legend-btn active" data-series="bp">
+              <span class="metric-dot" style="background:#fbbf24"></span>血壓
+            </button>
+            <button type="button" class="legend-btn active" data-series="co2">
+              <span class="metric-dot" style="background:#a78bfa"></span>血中 CO2
+            </button>
+          </div>
+        </div>
+
+        <div class="textbook-box">
+          <div class="tb-title">
+            <span>課文原理即時對應</span>
+            <span id="tbPhaseHint">平靜恆定</span>
+          </div>
+          <p>
+            人可經由<span id="tbSegCoord" class="tb-seg underline-red">神經和內分泌兩器官系統</span>，協調全身的<span id="tbSegOrgans" class="tb-seg">消化、循環、呼吸和泌尿等其他器官系統共同作用，以維持人體的恆定性</span>。
+            例如<span id="tbSegEx" class="tb-seg">人體在劇烈運動後，呼吸和脈搏次數都加快，這是因為體內需要的氧氣量增加，並需要排除因運動所產生的大量二氧化碳，因此血液循環變快、血壓上升，以加速氣體的輸送；呼吸變快，以提升氣體交換的速率</span>。
+            <span id="tbSegRest" class="tb-seg hl-rest">休息一段時間後，呼吸、脈搏次數和血壓又恢復恆定值，則是因為體內氧氣需求量和二氧化碳產生量都恢復正常</span>。
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Organ Node Inspection Card -->
+    <section id="organCard" class="organ-card glass-box" aria-live="polite">
+      <div class="organ-card-header">
+        <div class="organ-card-title">
+          <span id="organCardName">神經系統</span>
+          <span id="organCardRole" class="organ-tag">協調控制中樞</span>
+        </div>
+        <button type="button" id="closeOrganCardBtn" class="btn" aria-label="關閉器官說明">關閉</button>
+      </div>
+      <p id="organCardDesc" class="organ-card-desc"></p>
+      <div id="organCardLive" class="organ-card-live"></div>
+    </section>
+
+    <!-- Textbook Guided Challenge Drawer -->
+    <section id="quizPanel" class="quiz-panel glass-box" aria-label="課文因果觀念挑戰">
+      <div class="quiz-header">
+        <span id="quizStepText" class="quiz-step">課文因果探究 1 / 4</span>
+        <button type="button" id="closeQuizBtn" class="btn">返回自由模擬</button>
+      </div>
+      <div id="quizQuestionText" class="quiz-question"></div>
+      <div id="quizOptionsBox" class="quiz-options"></div>
+      <div id="quizFeedbackBox" class="quiz-feedback"></div>
+      <div class="quiz-footer">
+        <span id="quizScoreText" style="font-size:12.5px;color:var(--text-muted);font-weight:600;">答對題數：0 / 4</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="quizResetBtn" class="btn">重新作答</button>
+          <button type="button" id="quizNextBtn" class="btn active" style="display:none;">下一題</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // ==========================================
+      // 1. DOM References & Canvas Setup
+      // ==========================================
+      const canvas = document.getElementById("mainCanvas");
+      const ctx = canvas.getContext("2d");
+      const chartCanvas = document.getElementById("chartCanvas");
+      const chartCtx = chartCanvas.getContext("2d");
+
+      const phaseBadge = document.getElementById("phaseBadge");
+      const phaseText = document.getElementById("phaseText");
+      const zoomReadout = document.getElementById("zoomReadout");
+
+      const leftPanel = document.getElementById("leftPanel");
+      const rightPanel = document.getElementById("rightPanel");
+      const collapseLeftBtn = document.getElementById("collapseLeftBtn");
+      const collapseRightBtn = document.getElementById("collapseRightBtn");
+
+      const presetRestBtn = document.getElementById("presetRestBtn");
+      const presetWalkBtn = document.getElementById("presetWalkBtn");
+      const presetRunBtn = document.getElementById("presetRunBtn");
+      const intensitySlider = document.getElementById("intensitySlider");
+      const activityStateLabel = document.getElementById("activityStateLabel");
+      const o2DemandReadout = document.getElementById("o2DemandReadout");
+
+      const lockCircBtn = document.getElementById("lockCircBtn");
+      const lockRespBtn = document.getElementById("lockRespBtn");
+      const imbalanceBanner = document.getElementById("imbalanceBanner");
+      const imbalanceTitle = document.getElementById("imbalanceTitle");
+      const imbalanceDesc = document.getElementById("imbalanceDesc");
+      const restoreNormalBtn = document.getElementById("restoreNormalBtn");
+
+      const toggleLabelsBtn = document.getElementById("toggleLabelsBtn");
+      const toggleGasBtn = document.getElementById("toggleGasBtn");
+      const toggleSignalBtn = document.getElementById("toggleSignalBtn");
+      const toggleGridBtn = document.getElementById("toggleGridBtn");
+
+      const valResp = document.getElementById("valResp");
+      const valPulse = document.getElementById("valPulse");
+      const valBp = document.getElementById("valBp");
+      const valGas = document.getElementById("valGas");
+
+      const tbPhaseHint = document.getElementById("tbPhaseHint");
+      const tbSegEx = document.getElementById("tbSegEx");
+      const tbSegRest = document.getElementById("tbSegRest");
+
+      const organCard = document.getElementById("organCard");
+      const organCardName = document.getElementById("organCardName");
+      const organCardRole = document.getElementById("organCardRole");
+      const organCardDesc = document.getElementById("organCardDesc");
+      const organCardLive = document.getElementById("organCardLive");
+      const closeOrganCardBtn = document.getElementById("closeOrganCardBtn");
+
+      const modeSimBtn = document.getElementById("modeSimBtn");
+      const modeQuizBtn = document.getElementById("modeQuizBtn");
+      const soundToggleBtn = document.getElementById("soundToggleBtn");
+      const soundBtnLabel = document.getElementById("soundBtnLabel");
+      const soundWavePath = document.getElementById("soundWavePath");
+      const resetViewBtn = document.getElementById("resetViewBtn");
+
+      const quizPanel = document.getElementById("quizPanel");
+      const closeQuizBtn = document.getElementById("closeQuizBtn");
+      const quizStepText = document.getElementById("quizStepText");
+      const quizQuestionText = document.getElementById("quizQuestionText");
+      const quizOptionsBox = document.getElementById("quizOptionsBox");
+      const quizFeedbackBox = document.getElementById("quizFeedbackBox");
+      const quizScoreText = document.getElementById("quizScoreText");
+      const quizResetBtn = document.getElementById("quizResetBtn");
+      const quizNextBtn = document.getElementById("quizNextBtn");
+
+      // ==========================================
+      // 2. Viewport Transform & Pointer State
+      // ==========================================
+      const WORLD_DESIGN_W = 1040;
+      const WORLD_DESIGN_H = 680;
+
+      const viewport = {
+        x: 0,
+        y: 0,
+        scale: 1.0,
+        minScale: 0.35,
+        maxScale: 3.5
+      };
+
+      const resetAnim = {
+        active: false,
+        targetX: 0,
+        targetY: 0,
+        targetScale: 1.0
+      };
+
+      let screenW = window.innerWidth;
+      let screenH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let baseFitScale = 1.0;
+
+      const activePointers = new Map();
+      let pointerDownInfo = null;
+      let lastPinchDist = 0;
+      let lastPinchMid = null;
+      let hoveredNodeId = null;
+      let selectedNodeId = null;
+
+      function computeBaseFitScale() {
+        const leftOpen = !leftPanel.classList.contains("panel-collapsed");
+        const rightOpen = !rightPanel.classList.contains("panel-collapsed");
+        let availW = screenW - 32;
+        if (screenW >= 1100) {
+          if (leftOpen) availW -= 330;
+          if (rightOpen) availW -= 355;
+        }
+        const availH = screenH - 100;
+        baseFitScale = Math.max(0.32, Math.min(availW / WORLD_DESIGN_W, availH / WORLD_DESIGN_H, 1.35));
+      }
+
+      function getScreenCenterOffset() {
+        let offsetX = 0;
+        if (screenW >= 1100) {
+          const leftOpen = !leftPanel.classList.contains("panel-collapsed");
+          const rightOpen = !rightPanel.classList.contains("panel-collapsed");
+          if (leftOpen && !rightOpen) offsetX = 155;
+          else if (!leftOpen && rightOpen) offsetX = -165;
+          else if (leftOpen && rightOpen) offsetX = -10;
+        }
+        return {
+          cx: screenW * 0.5 + offsetX,
+          cy: screenH * 0.5 + 24
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        const { cx, cy } = getScreenCenterOffset();
+        const eff = baseFitScale * viewport.scale;
+        return {
+          x: cx + viewport.x + wx * eff,
+          y: cy + viewport.y + wy * eff
+        };
+      }
+
+      function screenToWorld(sx, sy) {
+        const { cx, cy } = getScreenCenterOffset();
+        const eff = baseFitScale * viewport.scale;
+        return {
+          x: (sx - cx - viewport.x) / eff,
+          y: (sy - cy - viewport.y) / eff
+        };
+      }
+
+      function updateZoomReadout() {
+        zoomReadout.textContent = Math.round(viewport.scale * 100) + "%";
+      }
+
+      function resetViewportSmooth() {
+        resetAnim.targetX = 0;
+        resetAnim.targetY = 0;
+        resetAnim.targetScale = 1.0;
+        resetAnim.active = true;
+      }
+
+      // ==========================================
+      // 3. Web Audio API Synthesizer (Zero External Files)
+      // ==========================================
+      let audioCtx = null;
+      let soundEnabled = false;
+
+      function unlockAudio() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(function () {});
+        }
+      }
+
+      function playHeartbeatTone(intensityNorm) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        const baseFreq = 58 + intensityNorm * 22;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.09);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.08 + intensityNorm * 0.05, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      }
+
+      function playUiFeedbackTone(isPositive) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        if (isPositive) {
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.08);
+        } else {
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.linearRampToValueAtTime(185, now + 0.16);
+        }
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.23);
+      }
+
+      // ==========================================
+      // 4. Physiological Model & Organ System Graph
+      // ==========================================
+      const layers = {
+        labels: true,
+        gas: true,
+        signals: true,
+        grid: true
+      };
+
+      const chartVisibility = {
+        resp: true,
+        pulse: true,
+        bp: true,
+        co2: true
+      };
+
+      const phys = {
+        exerciseTarget: 0.0,      // 0.0 ~ 1.0
+        muscleActivity: 0.0,      // smoothed muscle workload
+        o2DemandRatio: 1.0,       // 1.0x at rest -> 5.8x max
+        co2ProdRatio: 1.0,        // 1.0x at rest -> 6.0x max
+        bloodCo2: 40.0,           // mmHg (baseline 40.0)
+        tissueO2: 98.0,           // % (baseline 98.0%)
+        neuralDrive: 0.18,        // 0 ~ 1
+        hormoneLevel: 0.12,       // 0 ~ 1 (adrenaline / endocrine drive)
+        respRate: 15.0,           // breaths/min (baseline 15)
+        heartRate: 72.0,          // beats/min (baseline 72)
+        sysBp: 120.0,             // mmHg (baseline 120)
+        diaBp: 80.0,              // mmHg (baseline 80)
+        circFlowRatio: 1.0,
+        gasExchangeRatio: 1.0,
+        digestiveFlowPct: 25,     // % cardiac output to digestive tract
+        muscleFlowPct: 20,        // % cardiac output to skeletal muscle
+        lockCirculation: false,
+        lockRespiration: false,
+        wasExercising: false,
+        heartPhase: 0,
+        breathPhase: 0,
+        musclePhase: 0,
+        simTime: 0
+      };
+
+      const organNodes = [
+        {
+          id: "nervous",
+          name: "神經系統",
+          role: "快速協調中樞",
+          x: -235,
+          y: -232,
+          rx: 98,
+          ry: 54,
+          color: "#38bdf8",
+          desc: "腦幹具有呼吸與心血管調節中樞，能偵測血液中二氧化碳濃度上升與運動需求，透過自律神經快速傳遞神經衝動，即時加快心搏、提升血壓並加速呼吸運動。",
+          getLiveText: function () {
+            const hz = Math.round(12 + phys.neuralDrive * 68);
+            return "目前神經調控活性：" + hz + " Hz ｜ 偵測血中 CO2 (" + phys.bloodCo2.toFixed(1) + " mmHg) 並向心、肺與腺體發送衝動";
+          }
+        },
+        {
+          id: "endocrine",
+          name: "內分泌系統",
+          role: "激素協同調控",
+          x: 235,
+          y: -232,
+          rx: 98,
+          ry: 54,
+          color: "#f472b6",
+          desc: "腎上腺等內分泌腺受神經刺激後分泌腎上腺素等激素，經血液循環運送至全身，協同強化心搏加速、血壓上升、支氣管擴張，並促進肝糖分解以供應肌肉能量。",
+          getLiveText: function () {
+            const fold = (1 + phys.hormoneLevel * 4.2).toFixed(1);
+            return "目前血中腎上腺素指標：" + fold + " 倍基準值 ｜ 經血液循環持續強化心肺與代謝反應";
+          }
+        },
+        {
+          id: "respiratory",
+          name: "呼吸系統",
+          role: "肺泡氣體交換",
+          x: 0,
+          y: -84,
+          rx: 112,
+          ry: 62,
+          color: "#38bdf8",
+          desc: "負責肺泡與微血管之間的氣體交換（吸入氧氣、排出二氧化碳）。劇烈運動時呼吸次數與深度皆增加，以提升氣體交換速率；休息後隨氣體需求恢復正常而回到恆定值。",
+          getLiveText: function () {
+            return "呼吸次數：" + Math.round(phys.respRate) + " 次/分 ｜ 氣體交換速率：" + phys.gasExchangeRatio.toFixed(2) + " 倍平靜基準";
+          }
+        },
+        {
+          id: "circulatory",
+          name: "循環系統",
+          role: "血液與氣體輸送",
+          x: 0,
+          y: 78,
+          rx: 116,
+          ry: 64,
+          color: "#fb7185",
+          desc: "心臟搏動推動血液於全身血管循環。劇烈運動時脈搏次數加快、血壓上升，能加速將氧氣與養分輸送至肌肉細胞，並迅速將運動產生的大量二氧化碳運往肺部排除。",
+          getLiveText: function () {
+            return "脈搏：" + Math.round(phys.heartRate) + " 次/分 ｜ 血壓：" + Math.round(phys.sysBp) + "/" + Math.round(phys.diaBp) + " mmHg ｜ 輸送速率：" + phys.circFlowRatio.toFixed(2) + "x";
+          }
+        },
+        {
+          id: "digestive",
+          name: "消化系統",
+          role: "養分吸收與供應",
+          x: -345,
+          y: 78,
+          rx: 102,
+          ry: 58,
+          color: "#34d399",
+          desc: "負責消化食物並吸收葡萄糖等養分進入血液，提供全身細胞呼吸作用所需能量。劇烈運動時自律神經會暫時減少消化道血流，優先將血液分配給骨骼肌；休息時恢復消化吸收。",
+          getLiveText: function () {
+            return "血液養分供應穩定 ｜ 目前分配心輸出量比例：約 " + Math.round(phys.digestiveFlowPct) + "%（運動時血流優先導向骨骼肌）";
+          }
+        },
+        {
+          id: "urinary",
+          name: "泌尿系統",
+          role: "廢物排除與水分恆定",
+          x: 345,
+          y: 78,
+          rx: 102,
+          ry: 58,
+          color: "#fbbf24",
+          desc: "腎臟過濾血液以排除尿素等含氮廢物，並與內分泌激素協同調節水分與礦物質再吸收。運動流汗與血壓變化時，泌尿系統調整尿液生成量，共同維持體液與血壓恆定。",
+          getLiveText: function () {
+            const adhState = phys.muscleActivity > 0.45 ? "水分再吸收增強（保留體液）" : "正常過濾與水分平衡調節";
+            return "腎臟恆定狀態：" + adhState;
+          }
+        },
+        {
+          id: "muscle",
+          name: "骨骼肌與全身組織",
+          role: "耗氧與產生二氧化碳",
+          x: 0,
+          y: 244,
+          rx: 130,
+          ry: 56,
+          color: "#a78bfa",
+          desc: "運動時骨骼肌劇烈收縮，細胞呼吸作用大幅增強，體內需要的氧氣量增加，並產生大量二氧化碳釋入血液；停止運動休息一段時間後，氧氣需求量與二氧化碳產生量恢復正常。",
+          getLiveText: function () {
+            return "氧氣需求量：" + phys.o2DemandRatio.toFixed(1) + " 倍 ｜ 二氧化碳產生量：" + phys.co2ProdRatio.toFixed(1) + " 倍 ｜ 組織氧飽和：" + Math.round(phys.tissueO2) + "%";
+          }
+        }
+      ];
+
+      function getNodeById(id) {
+        for (let i = 0; i < organNodes.length; i++) {
+          if (organNodes[i].id === id) return organNodes[i];
+        }
+        return null;
+      }
+
+      // ==========================================
+      // 5. Particle Systems (Blood/Gas, Neural, Hormone)
+      // ==========================================
+      // Closed circulation routes made of cubic Bezier segments
+      const vesselRoutes = [
+        // 0: Heart -> Lungs (Pulmonary Artery, CO2-rich)
+        {
+          type: "co2",
+          p0: { x: -34, y: 26 },
+          p1: { x: -95, y: -10 },
+          p2: { x: -95, y: -45 },
+          p3: { x: -42, y: -62 }
+        },
+        // 1: Lungs -> Heart (Pulmonary Vein, O2-rich)
+        {
+          type: "o2",
+          p0: { x: 42, y: -62 },
+          p1: { x: 95, y: -45 },
+          p2: { x: 95, y: -10 },
+          p3: { x: 34, y: 26 }
+        },
+        // 2: Heart -> Muscle (Systemic Artery, O2-rich)
+        {
+          type: "o2",
+          p0: { x: 36, y: 125 },
+          p1: { x: 96, y: 165 },
+          p2: { x: 96, y: 205 },
+          p3: { x: 48, y: 225 }
+        },
+        // 3: Muscle -> Heart (Systemic Vein, CO2-rich)
+        {
+          type: "co2",
+          p0: { x: -48, y: 225 },
+          p1: { x: -96, y: 205 },
+          p2: { x: -96, y: 165 },
+          p3: { x: -36, y: 125 }
+        },
+        // 4: Heart -> Digestive (O2-rich)
+        {
+          type: "o2",
+          p0: { x: -112, y: 62 },
+          p1: { x: -175, y: 42 },
+          p2: { x: -210, y: 42 },
+          p3: { x: -245, y: 62 }
+        },
+        // 5: Digestive -> Heart (Nutrient + Venous)
+        {
+          type: "nutrient",
+          p0: { x: -245, y: 95 },
+          p1: { x: -210, y: 116 },
+          p2: { x: -175, y: 116 },
+          p3: { x: -112, y: 95 }
+        },
+        // 6: Heart -> Urinary (Arterial)
+        {
+          type: "o2",
+          p0: { x: 112, y: 62 },
+          p1: { x: 175, y: 42 },
+          p2: { x: 210, y: 42 },
+          p3: { x: 245, y: 62 }
+        },
+        // 7: Urinary -> Heart (Filtered Venous)
+        {
+          type: "clean",
+          p0: { x: 245, y: 95 },
+          p1: { x: 210, y: 116 },
+          p2: { x: 175, y: 116 },
+          p3: { x: 112, y: 95 }
+        }
+      ];
+
+      const neuralRoutes = [
+        // Brain -> Respiratory
+        {
+          p0: { x: -160, y: -195 },
+          p1: { x: -95, y: -165 },
+          p2: { x: -65, y: -140 },
+          p3: { x: -35, y: -125 }
+        },
+        // Brain -> Heart
+        {
+          p0: { x: -195, y: -180 },
+          p1: { x: -170, y: -70 },
+          p2: { x: -145, y: 0 },
+          p3: { x: -85, y: 45 }
+        },
+        // Brain -> Endocrine
+        {
+          p0: { x: -137, y: -232 },
+          p1: { x: -50, y: -255 },
+          p2: { x: 50, y: -255 },
+          p3: { x: 137, y: -232 }
+        },
+        // Brain -> Digestive autonomic
+        {
+          p0: { x: -255, y: -178 },
+          p1: { x: -315, y: -110 },
+          p2: { x: -345, y: -35 },
+          p3: { x: -345, y: 20 }
+        }
+      ];
+
+      const hormoneRoutes = [
+        // Endocrine -> Heart/Bloodstream
+        {
+          p0: { x: 195, y: -180 },
+          p1: { x: 175, y: -70 },
+          p2: { x: 145, y: 0 },
+          p3: { x: 85, y: 45 }
+        },
+        // Endocrine -> Respiratory bronchi
+        {
+          p0: { x: 160, y: -195 },
+          p1: { x: 95, y: -165 },
+          p2: { x: 65, y: -140 },
+          p3: { x: 35, y: -125 }
+        },
+        // Endocrine -> Urinary/Fluid regulation
+        {
+          p0: { x: 265, y: -178 },
+          p1: { x: 320, y: -110 },
+          p2: { x: 345, y: -35 },
+          p3: { x: 345, y: 20 }
+        }
+      ];
+
+      function evalBezier(route, t) {
+        const u = 1 - t;
+        const tt = t * t;
+        const uu = u * u;
+        const uuu = uu * u;
+        const ttt = tt * t;
+        return {
+          x: uuu * route.p0.x + 3 * uu * t * route.p1.x + 3 * u * tt * route.p2.x + ttt * route.p3.x,
+          y: uuu * route.p0.y + 3 * uu * t * route.p1.y + 3 * u * tt * route.p2.y + ttt * route.p3.y
+        };
+      }
+
+      const gasParticles = [];
+      for (let r = 0; r < vesselRoutes.length; r++) {
+        const count = r < 4 ? 7 : 4;
+        for (let k = 0; k < count; k++) {
+          gasParticles.push({
+            routeIndex: r,
+            t: k / count,
+            offset: (k % 2 === 0 ? 1 : -1) * 3.2
+          });
+        }
+      }
+
+      // Alveolar external air exchange particles (inhale O2 / exhale CO2)
+      const airParticles = [];
+      for (let i = 0; i < 12; i++) {
+        airParticles.push({
+          isO2: i % 2 === 0,
+          progress: (i / 12),
+          lane: (i % 3) - 1
+        });
+      }
+
+      const neuralPulses = [];
+      for (let r = 0; r < neuralRoutes.length; r++) {
+        for (let k = 0; k < 3; k++) {
+          neuralPulses.push({
+            routeIndex: r,
+            t: k / 3
+          });
+        }
+      }
+
+      const hormoneParticles = [];
+      for (let r = 0; r < hormoneRoutes.length; r++) {
+        for (let k = 0; k < 3; k++) {
+          hormoneParticles.push({
+            routeIndex: r,
+            t: k / 3
+          });
+        }
+      }
+
+      // Time-series history buffer (sampled every 0.25s, max 160 samples = 40s window)
+      const chartHistory = [];
+      let chartSampleTimer = 0;
+
+      function recordChartSample() {
+        chartHistory.push({
+          resp: phys.respRate,
+          pulse: phys.heartRate,
+          bp: phys.sysBp,
+          co2: phys.bloodCo2
+        });
+        if (chartHistory.length > 160) {
+          chartHistory.shift();
+        }
+      }
+
+      // Pre-fill initial baseline history
+      for (let i = 0; i < 60; i++) {
+        recordChartSample();
+      }
+
+      // ==========================================
+      // 6. Simulation Logic Update (Separated from Render)
+      // ==========================================
+      let lastDomSync = 0;
+
+      function update(dt) {
+        phys.simTime += dt;
+
+        // Smooth viewport reset animation
+        if (resetAnim.active) {
+          const factor = 1 - Math.exp(-dt * 12);
+          viewport.x += (resetAnim.targetX - viewport.x) * factor;
+          viewport.y += (resetAnim.targetY - viewport.y) * factor;
+          viewport.scale += (resetAnim.targetScale - viewport.scale) * factor;
+          if (
+            Math.abs(viewport.x - resetAnim.targetX) < 0.4 &&
+            Math.abs(viewport.y - resetAnim.targetY) < 0.4 &&
+            Math.abs(viewport.scale - resetAnim.targetScale) < 0.003
+          ) {
+            viewport.x = resetAnim.targetX;
+            viewport.y = resetAnim.targetY;
+            viewport.scale = resetAnim.targetScale;
+            resetAnim.active = false;
+          }
+          updateZoomReadout();
+        }
+
+        // 1. Muscle metabolic response to exercise intensity
+        const metabTau = phys.exerciseTarget > phys.muscleActivity ? 0.55 : 0.95;
+        phys.muscleActivity += (phys.exerciseTarget - phys.muscleActivity) * (1 - Math.exp(-dt / metabTau));
+        if (phys.muscleActivity > 0.20) {
+          phys.wasExercising = true;
+        }
+
+        phys.o2DemandRatio = 1.0 + phys.muscleActivity * 4.8;
+        phys.co2ProdRatio = 1.0 + phys.muscleActivity * 5.0;
+
+        // 2. Effective gas clearance & delivery capacity from Circulation & Respiration
+        phys.circFlowRatio = (phys.heartRate / 72.0) * (0.55 + 0.45 * (phys.sysBp / 120.0));
+        phys.gasExchangeRatio = (phys.respRate / 15.0) * (1.0 + 0.45 * Math.max(0, (phys.respRate - 15.0) / 25.0));
+
+        // Coupled transport + exchange capacity (both are required to transport and exchange gases!)
+        const coupledClearance = (2.25 * phys.circFlowRatio * phys.gasExchangeRatio) / (phys.circFlowRatio + phys.gasExchangeRatio + 0.15);
+
+        // 3. Blood CO2 and Tissue O2 dynamics
+        const netCo2Balance = phys.co2ProdRatio - coupledClearance * 1.48;
+        const targetCo2 = Math.max(38.0, Math.min(68.0, 40.0 + Math.max(-0.5, netCo2Balance) * 3.6 + phys.muscleActivity * 5.5));
+        phys.bloodCo2 += (targetCo2 - phys.bloodCo2) * (1 - Math.exp(-dt / 1.3));
+
+        const supplyVsDemand = (coupledClearance * 1.68) / Math.max(1.0, phys.o2DemandRatio);
+        const targetO2 = SupplyToSaturation(supplyVsDemand, phys.muscleActivity);
+        phys.tissueO2 += (targetO2 - phys.tissueO2) * (1 - Math.exp(-dt / 1.3));
+
+        // 4. Nervous & Endocrine Coordination Signals (Central motor command + CO2/O2 feedback)
+        const co2Error = Math.max(0, (phys.bloodCo2 - 40.0) / 13.0);
+        const o2Deficit = Math.max(0, (97.0 - phys.tissueO2) / 16.0);
+        const targetNeural = Math.min(1.0, 0.16 + phys.exerciseTarget * 0.54 + phys.muscleActivity * 0.20 + co2Error * 0.45 + o2Deficit * 0.35);
+        const targetHormone = Math.min(1.0, 0.12 + phys.exerciseTarget * 0.50 + phys.muscleActivity * 0.28 + co2Error * 0.32);
+
+        phys.neuralDrive += (targetNeural - phys.neuralDrive) * (1 - Math.exp(-dt / 0.35));
+        const hormoneTau = targetHormone > phys.hormoneLevel ? 0.85 : 1.8;
+        phys.hormoneLevel += (targetHormone - phys.hormoneLevel) * (1 - Math.exp(-dt / hormoneTau));
+
+        const coordDrive = Math.min(1.0, Math.max(0, (phys.neuralDrive - 0.16) * 0.62 + (phys.hormoneLevel - 0.12) * 0.58));
+
+        // 5. Target Organ Responses (Circulation, Respiration, Blood Flow Distribution)
+        const targetHr = phys.lockCirculation ? 72.0 : Math.min(174, 72.0 + coordDrive * 98.0);
+        const targetSysBp = phys.lockCirculation ? 120.0 : Math.min(170, 120.0 + coordDrive * 48.0);
+        const targetDiaBp = phys.lockCirculation ? 80.0 : Math.min(95, 80.0 + coordDrive * 13.0);
+        const targetResp = phys.lockRespiration ? 15.0 : Math.min(43, 15.0 + coordDrive * 27.0);
+
+        const circTau = targetHr > phys.heartRate ? 0.85 : 2.3;
+        const respTau = targetResp > phys.respRate ? 0.95 : 2.5;
+
+        phys.heartRate += (targetHr - phys.heartRate) * (1 - Math.exp(-dt / circTau));
+        phys.sysBp += (targetSysBp - phys.sysBp) * (1 - Math.exp(-dt / circTau));
+        phys.diaBp += (targetDiaBp - phys.diaBp) * (1 - Math.exp(-dt / circTau));
+        phys.respRate += (targetResp - phys.respRate) * (1 - Math.exp(-dt / respTau));
+
+        phys.digestiveFlowPct = 25 - phys.muscleActivity * 16;
+        phys.muscleFlowPct = 20 + phys.muscleActivity * 52;
+
+        // Clear recovery flag once returned to resting homeostatic band
+        if (phys.exerciseTarget < 0.02 && Math.abs(phys.heartRate - 72) < 2.2 && Math.abs(phys.respRate - 15) < 1.0) {
+          phys.wasExercising = false;
+        }
+
+        // 6. Organ Animation Phases & Heartbeat Audio Trigger
+        const prevHeartCycles = Math.floor(phys.heartPhase);
+        phys.heartPhase += (phys.heartRate / 60.0) * dt;
+        if (Math.floor(phys.heartPhase) > prevHeartCycles) {
+          playHeartbeatTone(Math.min(1, (phys.heartRate - 72) / 95));
+        }
+
+        phys.breathPhase += (phys.respRate / 60.0) * dt * Math.PI * 2;
+        phys.musclePhase += (1.2 + phys.muscleActivity * 7.5) * dt * Math.PI * 2;
+
+        // 7. Advance Particle Positions
+        const bloodSpeed = 0.22 * phys.circFlowRatio;
+        for (let i = 0; i < gasParticles.length; i++) {
+          const p = gasParticles[i];
+          let routeMult = 1.0;
+          // Digestive blood flow slows slightly during heavy exercise redistribution
+          if (p.routeIndex === 4 || p.routeIndex === 5) {
+            routeMult = 0.65 + (phys.digestiveFlowPct / 25) * 0.35;
+          } else if (p.routeIndex === 2 || p.routeIndex === 3) {
+            routeMult = 0.85 + phys.muscleActivity * 0.65;
+          }
+          p.t = (p.t + bloodSpeed * routeMult * dt) % 1.0;
+        }
+
+        const airSpeed = 0.35 * (phys.respRate / 15.0);
+        for (let i = 0; i < airParticles.length; i++) {
+          airParticles[i].progress = (airParticles[i].progress + airSpeed * dt) % 1.0;
+        }
+
+        const neuralSpeed = 0.55 + phys.neuralDrive * 1.45;
+        for (let i = 0; i < neuralPulses.length; i++) {
+          neuralPulses[i].t = (neuralPulses[i].t + neuralSpeed * dt) % 1.0;
+        }
+
+        const hormoneSpeed = 0.28 + phys.hormoneLevel * 0.85;
+        for (let i = 0; i < hormoneParticles.length; i++) {
+          hormoneParticles[i].t = (hormoneParticles[i].t + hormoneSpeed * dt) % 1.0;
+        }
+
+        // 8. Chart Sampling & Periodic DOM Readout Sync
+        chartSampleTimer += dt;
+        if (chartSampleTimer >= 0.25) {
+          chartSampleTimer = 0;
+          recordChartSample();
+          renderChart();
+        }
+
+        lastDomSync += dt;
+        if (lastDomSync >= 0.12) {
+          lastDomSync = 0;
+          syncHudReadouts();
+        }
+      }
+
+      function SupplyToSaturation(ratio, activity) {
+        if (ratio >= 0.96) {
+          return 98.0 - activity * 1.6;
+        }
+        return Math.max(72.0, 98.0 - (0.96 - ratio) * 34.0);
+      }
+
+      // ==========================================
+      // 7. Sync HUD, Alerts & Textbook Highlighting
+      // ==========================================
+      function syncHudReadouts() {
+        valResp.textContent = Math.round(phys.respRate);
+        valPulse.textContent = Math.round(phys.heartRate);
+        valBp.textContent = Math.round(phys.sysBp) + "/" + Math.round(phys.diaBp);
+        valGas.textContent = phys.bloodCo2.toFixed(0) + " / " + Math.round(phys.tissueO2) + "%";
+        o2DemandReadout.textContent = "耗氧需求 " + phys.o2DemandRatio.toFixed(1) + "x";
+
+        const isImbalanced = (phys.bloodCo2 > 52.5 || phys.tissueO2 < 89.5) && (phys.lockCirculation || phys.lockRespiration);
+
+        if (isImbalanced) {
+          phaseBadge.className = "state-badge warning";
+          phaseText.textContent = "代償受限：恆定失衡";
+          imbalanceBanner.classList.add("visible");
+          if (phys.lockCirculation && phys.lockRespiration) {
+            imbalanceTitle.textContent = "循環與呼吸皆未加快：嚴重缺氧與二氧化碳滯留";
+            imbalanceDesc.textContent = "運動產生大量 CO2 且需氧激增，若循環與呼吸無法加速，氣體輸送與交換雙雙不足，恆定立即失衡。";
+          } else if (phys.lockCirculation) {
+            imbalanceTitle.textContent = "血液循環未加快：氣體輸送速率不足";
+            imbalanceDesc.textContent = "雖然肺部呼吸加快，但脈搏與血壓被鎖定在平靜值，血液無法及時將氧氣送達肌肉並運走大量二氧化碳。";
+          } else {
+            imbalanceTitle.textContent = "呼吸未加快：肺泡氣體交換速率不足";
+            imbalanceDesc.textContent = "雖然血液循環變快，但呼吸速率未提升，肺泡無法及時吸入足夠氧氣並排除運動產生的大量二氧化碳。";
+          }
+        } else {
+          imbalanceBanner.classList.remove("visible");
+          if (phys.exerciseTarget >= 0.55) {
+            phaseBadge.className = "state-badge exercising";
+            phaseText.textContent = "劇烈運動協調中";
+            tbPhaseHint.textContent = "運動加速輸送與交換";
+            tbSegEx.className = "tb-seg hl-active";
+            tbSegRest.className = "tb-seg";
+          } else if (phys.exerciseTarget > 0.05) {
+            phaseBadge.className = "state-badge exercising";
+            phaseText.textContent = "輕度活動調節中";
+            tbPhaseHint.textContent = "溫和協調中";
+            tbSegEx.className = "tb-seg hl-active";
+            tbSegRest.className = "tb-seg";
+          } else if (phys.wasExercising && (phys.heartRate > 75 || phys.respRate > 16.2)) {
+            phaseBadge.className = "state-badge recovering";
+            phaseText.textContent = "休息恢復恆定中";
+            tbPhaseHint.textContent = "逐步恢復恆定值";
+            tbSegEx.className = "tb-seg";
+            tbSegRest.className = "tb-seg hl-rest";
+          } else {
+            phaseBadge.className = "state-badge";
+            phaseText.textContent = "平靜恆定態";
+            tbPhaseHint.textContent = "維持恆定基準值";
+            tbSegEx.className = "tb-seg";
+            tbSegRest.className = "tb-seg hl-rest";
+          }
+        }
+
+        if (selectedNodeId) {
+          const node = getNodeById(selectedNodeId);
+          if (node) {
+            organCardLive.textContent = node.getLiveText();
+          }
+        }
+      }
+
+      // ==========================================
+      // 8. Main Canvas Rendering (World Space + High DPI)
+      // ==========================================
+      function render() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Background gradient
+        const bgGrad = ctx.createRadialGradient(
+          screenW * 0.5, screenH * 0.48, 40,
+          screenW * 0.5, screenH * 0.5, Math.max(screenW, screenH) * 0.75
+        );
+        bgGrad.addColorStop(0, "#0d1b2f");
+        bgGrad.addColorStop(1, "#060c17");
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, screenW, screenH);
+
+        // Apply World Viewport Transform
+        const { cx, cy } = getScreenCenterOffset();
+        const effScale = baseFitScale * viewport.scale;
+        ctx.translate(cx + viewport.x, cy + viewport.y);
+        ctx.scale(effScale, effScale);
+
+        if (layers.grid) {
+          drawWorldGrid();
+        }
+
+        drawBodySilhouetteFrame();
+        drawVesselNetwork();
+
+        if (layers.signals) {
+          drawNeuralAndHormonePathways();
+        }
+
+        if (layers.gas) {
+          drawVesselParticles();
+          drawAlveolarAirExchange();
+        }
+
+        drawOrganNodes();
+
+        if (layers.labels) {
+          drawWorldLegendAndFlowCaptions();
+        }
+
+        ctx.restore();
+      }
+
+      function drawWorldGrid() {
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+        ctx.lineWidth = 1;
+        const step = 60;
+        for (let x = -600; x <= 600; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, -420);
+          ctx.lineTo(x, 420);
+          ctx.stroke();
+        }
+        for (let y = -420; y <= 420; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(-600, y);
+          ctx.lineTo(600, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawBodySilhouetteFrame() {
+        ctx.save();
+        // Outer coordination boundary representing the human internal milieu (體內環境恆定)
+        roundRectPath(ctx, -475, -315, 950, 640, 36);
+        ctx.fillStyle = "rgba(15, 28, 48, 0.36)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Control tier highlight box (神經和內分泌兩器官系統)
+        roundRectPath(ctx, -365, -298, 730, 128, 22);
+        ctx.fillStyle = "rgba(244, 63, 94, 0.05)";
+        ctx.fill();
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.35)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (layers.labels) {
+          ctx.fillStyle = "rgba(253, 164, 175, 0.88)";
+          ctx.font = "700 12px -apple-system, 'Noto Sans TC', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("協調控制中樞（神經與內分泌兩器官系統）", 0, -278);
+        }
+        ctx.restore();
+      }
+
+      function drawVesselNetwork() {
+        ctx.save();
+        // Blood pressure aura thickness
+        const bpFactor = (phys.sysBp - 110) / 60;
+        const baseWidth = 9 + bpFactor * 3.5;
+
+        for (let i = 0; i < vesselRoutes.length; i++) {
+          const r = vesselRoutes[i];
+          ctx.beginPath();
+          ctx.moveTo(r.p0.x, r.p0.y);
+          ctx.bezierCurveTo(r.p1.x, r.p1.y, r.p2.x, r.p2.y, r.p3.x, r.p3.y);
+
+          if (r.type === "o2") {
+            ctx.strokeStyle = "rgba(244, 63, 94, 0.34)";
+          } else if (r.type === "co2") {
+            ctx.strokeStyle = "rgba(99, 102, 241, 0.36)";
+          } else if (r.type === "nutrient") {
+            ctx.strokeStyle = "rgba(52, 211, 153, 0.32)";
+          } else {
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.30)";
+          }
+          ctx.lineWidth = i < 4 ? baseWidth : baseWidth * 0.72;
+          ctx.lineCap = "round";
+          ctx.stroke();
+
+          // Inner lumen highlight
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawNeuralAndHormonePathways() {
+        ctx.save();
+        // 1. Neural tracts (cyan-amber electric dashed lines + fast action potentials)
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
+        for (let i = 0; i < neuralRoutes.length; i++) {
+          const r = neuralRoutes[i];
+          ctx.beginPath();
+          ctx.moveTo(r.p0.x, r.p0.y);
+          ctx.bezierCurveTo(r.p1.x, r.p1.y, r.p2.x, r.p2.y, r.p3.x, r.p3.y);
+          ctx.stroke();
+        }
+
+        // 2. Endocrine hormone pathways (magenta-pink dotted arcs)
+        ctx.strokeStyle = "rgba(244, 114, 182, 0.28)";
+        for (let i = 0; i < hormoneRoutes.length; i++) {
+          const r = hormoneRoutes[i];
+          ctx.beginPath();
+          ctx.moveTo(r.p0.x, r.p0.y);
+          ctx.bezierCurveTo(r.p1.x, r.p1.y, r.p2.x, r.p2.y, r.p3.x, r.p3.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Neural impulse glowing sparks
+        for (let i = 0; i < neuralPulses.length; i++) {
+          const np = neuralPulses[i];
+          const pos = evalBezier(neuralRoutes[np.routeIndex], np.t);
+          const radius = 3.5 + phys.neuralDrive * 2.2;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, radius * 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = "#bae6fd";
+          ctx.fill();
+        }
+
+        // Endocrine hormone diamond molecules
+        for (let i = 0; i < hormoneParticles.length; i++) {
+          const hp = hormoneParticles[i];
+          const pos = evalBezier(hormoneRoutes[hp.routeIndex], hp.t);
+          const sz = 4.2 + phys.hormoneLevel * 2.0;
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.rotate(Math.PI * 0.25);
+          ctx.fillStyle = "#f472b6";
+          ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.strokeStyle = "#fbcfe8";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        }
+
+        // Chemoreceptor feedback line (Blood CO2 sensing back to Brainstem)
+        ctx.beginPath();
+        ctx.setLineDash([3, 4]);
+        ctx.moveTo(-68, -28);
+        ctx.quadraticCurveTo(-150, -95, -205, -178);
+        ctx.strokeStyle = phys.bloodCo2 > 43 ? "rgba(167, 139, 250, 0.65)" : "rgba(167, 139, 250, 0.25)";
+        ctx.lineWidth = phys.bloodCo2 > 43 ? 2.2 : 1.3;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.restore();
+      }
+
+      function drawVesselParticles() {
+        ctx.save();
+        for (let i = 0; i < gasParticles.length; i++) {
+          const p = gasParticles[i];
+          const route = vesselRoutes[p.routeIndex];
+          const pos = evalBezier(route, p.t);
+
+          let fill = "#38bdf8";
+          let ring = "#e0f2fe";
+          let radius = 4.5;
+
+          if (route.type === "o2") {
+            fill = "#38bdf8";
+            ring = "#bae6fd";
+            radius = 4.6;
+          } else if (route.type === "co2") {
+            fill = "#a78bfa";
+            ring = "#ddd6fe";
+            // Visually show larger/more prominent CO2 load during heavy exercise
+            radius = 4.4 + Math.min(2.4, (phys.bloodCo2 - 40) * 0.14);
+          } else if (route.type === "nutrient") {
+            fill = "#34d399";
+            ring = "#a7f3d0";
+            radius = 4.2;
+          } else {
+            fill = "#fbbf24";
+            ring = "#fef08a";
+            radius = 4.0;
+          }
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = ring;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawAlveolarAirExchange() {
+        ctx.save();
+        // External O2 entering lungs from top-left of respiratory box, CO2 exiting top-right
+        for (let i = 0; i < airParticles.length; i++) {
+          const ap = airParticles[i];
+          const t = ap.progress;
+          if (ap.isO2) {
+            // Inhaling O2 into respiratory node
+            const x = -55 + ap.lane * 11 + t * 22;
+            const y = -175 + t * 38;
+            const alpha = Math.sin(t * Math.PI);
+            ctx.beginPath();
+            ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(56, 189, 248, " + (0.25 + alpha * 0.7) + ")";
+            ctx.fill();
+          } else {
+            // Exhaling CO2 out of respiratory node
+            const x = 35 + ap.lane * 11 + t * 22;
+            const y = -137 - t * 38;
+            const alpha = Math.sin(t * Math.PI);
+            ctx.beginPath();
+            ctx.arc(x, y, 4.3 + phys.muscleActivity * 1.4, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(167, 139, 250, " + (0.25 + alpha * 0.72) + ")";
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawOrganNodes() {
+        for (let i = 0; i < organNodes.length; i++) {
+          const node = organNodes[i];
+          const isHovered = hoveredNodeId === node.id;
+          const isSelected = selectedNodeId === node.id;
+
+          ctx.save();
+          ctx.translate(node.x, node.y);
+
+          // Organ dynamic micro-animation scale
+          let dynScaleX = 1.0;
+          let dynScaleY = 1.0;
+          if (node.id === "circulatory") {
+            const beat = Math.pow(Math.max(0, Math.sin((phys.heartPhase % 1) * Math.PI * 2)), 3);
+            dynScaleX = 1 + beat * 0.045;
+            dynScaleY = 1 + beat * 0.045;
+          } else if (node.id === "respiratory") {
+            const breath = Math.sin(phys.breathPhase);
+            const amp = 0.025 + Math.min(0.045, (phys.respRate - 15) * 0.0015);
+            dynScaleX = 1 + breath * amp;
+            dynScaleY = 1 + breath * amp * 0.8;
+          } else if (node.id === "muscle" && phys.muscleActivity > 0.04) {
+            const contract = Math.sin(phys.musclePhase) * phys.muscleActivity * 0.032;
+            dynScaleX = 1 + contract;
+            dynScaleY = 1 - contract * 0.5;
+          }
+          ctx.scale(dynScaleX, dynScaleY);
+
+          // Card background
+          roundRectPath(ctx, -node.rx, -node.ry, node.rx * 2, node.ry * 2, 18);
+          ctx.fillStyle = isSelected ? "rgba(22, 42, 74, 0.95)" : "rgba(13, 25, 44, 0.90)";
+          ctx.fill();
+
+          ctx.lineWidth = isSelected ? 2.6 : isHovered ? 2.2 : 1.5;
+          ctx.strokeStyle = isSelected || isHovered ? node.color : "rgba(148, 163, 184, 0.32)";
+          ctx.stroke();
+
+          // Left Accent Icon Emblem inside node
+          const iconX = -node.rx + 36;
+          const iconY = 0;
+          ctx.beginPath();
+          ctx.arc(iconX, iconY, 22, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = node.color;
+          ctx.stroke();
+
+          drawOrganVectorIcon(ctx, node.id, iconX, iconY, node.color);
+
+          // Text labels on Organ Node
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "700 15px -apple-system, 'Noto Sans TC', sans-serif";
+          ctx.fillText(node.name, -node.rx + 68, layers.labels ? -12 : 5);
+
+          if (layers.labels) {
+            ctx.fillStyle = node.color;
+            ctx.font = "600 11.5px -apple-system, 'Noto Sans TC', sans-serif";
+            ctx.fillText(node.role, -node.rx + 68, 6);
+
+            ctx.fillStyle = "#cbd5e1";
+            ctx.font = "600 11.5px -apple-system, 'Noto Sans TC', sans-serif";
+            ctx.fillText(getCompactNodeMetric(node.id), -node.rx + 68, 25);
+          }
+
+          ctx.restore();
+        }
+      }
+
+      function getCompactNodeMetric(id) {
+        if (id === "nervous") {
+          return "衝動活性 " + Math.round(12 + phys.neuralDrive * 68) + " Hz";
+        }
+        if (id === "endocrine") {
+          return "激素分泌 " + (1 + phys.hormoneLevel * 4.2).toFixed(1) + "x";
+        }
+        if (id === "respiratory") {
+          return "呼吸 " + Math.round(phys.respRate) + " 次/分 ｜ 交換 " + phys.gasExchangeRatio.toFixed(1) + "x";
+        }
+        if (id === "circulatory") {
+          return "脈搏 " + Math.round(phys.heartRate) + " ｜ 血壓 " + Math.round(phys.sysBp) + "/" + Math.round(phys.diaBp);
+        }
+        if (id === "digestive") {
+          return "養分供應 ｜ 血流 " + Math.round(phys.digestiveFlowPct) + "%";
+        }
+        if (id === "urinary") {
+          return phys.muscleActivity > 0.45 ? "保水調節與廢物過濾" : "水分與含氮廢物恆定";
+        }
+        if (id === "muscle") {
+          return "耗 O2 " + phys.o2DemandRatio.toFixed(1) + "x ｜ 產 CO2 " + phys.co2ProdRatio.toFixed(1) + "x";
+        }
+        return "";
+      }
+
+      function drawOrganVectorIcon(c, id, cx, cy, color) {
+        c.save();
+        c.translate(cx, cy);
+        c.strokeStyle = color;
+        c.fillStyle = color;
+        c.lineWidth = 1.8;
+        c.lineCap = "round";
+        c.lineJoin = "round";
+
+        if (id === "nervous") {
+          // Stylized brain hemisphere & neural axon
+          c.beginPath();
+          c.arc(-2, -3, 8, Math.PI * 0.85, Math.PI * 2.15);
+          c.arc(4, -1, 6, -Math.PI * 0.4, Math.PI * 0.75);
+          c.stroke();
+          c.beginPath();
+          c.moveTo(0, 4);
+          c.lineTo(0, 12);
+          c.moveTo(-4, 8);
+          c.lineTo(4, 8);
+          c.stroke();
+        } else if (id === "endocrine") {
+          // Gland & secreted hormone droplets
+          c.beginPath();
+          c.moveTo(-8, 4);
+          c.quadraticCurveTo(0, -11, 8, 4);
+          c.closePath();
+          c.stroke();
+          c.beginPath();
+          c.arc(-5, 10, 2, 0, Math.PI * 2);
+          c.arc(2, 11, 2, 0, Math.PI * 2);
+          c.arc(7, 8, 2, 0, Math.PI * 2);
+          c.fill();
+        } else if (id === "respiratory") {
+          // Trachea & bilateral lungs
+          c.beginPath();
+          c.moveTo(0, -12);
+          c.lineTo(0, -3);
+          c.moveTo(0, -3);
+          c.lineTo(-5, 1);
+          c.moveTo(0, -3);
+          c.lineTo(5, 1);
+          c.stroke();
+          c.beginPath();
+          c.ellipse(-7, 3, 5, 9, 0.15, 0, Math.PI * 2);
+          c.stroke();
+          c.beginPath();
+          c.ellipse(7, 3, 5, 9, -0.15, 0, Math.PI * 2);
+          c.stroke();
+        } else if (id === "circulatory") {
+          // Anatomical heart contour + ECG line
+          c.beginPath();
+          c.moveTo(0, 11);
+          c.bezierCurveTo(-13, 2, -12, -9, -5, -9);
+          c.bezierCurveTo(-1, -9, 0, -5, 0, -5);
+          c.bezierCurveTo(0, -5, 1, -9, 5, -9);
+          c.bezierCurveTo(12, -9, 13, 2, 0, 11);
+          c.stroke();
+        } else if (id === "digestive") {
+          // Digestive tract S-curve
+          c.beginPath();
+          c.moveTo(-3, -11);
+          c.bezierCurveTo(9, -9, 10, 1, 0, 3);
+          c.bezierCurveTo(-9, 5, -8, 11, 5, 11);
+          c.stroke();
+        } else if (id === "urinary") {
+          // Paired kidneys & ureters
+          c.beginPath();
+          c.ellipse(-6, -2, 4.2, 7.5, -0.2, 0, Math.PI * 2);
+          c.ellipse(6, -2, 4.2, 7.5, 0.2, 0, Math.PI * 2);
+          c.stroke();
+          c.beginPath();
+          c.moveTo(-4, 4);
+          c.lineTo(-2, 12);
+          c.moveTo(4, 4);
+          c.lineTo(2, 12);
+          c.stroke();
+        } else if (id === "muscle") {
+          // Striated spindle muscle bundle
+          c.beginPath();
+          c.moveTo(-13, 0);
+          c.quadraticCurveTo(0, -10, 13, 0);
+          c.quadraticCurveTo(0, 10, -13, 0);
+          c.stroke();
+          c.beginPath();
+          c.moveTo(-6, -3);
+          c.lineTo(6, -3);
+          c.moveTo(-7, 0);
+          c.lineTo(7, 0);
+          c.moveTo(-6, 3);
+          c.lineTo(6, 3);
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      function drawWorldLegendAndFlowCaptions() {
+        ctx.save();
+        ctx.font = "600 11.5px -apple-system, 'Noto Sans TC', sans-serif";
+
+        // Gas exchange labels near Lungs
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#7dd3fc";
+        ctx.fillText("吸入 O2", -66, -152);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#c4b5fd";
+        ctx.fillText("排出 CO2", 66, -152);
+
+        // Pulmonary vessel labels
+        ctx.textAlign = "right";
+        ctx.fillStyle = "rgba(196, 181, 253, 0.88)";
+        ctx.fillText("送出 CO2 至肺", -92, -16);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "rgba(125, 211, 252, 0.88)";
+        ctx.fillText("攜帶 O2 回心", 92, -16);
+
+        // Systemic vessel labels between Heart & Muscle
+        ctx.textAlign = "left";
+        ctx.fillStyle = "rgba(253, 164, 175, 0.9)";
+        ctx.fillText("加速輸送 O2 與養分", 98, 175);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "rgba(196, 181, 253, 0.9)";
+        ctx.fillText("運走運動產生的 CO2", -98, 175);
+
+        // Bottom legend strip inside world frame
+        const items = [
+          { color: "#38bdf8", text: "氧氣 (O2)" },
+          { color: "#a78bfa", text: "二氧化碳 (CO2)" },
+          { color: "#bae6fd", text: "神經衝動" },
+          { color: "#f472b6", text: "內分泌激素" },
+          { color: "#34d399", text: "消化養分" }
+        ];
+        let startX = -245;
+        const y = 310;
+        ctx.textAlign = "left";
+        for (let i = 0; i < items.length; i++) {
+          ctx.beginPath();
+          ctx.arc(startX, y - 4, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = items[i].color;
+          ctx.fill();
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillText(items[i].text, startX + 10, y);
+          startX += 105;
+        }
+
+        ctx.restore();
+      }
+
+      function roundRectPath(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.lineTo(x + w - r, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + r);
+        c.lineTo(x + w, y + h - r);
+        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        c.lineTo(x + r, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - r);
+        c.lineTo(x, y + r);
+        c.quadraticCurveTo(x, y, x + r, y);
+        c.closePath();
+      }
+
+      // ==========================================
+      // 9. Mini Trend Chart Renderer
+      // ==========================================
+      function renderChart() {
+        const rect = chartCanvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const cw = Math.round(rect.width * dpr);
+        const ch = Math.round(rect.height * dpr);
+        if (chartCanvas.width !== cw || chartCanvas.height !== ch) {
+          chartCanvas.width = cw;
+          chartCanvas.height = ch;
+        }
+
+        const w = rect.width;
+        const h = rect.height;
+        chartCtx.save();
+        chartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        chartCtx.clearRect(0, 0, w, h);
+
+        // Background
+        chartCtx.fillStyle = "#07111f";
+        chartCtx.fillRect(0, 0, w, h);
+
+        // Homeostatic baseline green band (normalized baseline ~ 0.18 of chart height from bottom)
+        const padL = 8;
+        const padR = 8;
+        const padT = 10;
+        const padB = 12;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        const baseTopY = padT + plotH * (1 - 0.27);
+        const baseBotY = padT + plotH * (1 - 0.08);
+        chartCtx.fillStyle = "rgba(52, 211, 153, 0.13)";
+        chartCtx.fillRect(padL, baseTopY, plotW, baseBotY - baseTopY);
+
+        chartCtx.strokeStyle = "rgba(52, 211, 153, 0.38)";
+        chartCtx.setLineDash([4, 4]);
+        chartCtx.lineWidth = 1;
+        chartCtx.beginPath();
+        const midBaseY = (baseTopY + baseBotY) * 0.5;
+        chartCtx.moveTo(padL, midBaseY);
+        chartCtx.lineTo(padL + plotW, midBaseY);
+        chartCtx.stroke();
+        chartCtx.setLineDash([]);
+
+        chartCtx.fillStyle = "rgba(167, 243, 208, 0.72)";
+        chartCtx.font = "600 10px -apple-system, 'Noto Sans TC', sans-serif";
+        chartCtx.fillText("恆定值基準區", padL + 4, baseTopY + 11);
+
+        if (chartHistory.length < 2) {
+          chartCtx.restore();
+          return;
+        }
+
+        // Helper to plot normalized series onto [0, 1]
+        function drawSeries(key, minVal, maxVal, color) {
+          if (!chartVisibility[key]) return;
+          chartCtx.beginPath();
+          chartCtx.strokeStyle = color;
+          chartCtx.lineWidth = 2;
+          for (let i = 0; i < chartHistory.length; i++) {
+            const norm = Math.max(0, Math.min(1, (chartHistory[i][key] - minVal) / (maxVal - minVal)));
+            const x = padL + (i / (chartHistory.length - 1)) * plotW;
+            const y = padT + plotH * (1 - norm);
+            if (i === 0) chartCtx.moveTo(x, y);
+            else chartCtx.lineTo(x, y);
+          }
+          chartCtx.stroke();
+        }
+
+        // Baseline values all map to ~0.175 so all 4 lines sit neatly inside the green band at rest!
+        // resp: 15 in [9.5, 46] -> (15-9.5)/36.5 = 0.15
+        // pulse: 72 in [50, 185] -> (72-50)/135 = 0.163
+        // bp: 120 in [108, 178] -> (120-108)/70 = 0.171
+        // co2: 40 in [35, 65] -> (40-35)/30 = 0.167
+        drawSeries("co2", 35, 65, "#a78bfa");
+        drawSeries("bp", 108, 178, "#fbbf24");
+        drawSeries("resp", 9.5, 46, "#38bdf8");
+        drawSeries("pulse", 50, 185, "#fb7185");
+
+        chartCtx.restore();
+      }
+
+      // ==========================================
+      // 10. Hit-Testing & Unified Pointer Events
+      // ==========================================
+      function hitTestNode(sx, sy) {
+        const wPt = screenToWorld(sx, sy);
+        for (let i = organNodes.length - 1; i >= 0; i--) {
+          const n = organNodes[i];
+          if (
+            wPt.x >= n.x - n.rx &&
+            wPt.x <= n.x + n.rx &&
+            wPt.y >= n.y - n.ry &&
+            wPt.y <= n.y + n.ry
+          ) {
+            return n;
+          }
+        }
+        return null;
+      }
+
+      function selectOrganNode(node) {
+        if (!node) {
+          selectedNodeId = null;
+          organCard.classList.remove("visible");
+          return;
+        }
+        selectedNodeId = node.id;
+        organCardName.textContent = node.name;
+        organCardRole.textContent = node.role;
+        organCardDesc.textContent = node.desc;
+        organCardLive.textContent = node.getLiveText();
+        organCard.classList.add("visible");
+        playUiFeedbackTone(true);
+      }
+
+      function clearPointerStates() {
+        activePointers.clear();
+        pointerDownInfo = null;
+        lastPinchDist = 0;
+        lastPinchMid = null;
+        canvas.classList.remove("panning");
+      }
+
+      canvas.addEventListener("pointerdown", function (e) {
+        unlockAudio();
+        resetAnim.active = false;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {}
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          const hit = hitTestNode(e.clientX, e.clientY);
+          pointerDownInfo = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            moved: false,
+            hitNodeId: hit ? hit.id : null
+          };
+        } else if (activePointers.size === 2) {
+          pointerDownInfo = null;
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+        }
+      });
+
+      canvas.addEventListener("pointermove", function (e) {
+        if (!activePointers.has(e.pointerId)) {
+          // Mouse hover feedback
+          const hit = hitTestNode(e.clientX, e.clientY);
+          hoveredNodeId = hit ? hit.id : null;
+          canvas.classList.toggle("hover-node", Boolean(hit));
+          return;
+        }
+
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && pointerDownInfo && pointerDownInfo.id === e.pointerId) {
+          const dx = e.clientX - pointerDownInfo.lastX;
+          const dy = e.clientY - pointerDownInfo.lastY;
+          const totalDist = Math.hypot(e.clientX - pointerDownInfo.startX, e.clientY - pointerDownInfo.startY);
+
+          if (totalDist > 7) {
+            pointerDownInfo.moved = true;
+            canvas.classList.add("panning");
+          }
+
+          if (pointerDownInfo.moved) {
+            viewport.x += dx;
+            viewport.y += dy;
+          }
+
+          pointerDownInfo.lastX = e.clientX;
+          pointerDownInfo.lastY = e.clientY;
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const currDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const currMid = {
+            x: (pts[0].x + pts[1].x) * 0.5,
+            y: (pts[0].y + pts[1].y) * 0.5
+          };
+
+          if (lastPinchDist > 8 && lastPinchMid) {
+            const worldAnchor = screenToWorld(lastPinchMid.x, lastPinchMid.y);
+            const ratio = currDist / lastPinchDist;
+            const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * ratio));
+            const { cx, cy } = getScreenCenterOffset();
+            viewport.scale = newScale;
+            viewport.x = currMid.x - cx - worldAnchor.x * (baseFitScale * newScale);
+            viewport.y = currMid.y - cy - worldAnchor.y * (baseFitScale * newScale);
+            updateZoomReadout();
+          }
+
+          lastPinchDist = currDist;
+          lastPinchMid = currMid;
+        }
+      });
+
+      function handlePointerUpOrCancel(e) {
+        if (
+          e.type === "pointerup" &&
+          pointerDownInfo &&
+          pointerDownInfo.id === e.pointerId &&
+          !pointerDownInfo.moved
+        ) {
+          const hit = pointerDownInfo.hitNodeId ? getNodeById(pointerDownInfo.hitNodeId) : null;
+          selectOrganNode(hit);
+        }
+
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = 0;
+          lastPinchMid = null;
+        }
+        if (activePointers.size === 0) {
+          pointerDownInfo = null;
+          canvas.classList.remove("panning");
+        } else if (activePointers.size === 1) {
+          const remainingEntry = activePointers.entries().next().value;
+          pointerDownInfo = {
+            id: remainingEntry[0],
+            startX: remainingEntry[1].x,
+            startY: remainingEntry[1].y,
+            lastX: remainingEntry[1].x,
+            lastY: remainingEntry[1].y,
+            moved: true,
+            hitNodeId: null
+          };
+        }
+      }
+
+      canvas.addEventListener("pointerup", handlePointerUpOrCancel);
+      canvas.addEventListener("pointercancel", handlePointerUpOrCancel);
+
+      // Wheel Zoom centered at cursor world coordinates
+      canvas.addEventListener("wheel", function (e) {
+        e.preventDefault();
+        resetAnim.active = false;
+        const worldAtCursor = screenToWorld(e.clientX, e.clientY);
+        const zoomFactor = Math.exp(-e.deltaY * 0.0014);
+        const newScale = Math.max(viewport.minScale, Math.min(viewport.maxScale, viewport.scale * zoomFactor));
+        const { cx, cy } = getScreenCenterOffset();
+        viewport.scale = newScale;
+        viewport.x = e.clientX - cx - worldAtCursor.x * (baseFitScale * newScale);
+        viewport.y = e.clientY - cy - worldAtCursor.y * (baseFitScale * newScale);
+        updateZoomReadout();
+      }, { passive: false });
+
+      // Prevent double-tap / double-click browser zoom without locking gesturestart
+      document.addEventListener("dblclick", function (e) {
+        e.preventDefault();
+      }, { passive: false });
+
+      window.addEventListener("blur", clearPointerStates);
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) clearPointerStates();
+      });
+
+      // ==========================================
+      // 11. UI Controls & Event Bindings
+      // ==========================================
+      function setExerciseIntensity(pct) {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        intensitySlider.value = clamped;
+        phys.exerciseTarget = clamped / 100;
+
+        presetRestBtn.className = "preset-btn" + (clamped === 0 ? " active-rest" : "");
+        presetWalkBtn.className = "preset-btn" + (clamped > 0 && clamped <= 50 ? " active-walk" : "");
+        presetRunBtn.className = "preset-btn" + (clamped > 50 ? " active-run" : "");
+
+        if (clamped === 0) {
+          activityStateLabel.textContent = "平靜休息 (0%)";
+        } else if (clamped <= 50) {
+          activityStateLabel.textContent = "輕度活動 (" + clamped + "%)";
+        } else {
+          activityStateLabel.textContent = "劇烈運動 (" + clamped + "%)";
+        }
+        syncHudReadouts();
+      }
+
+      presetRestBtn.addEventListener("click", function () {
+        unlockAudio();
+        setExerciseIntensity(0);
+      });
+
+      presetWalkBtn.addEventListener("click", function () {
+        unlockAudio();
+        setExerciseIntensity(35);
+      });
+
+      presetRunBtn.addEventListener("click", function () {
+        unlockAudio();
+        setExerciseIntensity(90);
+      });
+
+      intensitySlider.addEventListener("input", function () {
+        unlockAudio();
+        setExerciseIntensity(Number(intensitySlider.value));
+      });
+
+      lockCircBtn.addEventListener("click", function () {
+        unlockAudio();
+        phys.lockCirculation = !phys.lockCirculation;
+        lockCircBtn.classList.toggle("warn-active", phys.lockCirculation);
+        lockCircBtn.setAttribute("aria-pressed", String(phys.lockCirculation));
+        syncHudReadouts();
+      });
+
+      lockRespBtn.addEventListener("click", function () {
+        unlockAudio();
+        phys.lockRespiration = !phys.lockRespiration;
+        lockRespBtn.classList.toggle("warn-active", phys.lockRespiration);
+        lockRespBtn.setAttribute("aria-pressed", String(phys.lockRespiration));
+        syncHudReadouts();
+      });
+
+      restoreNormalBtn.addEventListener("click", function () {
+        phys.lockCirculation = false;
+        phys.lockRespiration = false;
+        lockCircBtn.classList.remove("warn-active");
+        lockRespBtn.classList.remove("warn-active");
+        lockCircBtn.setAttribute("aria-pressed", "false");
+        lockRespBtn.setAttribute("aria-pressed", "false");
+        playUiFeedbackTone(true);
+        syncHudReadouts();
+      });
+
+      function bindLayerToggle(btn, key) {
+        btn.addEventListener("click", function () {
+          layers[key] = !layers[key];
+          btn.classList.toggle("active", layers[key]);
+          btn.setAttribute("aria-pressed", String(layers[key]));
+        });
+      }
+
+      bindLayerToggle(toggleLabelsBtn, "labels");
+      bindLayerToggle(toggleGasBtn, "gas");
+      bindLayerToggle(toggleSignalBtn, "signals");
+      bindLayerToggle(toggleGridBtn, "grid");
+
+      const legendBtns = document.querySelectorAll(".legend-btn");
+      for (let i = 0; i < legendBtns.length; i++) {
+        legendBtns[i].addEventListener("click", function () {
+          const series = this.getAttribute("data-series");
+          chartVisibility[series] = !chartVisibility[series];
+          this.classList.toggle("active", chartVisibility[series]);
+          renderChart();
+        });
+      }
+
+      function toggleSidePanel(panel, btn) {
+        const collapsed = panel.classList.toggle("panel-collapsed");
+        btn.setAttribute("aria-expanded", String(!collapsed));
+        const labelEl = btn.querySelector(".collapse-label");
+        if (labelEl) {
+          labelEl.textContent = collapsed ? "展開" : "收合";
+        }
+        // On small mobile screens, prevent both panels from overlapping simultaneously
+        if (!collapsed && window.innerWidth < 720) {
+          const otherPanel = panel === leftPanel ? rightPanel : leftPanel;
+          const otherBtn = panel === leftPanel ? collapseRightBtn : collapseLeftBtn;
+          if (!otherPanel.classList.contains("panel-collapsed")) {
+            otherPanel.classList.add("panel-collapsed");
+            otherBtn.setAttribute("aria-expanded", "false");
+            const otherLabel = otherBtn.querySelector(".collapse-label");
+            if (otherLabel) otherLabel.textContent = "展開";
+          }
+        }
+        computeBaseFitScale();
+        if (!collapsed && panel === rightPanel) {
+          setTimeout(renderChart, 40);
+        }
+      }
+
+      collapseLeftBtn.addEventListener("click", function () {
+        toggleSidePanel(leftPanel, collapseLeftBtn);
+      });
+
+      collapseRightBtn.addEventListener("click", function () {
+        toggleSidePanel(rightPanel, collapseRightBtn);
+      });
+
+      closeOrganCardBtn.addEventListener("click", function () {
+        selectOrganNode(null);
+      });
+
+      resetViewBtn.addEventListener("click", function () {
+        clearPointerStates();
+        resetViewportSmooth();
+      });
+
+      soundToggleBtn.addEventListener("click", function () {
+        unlockAudio();
+        soundEnabled = !soundEnabled;
+        soundToggleBtn.classList.toggle("active", soundEnabled);
+        soundToggleBtn.setAttribute("aria-pressed", String(soundEnabled));
+        soundBtnLabel.textContent = soundEnabled ? "音效開" : "音效關";
+        soundWavePath.style.opacity = soundEnabled ? "1" : "0.3";
+        if (soundEnabled) playUiFeedbackTone(true);
+      });
+
+      // ==========================================
+      // 12. Textbook Causal Inquiry Challenge Mode
+      // ==========================================
+      const quizQuestions = [
+        {
+          q: "1. 人體能協調全身消化、循環、呼吸和泌尿等器官系統共同作用以維持恆定性，主要是由哪兩個器官系統負責協調？",
+          options: [
+            "神經系統和內分泌系統",
+            "呼吸系統和循環系統",
+            "消化系統和泌尿系統",
+            "骨骼系統和肌肉系統"
+          ],
+          answer: 0,
+          explain: "課文重點：人可經由「神經和內分泌兩器官系統」，協調全身的消化、循環、呼吸和泌尿等其他器官系統共同作用，以維持人體的恆定性。"
+        },
+        {
+          q: "2. 劇烈運動時，體內氣體需求與代謝產物發生了什麼變化，進而促使呼吸與脈搏加快？",
+          options: [
+            "需要的氧氣量減少，二氧化碳產生量減少",
+            "需要的氧氣量增加，並產生大量二氧化碳需排除",
+            "需要的二氧化碳增加，並產生大量氧氣需排除",
+            "氧氣與二氧化碳的需求量皆維持不變"
+          ],
+          answer: 1,
+          explain: "課文重點：劇烈運動時肌肉細胞呼吸作用旺盛，「體內需要的氧氣量增加，並需要排除因運動所產生的大量二氧化碳」。"
+        },
+        {
+          q: "3. 劇烈運動後「血液循環變快、血壓上升」與「呼吸變快」各自的主要生理目的為何？",
+          options: [
+            "血液循環變快以提升肺泡氣體交換；呼吸變快以升高血壓",
+            "兩者皆只為了促進消化道吸收葡萄糖",
+            "血液循環變快與血壓上升以加速氣體的輸送；呼吸變快以提升氣體交換的速率",
+            "血液循環變快以減少排汗；呼吸變快以降低血液流速"
+          ],
+          answer: 2,
+          explain: "課文重點：「血液循環變快、血壓上升，以加速氣體的輸送；呼吸變快，以提升氣體交換的速率」，兩系統必須分工合作（可於左側開啟反證實驗驗證）。"
+        },
+        {
+          q: "4. 運動後休息一段時間，呼吸、脈搏次數和血壓又逐漸恢復恆定值，其根本原因為何？",
+          options: [
+            "因為神經系統與內分泌系統停止運作",
+            "因為體內氧氣需求量和二氧化碳產生量都恢復正常",
+            "因為血液停止在血管內流動",
+            "因為肺泡不再進行任何氣體交換"
+          ],
+          answer: 1,
+          explain: "課文重點：休息一段時間後，呼吸、脈搏次數和血壓又恢復恆定值，是因為「體內氧氣需求量和二氧化碳產生量都恢復正常」。"
+        }
+      ];
+
+      const quizState = {
+        index: 0,
+        score: 0,
+        answered: false
+      };
+
+      function renderQuizStep() {
+        const item = quizQuestions[quizState.index];
+        quizStepText.textContent = "課文因果探究 " + (quizState.index + 1) + " / " + quizQuestions.length;
+        quizQuestionText.textContent = item.q;
+        quizScoreText.textContent = "答對題數：" + quizState.score + " / " + quizQuestions.length;
+        quizOptionsBox.innerHTML = "";
+        quizFeedbackBox.className = "quiz-feedback";
+        quizFeedbackBox.textContent = "";
+        quizNextBtn.style.display = "none";
+        quizState.answered = false;
+
+        for (let i = 0; i < item.options.length; i++) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "quiz-opt";
+          btn.textContent = item.options[i];
+          btn.addEventListener("click", (function (optIdx) {
+            return function () {
+              handleQuizAnswer(optIdx);
+            };
+          })(i));
+          quizOptionsBox.appendChild(btn);
+        }
+      }
+
+      function handleQuizAnswer(selectedIdx) {
+        if (quizState.answered) return;
+        unlockAudio();
+        quizState.answered = true;
+        const item = quizQuestions[quizState.index];
+        const buttons = quizOptionsBox.querySelectorAll(".quiz-opt");
+
+        for (let i = 0; i < buttons.length; i++) {
+          buttons[i].disabled = true;
+          if (i === item.answer) {
+            buttons[i].classList.add("correct");
+          } else if (i === selectedIdx) {
+            buttons[i].classList.add("wrong");
+          }
+        }
+
+        const isCorrect = selectedIdx === item.answer;
+        if (isCorrect) {
+          quizState.score += 1;
+          playUiFeedbackTone(true);
+        } else {
+          playUiFeedbackTone(false);
+        }
+
+        quizScoreText.textContent = "答對題數：" + quizState.score + " / " + quizQuestions.length;
+        quizFeedbackBox.textContent = (isCorrect ? "[答對] " : "[觀念釐清] ") + item.explain;
+        quizFeedbackBox.classList.add("visible");
+
+        if (quizState.index < quizQuestions.length - 1) {
+          quizNextBtn.textContent = "下一題";
+          quizNextBtn.style.display = "inline-flex";
+        } else {
+          quizFeedbackBox.textContent += " （已完成全部題目，總分 " + quizState.score + " / " + quizQuestions.length + "）";
+        }
+      }
+
+      function setAppMode(mode) {
+        clearPointerStates();
+        const isQuiz = mode === "quiz";
+        modeSimBtn.classList.toggle("active", !isQuiz);
+        modeSimBtn.setAttribute("aria-pressed", String(!isQuiz));
+        modeQuizBtn.classList.toggle("active", isQuiz);
+        modeQuizBtn.setAttribute("aria-pressed", String(isQuiz));
+
+        if (isQuiz) {
+          selectOrganNode(null);
+          quizPanel.classList.add("visible");
+          renderQuizStep();
+        } else {
+          quizPanel.classList.remove("visible");
+        }
+      }
+
+      modeSimBtn.addEventListener("click", function () {
+        setAppMode("sim");
+      });
+
+      modeQuizBtn.addEventListener("click", function () {
+        setAppMode("quiz");
+      });
+
+      closeQuizBtn.addEventListener("click", function () {
+        setAppMode("sim");
+      });
+
+      quizNextBtn.addEventListener("click", function () {
+        if (quizState.index < quizQuestions.length - 1) {
+          quizState.index += 1;
+          renderQuizStep();
+        }
+      });
+
+      quizResetBtn.addEventListener("click", function () {
+        quizState.index = 0;
+        quizState.score = 0;
+        renderQuizStep();
+      });
+
+      // ==========================================
+      // 13. Responsive Resize & Main Animation Loop
+      // ==========================================
+      function handleResize() {
+        screenW = window.innerWidth;
+        screenH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(screenW * dpr);
+        canvas.height = Math.round(screenH * dpr);
+        computeBaseFitScale();
+        renderChart();
+      }
+
+      // Initialize narrow screen panel defaults so canvas is unobstructed
+      if (window.innerWidth < 880) {
+        rightPanel.classList.add("panel-collapsed");
+        collapseRightBtn.setAttribute("aria-expanded", "false");
+        const rLabel = collapseRightBtn.querySelector(".collapse-label");
+        if (rLabel) rLabel.textContent = "展開";
+      }
+      if (window.innerWidth < 560) {
+        leftPanel.classList.add("panel-collapsed");
+        collapseLeftBtn.setAttribute("aria-expanded", "false");
+        const lLabel = collapseLeftBtn.querySelector(".collapse-label");
+        if (lLabel) lLabel.textContent = "展開";
+      }
+
+      window.addEventListener("resize", handleResize);
+      handleResize();
+      syncHudReadouts();
+
+      let lastTime = performance.now();
+      function mainLoop(now) {
+        // Clamp deltaTime to max 0.05s to prevent spike after tab switch
+        const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
+        lastTime = now;
+
+        update(dt);
+        render();
+
+        requestAnimationFrame(mainLoop);
+      }
+
+      requestAnimationFrame(mainLoop);
+    })();
+  </script>
+</body>
+</html>
