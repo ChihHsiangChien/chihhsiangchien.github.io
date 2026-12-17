@@ -268,11 +268,11 @@ class MendelGame {
     }
 
     bindEvents() {
-        this.resetBtn.addEventListener('click', () => {
+        this.resetBtn?.addEventListener('click', () => {
             this.restartLevel();
         });
 
-        document.getElementById('restart-game-btn').addEventListener('click', () => {
+        document.getElementById('restart-game-btn')?.addEventListener('click', () => {
             window.location.reload();
         });
         const bindFastClick = (btn, action) => {
@@ -294,8 +294,8 @@ class MendelGame {
         bindFastClick(this.checkBtn, () => this.checkAnswers());
 
         // Magnifier inspector
-        document.getElementById('inspector-close').addEventListener('click', () => this.closeInspector());
-        this.inspectorOverlay.addEventListener('pointerdown', (e) => {
+        document.getElementById('inspector-close')?.addEventListener('click', () => this.closeInspector());
+        this.inspectorOverlay?.addEventListener('pointerdown', (e) => {
             if (e.target === this.inspectorOverlay && performance.now() - (this.inspectorOpenedAt || 0) > 250) {
                 this.closeInspector();
             }
@@ -1359,7 +1359,9 @@ class MendelGame {
         if (!this.inspectorOverlay) return;
         const stage = document.getElementById('inspector-stage');
         const info = document.getElementById('inspector-info');
-        document.getElementById('inspector-title').textContent = title;
+        const titleEl = document.getElementById('inspector-title');
+        if (!stage || !info || !titleEl) return;
+        titleEl.textContent = title;
         stage.innerHTML = '';
         info.innerHTML = '';
 
@@ -1388,6 +1390,7 @@ class MendelGame {
     buildCompare() {
         const wrap = document.getElementById('inspector-compare-wrap');
         const box = document.getElementById('inspector-compare');
+        if (!wrap || !box) return;
         box.innerHTML = '';
         if (this.mode === 'sandbox' || this.mode === 'pea') {
             wrap.classList.add('hidden');
