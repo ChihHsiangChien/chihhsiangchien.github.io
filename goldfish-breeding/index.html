@@ -30,7 +30,7 @@ main{flex:1;display:flex;min-height:0;position:relative}
 .zone h2{font-size:1.02rem;color:var(--teal2);display:flex;align-items:center;gap:8px}
 .zone h2 .hint{font-size:.76rem;font-weight:400;color:#4a6b72}
 .zone .body{flex:1;min-height:0;margin-top:8px}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start;overflow:hidden}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;scrollbar-width:thin;padding-right:2px}
 .cards.two{grid-template-columns:repeat(2,1fr)}
 .card{background:var(--card);border:3px solid #cfe6e9;border-radius:14px;padding:4px 2px 6px;text-align:center;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;position:relative;transition:border-color .15s,transform .15s}
 .card:hover{border-color:var(--gold)}
@@ -149,7 +149,7 @@ select{background:#fff;border-color:#bcd8dc}
       </div>
       <div class="controls" style="margin-top:8px;display:none" id="orderControls">
         <label for="traitCountSel">訂單性狀數</label>
-        <select id="traitCountSel"><option value="2">2 種</option><option value="3" selected>3 種</option></select>
+        <select id="traitCountSel"><option value="2">2 種</option><option value="3" selected>3 種</option><option value="4">4 種</option><option value="5">5 種</option><option value="6">6 種（全部）</option></select>
         <label><input type="checkbox" id="advancedChk" style="width:22px;height:22px;vertical-align:-5px"> 進階性狀（鱗片／頭瘤）</label>
         <button class="ghost" id="newOrderBtn">換一張訂單</button>
       </div>
@@ -282,7 +282,7 @@ function cardHTML(ind,extra){
 }
 function render(){
   $("#parentCards").innerHTML=parents.filter(f=>!inBreed(f.id)&&!inExam(f.id)).map(f=>cardHTML(f)).join("")||'<div class="empty" style="color:#6b929a;padding:10px">親魚都在其他區</div>';
-  $("#offspringCards").innerHTML=offspring.filter(f=>!inBreed(f.id)).slice(-16).map(f=>{
+  $("#offspringCards").innerHTML=offspring.filter(f=>!inBreed(f.id)).map(f=>{
     const match=mode==="order"&&orderTarget&&activeTraits.every(k=>phenoOf(f,k)===orderTarget[k]);
     return cardHTML(f,match?" match":"");
   }).join("")||'<div class="empty" style="color:#6b929a;padding:10px;grid-column:1/-1">交配後子代會出現在這裡</div>';
@@ -393,7 +393,7 @@ function dropFish(id,target){
 $("#breedBtn").onclick=()=>{
   const a=byId(breedSlots[0]),b=byId(breedSlots[1]);if(!a||!b)return;
   steps++;
-  const kids=Array.from({length:8},()=>cross(a,b));
+  const kids=Array.from({length:mode==="order"?6:8},()=>cross(a,b));
   offspring.push(...kids);
   maxGen=Math.max(maxGen,...kids.map(k=>k.gen));
   const stats=activeTraits.map(k=>{
@@ -445,15 +445,21 @@ function newExam(){
 }
 function newOrder(){
   mode="order";offspring=[];breedSlots=[null,null];steps=0;maxGen=0;selectedId=null;orderDone=false;
-  const pool=$("#advancedChk").checked?BASIC.concat(ADVANCED):BASIC.slice();
-  activeTraits=shuffle(pool).slice(0,Math.min(+$("#traitCountSel").value,pool.length));
+  const want=Math.min(+$("#traitCountSel").value,6);
+  if(want>4)$("#advancedChk").checked=true;
+  const pool=($("#advancedChk").checked||want>4)?BASIC.concat(ADVANCED):BASIC.slice();
+  activeTraits=shuffle(pool).slice(0,Math.min(want,pool.length));
   orderTarget={};
   activeTraits.forEach(k=>{
     const t=TRAITS[k];
     orderTarget[k]=t.incomplete?pick([t.dom,t.mid,t.rec]):pick([t.dom,t.rec]);
   });
+  /* 訂單至少含一個隱性（或五花）目標，避免全顯性一交配就完成 */
+  if(activeTraits.length>=3&&activeTraits.every(k=>orderTarget[k]===TRAITS[k].dom)){
+    const k=pick(activeTraits);orderTarget[k]=TRAITS[k].incomplete?TRAITS[k].mid:TRAITS[k].rec;
+  }
   parents=Array.from({length:8},()=>{
-    const geno={};activeTraits.forEach(k=>geno[k]=pick([2,1,1,0]));return makeFish(geno,0,true);
+    const geno={};activeTraits.forEach(k=>geno[k]=pick([2,1,1,1,0]));return makeFish(geno,0,true);
   });
   /* 保證訂單可達成：每種性狀至少 3 隻帶有目標等位基因 */
   activeTraits.forEach(k=>{
@@ -462,9 +468,16 @@ function newOrder(){
     const needRec=t.incomplete?orderTarget[k]!==t.dom:orderTarget[k]===t.rec;
     let haveDom=parents.filter(f=>f.geno[k]>=1).length,haveRec=parents.filter(f=>f.geno[k]<=1).length;
     parents.forEach(f=>{
-      if(needDom&&haveDom<3&&f.geno[k]===0){f.geno[k]=1;haveDom++;}
-      if(needRec&&haveRec<3&&f.geno[k]===2){f.geno[k]=1;haveRec++;}
+      if(needDom&&haveDom<2&&f.geno[k]===0){f.geno[k]=1;haveDom++;}
+      if(needRec&&haveRec<2&&f.geno[k]===2){f.geno[k]=1;haveRec++;}
     });
+  });
+  /* 親代不放現成完全符合訂單的個體，必須靠交配培育 */
+  parents.forEach(f=>{
+    if(activeTraits.every(k=>phenoOf(f,k)===orderTarget[k])){
+      const k=pick(activeTraits);
+      f.geno[k]=TRAITS[k].incomplete?(orderTarget[k]===TRAITS[k].mid?2:1):(orderTarget[k]===TRAITS[k].dom?0:2);
+    }
   });
   syncModeUI();
   setMsg("訂單："+activeTraits.map(k=>TRAITS[k].name+"「"+orderTarget[k]+"」").join("、")+"。從 8 隻親魚中挑選交配，子代也能再當親代。");
@@ -474,6 +487,7 @@ function newOrder(){
 function syncModeUI(){
   $("#modeExamBtn").classList.toggle("on",mode==="exam");
   $("#modeOrderBtn").classList.toggle("on",mode==="order");
+  $("#breedBtn").textContent=mode==="order"?"開始交配（產 6 隻子代）":"開始交配（產 8 隻子代）";
   $("#examControls").style.display=mode==="exam"?"flex":"none";
   $("#orderControls").style.display=mode==="order"?"flex":"none";
 }
@@ -504,7 +518,11 @@ function zoomAt(cx,cy,factor){
   const ns=Math.min(3,Math.max(.25,view.scale*factor)),k=ns/view.scale;
   view.x=px-(px-view.x)*k;view.y=py-(py-view.y)*k;view.scale=ns;applyView();
 }
-viewport.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.1:0.9);},{passive:false});
+viewport.addEventListener("wheel",e=>{
+  const sc=e.target.closest&&e.target.closest(".cards");
+  if(sc&&sc.scrollHeight>sc.clientHeight+2)return; /* 區內捲動優先，不縮放 */
+  e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.1:0.9);
+},{passive:false});
 const pointers=new Map();let pinchDist=0,panStart=null;
 viewport.addEventListener("pointerdown",e=>{
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
