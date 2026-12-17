@@ -24,30 +24,32 @@ class MendelGame {
         this.isComplex = urlParams.get('complex') === '1';
         
         // Potential traits pool
+        const EAR_POINTED = 'M5 8 L-1 -11 L12 3 Z';
+        const EAR_ROUND = 'M5 8 C -6 4, -4 -10, 12 3 Z';
         const simpleTraits = [
             {
                 label: "身體顏色",
-                dominant: { name: "黃色", vars: { '--blob-main-color': '#f0e199' } },
-                recessive: { name: "藍色", vars: { '--blob-main-color': '#a0d8ef' } }
+                dominant: { name: "黃色", vars: { '--blob-main-color': '#f2dc7a' } },
+                recessive: { name: "藍色", vars: { '--blob-main-color': '#8ecdf0' } }
             },
             {
                 label: "耳朵形狀",
-                dominant: { name: "尖耳朵", vars: { '--ear-d': 'M2 12 Q-4 -4 8 4' } },
-                recessive: { name: "圓耳朵", vars: { '--ear-d': 'M2 12 Q-6 6 2 -2' } }
+                dominant: { name: "尖耳朵", vars: { '--ear-d': EAR_POINTED } },
+                recessive: { name: "圓耳朵", vars: { '--ear-d': EAR_ROUND } }
             },
             {
                 label: "瞳孔顏色",
-                dominant: { name: "黑色眼睛", vars: { '--pupil-fill': 'black' } },
-                recessive: { name: "紅色眼睛", vars: { '--pupil-fill': '#d00000' } }
+                dominant: { name: "黑色眼睛", vars: { '--pupil-fill': '#1a1a1a' } },
+                recessive: { name: "紅色眼睛", vars: { '--pupil-fill': '#e0102f' } }
             },
             {
                 label: "嘴巴寬度",
-                dominant: { name: "大寬嘴", vars: { '--mouth-d': 'M12 26 Q20 32 28 26' } },
-                recessive: { name: "窄窄嘴", vars: { '--mouth-d': 'M18 28 Q20 30 22 28' } }
+                dominant: { name: "大寬嘴", vars: { '--mouth-d': 'M10 26 Q20 35 30 26' } },
+                recessive: { name: "窄窄嘴", vars: { '--mouth-d': 'M17.5 28.5 Q20 30.5 22.5 28.5' } }
             },
             {
                 label: "腮紅",
-                dominant: { name: "有粉紅腮紅", vars: { '--blush-fill': '#ff4141ff', '--show-blush': '1' } },
+                dominant: { name: "有粉紅腮紅", vars: { '--blush-fill': '#ff5c82', '--show-blush': '1' } },
                 recessive: { name: "無腮紅", vars: { '--blush-fill': 'transparent', '--show-blush': '0' } }
             }
         ];
@@ -55,18 +57,18 @@ class MendelGame {
         const complexTraits = [
             {
                 label: "觸角型式",
-                dominant: { name: "捲曲觸角", vars: { '--show-antennas': '1', '--ant-l-d': 'M12 4 Q-5 -15 2 -4', '--ant-r-d': 'M28 4 Q45 -15 38 -4' } },
-                recessive: { name: "直長觸角", vars: { '--show-antennas': '1', '--ant-l-d': 'M12 4 L0 -10', '--ant-r-d': 'M28 4 L40 -10' } }
+                dominant: { name: "捲曲觸角", vars: { '--show-antennas': '1', '--ant-l-d': 'M13 4 C 13 -10, 0 -18, -6 -11 C -10 -5, -1 -1, 1 -7 C 2 -11, -3 -12, -3 -8' } },
+                recessive: { name: "直長觸角", vars: { '--show-antennas': '1', '--ant-l-d': 'M13 4 L1 -12' } }
             },
             {
                 label: "觸角末端形狀",
-                dominant: { name: "圓球型", vars: { '--show-antennas': '1', '--ant-l-d': 'M12 4 L0 -10', '--ant-r-d': 'M28 4 L40 -10', '--ant-tip': 'round' } },
-                recessive: { name: "鑽石型", vars: { '--show-antennas': '1', '--ant-l-d': 'M12 4 L0 -10', '--ant-r-d': 'M28 4 L40 -10', '--ant-tip': 'diamond' } }
+                dominant: { name: "圓球型", vars: { '--show-antennas': '1', '--ant-tip': 'round' } },
+                recessive: { name: "鑽石型", vars: { '--show-antennas': '1', '--ant-tip': 'diamond' } }
             },
             {
                 label: "身體花紋",
-                dominant: { name: "點狀花紋", vars: { '--show-spots': '1', '--show-stripes': '0', '--pattern-fill': 'rgba(0,0,0,0.15)', '--pattern-stroke': 'transparent' } },
-                recessive: { name: "條狀花紋", vars: { '--show-spots': '0', '--show-stripes': '1', '--pattern-fill': 'transparent', '--pattern-stroke': 'rgba(0,0,0,0.2)' } }
+                dominant: { name: "點狀花紋", vars: { '--show-spots': '1', '--show-stripes': '0' } },
+                recessive: { name: "條狀花紋", vars: { '--show-spots': '0', '--show-stripes': '1' } }
             },
             {
                 label: "翅膀樣式",
@@ -83,16 +85,17 @@ class MendelGame {
         this.traitPool = this.isComplex ? [...simpleTraits, ...complexTraits] : simpleTraits;
 
         this.neutralBaseTraits = {
-            '--blob-main-color': '#f0e199', // Default body color
-            '--ear-d': 'M2 12 Q-6 6 2 -2',  // Default round ear
-            '--pupil-fill': 'black',        // Default black eyes
-            '--mouth-d': 'M18 28 Q20 30 22 28', // Default narrow mouth
+            '--blob-main-color': '#f2dc7a', // Default body color
+            '--ear-d': EAR_ROUND,           // Default round ear
+            '--pupil-fill': '#1a1a1a',      // Default black eyes
+            '--mouth-d': 'M14 28 Q20 32 26 28', // Default medium mouth
             '--show-blush': '0',
             '--show-antennas': '0',
+            '--ant-l-d': 'M13 4 L1 -12',
             '--show-spots': '0',
             '--show-stripes': '0',
             '--wing-type': 'none',
-            '--ant-tip': 'none',
+            '--ant-tip': 'round',
             '--show-tail': '0'
         };
 
@@ -145,6 +148,27 @@ class MendelGame {
         return [a1, a2].sort().join('');
     }
 
+    static mirrorPath(d) {
+        // Mirror an absolute path (all coordinates in x,y pairs) across x = 20
+        let idx = 0;
+        return d.replace(/-?\d*\.?\d+/g, (num) => {
+            const out = (idx % 2 === 0) ? String(+(40 - parseFloat(num)).toFixed(2)) : num;
+            idx++;
+            return out;
+        });
+    }
+
+    static pathEnd(d) {
+        const nums = (d || '').match(/-?\d*\.?\d+/g);
+        if (!nums || nums.length < 2) return null;
+        return [parseFloat(nums[nums.length - 2]), parseFloat(nums[nums.length - 1])];
+    }
+
+    getSpriteSize() {
+        const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sprite-size'));
+        return isNaN(v) ? 88 : v;
+    }
+
     init() {
         this.cacheDOM();
         this.bindEvents();
@@ -155,8 +179,12 @@ class MendelGame {
 
     displayActiveTrait() {
         if (this.traitLabel) {
-            const levelStr = this.mode !== 'pea' ? ` [第 ${this.level} 關]` : '';
-            this.traitLabel.textContent = `觀察：${this.activeTrait.label}${levelStr}`;
+            if (this.mode === 'pea') {
+                this.traitLabel.textContent = `觀察：${this.activeTrait.label}`;
+                this.traitLabel.style.cursor = 'default';
+            } else {
+                this.traitLabel.innerHTML = `觀察：${this.activeTrait.label}<span class="badge-sub">第 ${this.level} 關 · 點此看對照</span>`;
+            }
         }
     }
 
@@ -214,6 +242,7 @@ class MendelGame {
         this.resetBtn = document.getElementById('reset-btn');
         this.traitLabel = document.getElementById('current-trait-label');
         this.errorAllowanceDisplay = document.getElementById('error-allowance-display');
+        this.inspectorOverlay = document.getElementById('inspector-overlay');
     }
 
     updateErrorDisplay() {
@@ -264,6 +293,20 @@ class MendelGame {
         bindFastClick(this.clearBtn, () => this.clearWorkspace());
         bindFastClick(this.checkBtn, () => this.checkAnswers());
 
+        // Magnifier inspector
+        document.getElementById('inspector-close').addEventListener('click', () => this.closeInspector());
+        this.inspectorOverlay.addEventListener('pointerdown', (e) => {
+            if (e.target === this.inspectorOverlay && performance.now() - (this.inspectorOpenedAt || 0) > 250) {
+                this.closeInspector();
+            }
+        });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') this.closeInspector();
+        });
+        if (this.traitLabel && this.mode !== 'pea') {
+            this.traitLabel.addEventListener('click', () => this.openInspector(null, '性狀對照'));
+        }
+
         // Global pointer move/up for dragging
         window.addEventListener('pointermove', (e) => this.onPointerMove(e));
         window.addEventListener('pointerup', (e) => this.onPointerUp(e));
@@ -272,19 +315,20 @@ class MendelGame {
     setupInitialPopulation() {
         const shuffledGenes = [...this.initialGenes].sort(() => Math.random() - 0.5);
         const parentContainer = this.containers.parent;
+        this.compareOrder = Math.random() < 0.5 ? ['dominant', 'recessive'] : ['recessive', 'dominant'];
         
+        const size = this.getSpriteSize();
+        const containerWidth = parentContainer.clientWidth || 230;
         let cols = 2;
-        let cellWidth = 85;
-        let cellHeight = 100;
-        let offsetX = 5;
-        let offsetY = 15;
+        let cellWidth = Math.max(size + 6, (containerWidth - 8) / cols);
+        let cellHeight = size + 26;
+        let offsetX = Math.max(2, (cellWidth - size) / 2);
+        let offsetY = 12;
 
-        // Adjust for 8 parents
-        if (this.mode === 'breed') {
-            cellHeight = 90; 
-            offsetY = 10;
-        } else if (this.mode === 'pea') {
+        if (this.mode === 'pea') {
+            cellWidth = 85;
             cellHeight = 125;
+            offsetX = 5;
             offsetY = 10;
         }
 
@@ -327,12 +371,14 @@ class MendelGame {
             targetBlob.style.position = 'absolute';
             targetBlob.style.left = '50%';
             targetBlob.style.top = '50%';
-            targetBlob.style.transform = 'translate(-50%, -50%) scale(1.5)';
+            targetBlob.style.transform = 'translate(-50%, -50%) scale(1.3)';
             targetBlob.setAttribute('draggable', 'false');
             targetBlob.classList.remove('cursor-grab', 'active:cursor-grabbing');
             
             const clone = targetBlob.cloneNode(true);
             clone.querySelector('.gene-label').classList.remove('hidden');
+            clone.style.cursor = 'zoom-in';
+            clone.addEventListener('click', () => this.openInspector(clone, '目標個體'));
             targetDisplay.appendChild(clone);
         } else {
             buckets.classList.remove('hidden');
@@ -363,13 +409,7 @@ class MendelGame {
         
         // Update Portrait
         display.innerHTML = '';
-        const clone = sprite.cloneNode(true);
-        clone.style.left = '50%';
-        clone.style.top = '50%';
-        clone.style.transform = 'translate(-50%, -50%)';
-        clone.style.position = 'absolute';
-        clone.classList.remove('dragging');
-        clone.setAttribute('draggable', 'false');
+        const clone = this.makeStaticClone(sprite);
         display.appendChild(clone);
         
         // Update Traits List
@@ -421,7 +461,7 @@ class MendelGame {
             }
         } else {
             let combinedStyles = {};
-            let bodyRadius = 18.5; // default
+            let bodyRadius = 19; // default
             
             if (this.mode === 'sandbox') {
                 // genes is an array of 10 gene pairs like [['A','A'], ['b','b'], ...]
@@ -443,14 +483,13 @@ class MendelGame {
                 const activeStyles = isDominant ? this.activeTrait.dominant.vars : this.activeTrait.recessive.vars;
                 combinedStyles = Object.assign({}, this.baseTraits, activeStyles);
                 
-                if (geneStr === "AA") bodyRadius = 19;
-                else if (geneStr === "AB") bodyRadius = 20;
-                else if (geneStr === "BB") bodyRadius = 19;
+                // Body size is identical for all genotypes (avoid leaking the answer)
+                bodyRadius = 19;
                 
                 if (!isDominant) sprite.classList.add('phenotype-recessive');
             }
             
-            sprite.querySelector('.blob-body').setAttribute('r', bodyRadius);
+            sprite.querySelectorAll('.blob-body, .blob-body + circle').forEach(c => c.setAttribute('r', bodyRadius));
 
             for (const [prop, value] of Object.entries(combinedStyles)) {
                 if(prop === '--eye-y') {
@@ -466,24 +505,22 @@ class MendelGame {
                 } else if(prop === '--blush-fill') {
                      sprite.querySelectorAll('.blush').forEach(b => b.setAttribute('fill', value));
                 } else if(prop === '--show-blush') {
-                     sprite.querySelectorAll('.blush').forEach(b => b.setAttribute('opacity', value === '1' ? '0.6' : '0'));
+                     sprite.querySelectorAll('.blush').forEach(b => b.setAttribute('opacity', value === '1' ? '0.8' : '0'));
                 } else if(prop === '--pupil-fill') {
                      sprite.querySelectorAll('.eye-pupil').forEach(p => p.setAttribute('fill', value));
                 } else if(prop === '--ear-d') {
                      sprite.querySelectorAll('.ear').forEach((ear, i) => {
-                         let d = value;
-                         if (i === 1) { // Right ear mirroring
-                            if (d.includes('M2 12 Q-4 -4 8 4')) d = 'M38 12 Q44 -4 32 4';
-                            else if (d.includes('M2 12 Q-6 6 2 -2')) d = 'M38 12 Q46 6 38 -2';
-                         }
-                         ear.setAttribute('d', d);
+                         ear.setAttribute('d', i === 1 ? MendelGame.mirrorPath(value) : value);
                      });
                 } else if(prop === '--show-antennas') {
                      sprite.querySelector('.antennas').style.display = (value === '1' ? 'block' : 'none');
                 } else if(prop === '--ant-l-d') {
-                     if (value) sprite.querySelector('.left-ant').setAttribute('d', value);
+                     if (value) {
+                         sprite.querySelector('.left-ant').setAttribute('d', value);
+                         sprite.querySelector('.right-ant').setAttribute('d', MendelGame.mirrorPath(value));
+                     }
                 } else if(prop === '--ant-r-d') {
-                     if (value) sprite.querySelector('.right-ant').setAttribute('d', value);
+                     // Right antenna is always mirrored from the left one
                 } else if(prop === '--mouth-d') {
                      sprite.querySelector('.mouth').setAttribute('d', value);
                 } else if(prop === '--show-spots') {
@@ -508,6 +545,22 @@ class MendelGame {
                      sprite.style.setProperty(prop, value);
                 }
             }
+
+            // Place antenna tips exactly at the end of each antenna path
+            [['.left-ant', '.left-ant-end'], ['.right-ant', '.right-ant-end']].forEach(([pathSel, endSel]) => {
+                const path = sprite.querySelector(pathSel);
+                const end = MendelGame.pathEnd(path.getAttribute('d'));
+                if (!end) return;
+                sprite.querySelectorAll(endSel).forEach(tip => {
+                    if (tip.tagName.toLowerCase() === 'circle') {
+                        tip.setAttribute('cx', end[0]);
+                        tip.setAttribute('cy', end[1]);
+                    } else {
+                        tip.setAttribute('x', end[0] - 5);
+                        tip.setAttribute('y', end[1] - 5);
+                    }
+                });
+            });
         }
 
         // Map internal labels to display labels
@@ -570,7 +623,7 @@ class MendelGame {
         });
 
         this.popSound.currentTime = 0;
-        this.popSound.play();
+        this.popSound.play().catch(() => {});
     }
 
     createAllele(gene) {
@@ -740,9 +793,12 @@ class MendelGame {
             return;
         }
 
-        // If it was just a click and no drag occurred, don't execute drop logic.
+        // If it was just a click and no drag occurred, open the magnifier inspector.
         if (!this.isMoving) {
             this.activeDragElement = null;
+            if (this.mode !== 'pea' && this.mode !== 'sandbox' && sprite.classList.contains('blob-sprite')) {
+                this.openInspector(sprite);
+            }
             return;
         }
 
@@ -779,7 +835,7 @@ class MendelGame {
                 this.updateReproState();
                 
                 this.popSound.currentTime = 0;
-                this.popSound.play();
+                this.popSound.play().catch(() => {});
                 return;
             }
 
@@ -831,7 +887,7 @@ class MendelGame {
         
         if (targetZone && targetZone.id !== 'trash-zone') {
             this.popSound.currentTime = 0;
-            this.popSound.play();
+            this.popSound.play().catch(() => {});
         }
     }
 
@@ -961,8 +1017,9 @@ class MendelGame {
 
     getZPatternLayout(container, index) {
         const rect = container.getBoundingClientRect();
-        const cellWidth = 70;
-        const cellHeight = 90;
+        const size = this.mode === 'pea' ? 60 : this.getSpriteSize();
+        const cellWidth = size + 14;
+        const cellHeight = this.mode === 'pea' ? 90 : size + 28;
         
         // Use rect.width for a stable calculation independent of vertical scrollbar presence
         // Subtract 30 to safely account for standard scrollbar width without triggering jitter
@@ -1035,7 +1092,7 @@ class MendelGame {
         }
         
         this.popSound.currentTime = 0;
-        this.popSound.play();
+        this.popSound.play().catch(() => {});
         this.updateStats();
 
         if (this.mode === 'breed') {
@@ -1050,7 +1107,7 @@ class MendelGame {
                 
                 const toast = document.createElement('div');
                 toast.className = 'level-up-toast breed-success-toast';
-                toast.innerHTML = `<span style="font-size: 1.5em; display:block; margin-bottom: 5px;">🧬</span>培育成功！`;
+                toast.innerHTML = `培育成功！`;
                 document.getElementById('app').appendChild(toast);
                 
                 setTimeout(() => {
@@ -1213,6 +1270,7 @@ class MendelGame {
     }
 
     restartLevel() {
+        this.closeInspector();
         this.isLevelCompleting = false;
         this.errorsLeft = 2;
         this.updateErrorDisplay();
@@ -1244,6 +1302,7 @@ class MendelGame {
     }
 
     nextLevel() {
+        this.closeInspector();
         this.isLevelCompleting = false;
         this.errorsLeft = 2;
         this.updateErrorDisplay();
@@ -1294,6 +1353,82 @@ class MendelGame {
         hint.textContent = `太棒了！進入第 ${this.level} 關`;
         document.body.appendChild(hint);
         setTimeout(() => hint.remove(), 2000);
+    }
+
+    openInspector(sprite, title = '個體放大檢視') {
+        if (!this.inspectorOverlay) return;
+        const stage = document.getElementById('inspector-stage');
+        const info = document.getElementById('inspector-info');
+        document.getElementById('inspector-title').textContent = title;
+        stage.innerHTML = '';
+        info.innerHTML = '';
+
+        if (sprite) {
+            const clone = this.makeStaticClone(sprite);
+            clone.classList.add('inspector-sprite');
+            stage.appendChild(clone);
+            stage.classList.remove('hidden');
+
+            const genes = JSON.parse(sprite.dataset.genes || '[]');
+            if (this.mode !== 'sandbox' && genes.length) {
+                const isDom = genes.includes('A') || genes.includes('T');
+                const pheno = isDom ? this.activeTrait.dominant.name : this.activeTrait.recessive.name;
+                info.innerHTML = `觀察性狀：<strong>${this.activeTrait.label}</strong><span class="sep"></span>此個體表現：<strong class="pheno">${pheno}</strong>`;
+            }
+        } else {
+            stage.classList.add('hidden');
+            info.innerHTML = `觀察性狀：<strong>${this.activeTrait.label}</strong>`;
+        }
+
+        this.buildCompare();
+        this.inspectorOpenedAt = performance.now();
+        this.inspectorOverlay.classList.remove('hidden');
+    }
+
+    buildCompare() {
+        const wrap = document.getElementById('inspector-compare-wrap');
+        const box = document.getElementById('inspector-compare');
+        box.innerHTML = '';
+        if (this.mode === 'sandbox' || this.mode === 'pea') {
+            wrap.classList.add('hidden');
+            return;
+        }
+        wrap.classList.remove('hidden');
+        (this.compareOrder || ['dominant', 'recessive']).forEach(kind => {
+            const genes = kind === 'dominant' ? ['A', 'A'] : ['B', 'B'];
+            const sample = this.makeStaticClone(this.createBlob('compare', genes));
+            sample.querySelector('.gene-label').classList.add('hidden');
+            const card = document.createElement('div');
+            card.className = 'compare-card';
+            const pic = document.createElement('div');
+            pic.className = 'compare-pic';
+            pic.appendChild(sample);
+            const name = document.createElement('div');
+            name.className = 'compare-name';
+            name.textContent = this.activeTrait[kind].name;
+            card.appendChild(pic);
+            card.appendChild(name);
+            box.appendChild(card);
+        });
+    }
+
+    makeStaticClone(sprite) {
+        const clone = sprite.cloneNode(true);
+        clone.classList.remove('dragging', 'anim-pop', 'anim-shake');
+        clone.removeAttribute('draggable');
+        clone.style.position = 'relative';
+        clone.style.left = 'auto';
+        clone.style.top = 'auto';
+        clone.style.transform = 'none';
+        clone.style.width = '100%';
+        clone.style.height = '100%';
+        clone.style.cursor = 'default';
+        delete clone.dataset.id;
+        return clone;
+    }
+
+    closeInspector() {
+        if (this.inspectorOverlay) this.inspectorOverlay.classList.add('hidden');
     }
 
     updateStats() {
