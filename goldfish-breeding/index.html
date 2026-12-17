@@ -57,6 +57,11 @@ main{flex:1;display:flex;min-height:0;position:relative}
 .exam-slot .drop{min-height:104px;border:3px dashed #8fc3cb;border-radius:0 0 14px 14px;display:flex;gap:6px;flex-wrap:wrap;padding:6px;background:rgba(255,255,255,.55)}
 .exam-slot .drop .card{width:96px}
 .order-box{text-align:center}
+.hold-zone{margin-top:10px;border:3px dashed var(--gold);border-radius:14px;padding:8px;background:rgba(255,248,230,.7)}
+.hold-zone h3{font-size:.92rem;color:#8a5a00}
+.hold-zone .hint{font-size:.76rem;font-weight:400;color:#8a7a4a}
+.hold-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px;max-height:300px;overflow-y:auto;touch-action:pan-y;scrollbar-width:thin;align-content:start}
+.hold-cards .empty{grid-column:1/-1;color:#8a7a4a;font-size:.85rem;text-align:center;padding:12px}
 .order-box .card{width:190px;margin:4px auto}
 .order-box .card svg{height:104px}
 .msg{min-height:44px;margin-top:10px;background:#fff8e6;border:2px solid #f0d48a;border-radius:12px;padding:8px 12px;font-size:.92rem;line-height:1.45}
@@ -156,7 +161,7 @@ select{background:#fff;border-color:#bcd8dc}
       <h2>放大鏡檢視</h2>
       <div id="magStage"><span style="color:#4a6b72">點一下任一隻金魚放大看</span></div>
       <div id="magInfo"></div>
-      <div class="actions"><button class="ghost" id="toBreedBtn" disabled>把選取的魚放入生殖區</button></div>
+      <div class="actions"><button class="ghost" id="toBreedBtn" disabled>把選取的魚放入生殖區</button><button class="ghost" id="toHoldBtn" disabled>放入保留區</button></div>
       <h2>性狀對照表（教學簡化）</h2>
       <table id="traitTable"></table>
       <details open>
@@ -164,7 +169,7 @@ select{background:#fff;border-color:#bcd8dc}
         <ul class="help">
           <li><b>考驗模式</b>：只看一種性狀。把親魚兩兩交配、或與隱性表現的魚試交，觀察子代有沒有出現隱性表現，再把 6 隻親魚拖進右側 AA／Aa／aa 槽驗證。</li>
           <li>顯性表現的魚可能是 AA 或 Aa；子代只要出現一隻隱性表現，就證明親魚帶有隱性等位基因。</li>
-          <li><b>訂單模式</b>：同時看 2–3 種性狀，培育出與訂單表現型完全相同的子代。交配次數越少分數越高，子代可以再當親代。</li>
+          <li><b>訂單模式</b>：同時看 2–6 種性狀，培育出與訂單表現型完全相同的子代。交配次數越少分數越高，子代可以再當親代；接近訂單的子代可拖進右側「保留區」暫存，規劃下一代配對，交配後會自動回保留區。</li>
           <li>鱗片是不完全顯性：TT 透明鱗、Tt 五花、tt 普通鱗，三種表現型直接對應基因型。</li>
           <li>工作區可雙指縮放、滾輪縮放、拖曳空白處平移；「重置視角」回到全景。</li>
         </ul>
@@ -252,7 +257,7 @@ function fishSVG(ind,active){
 /* ---------- 狀態 ---------- */
 let mode="exam",examTrait="eye",activeTraits=["eye"],orderTarget=null;
 let parents=[],offspring=[],breedSlots=[null,null],examSlots={2:[],1:[],0:[]},lockedOk=new Set();
-let selectedId=null,score=0,steps=0,maxGen=0,idSeq=0,orderDone=false;
+let selectedId=null,score=0,steps=0,maxGen=0,idSeq=0,orderDone=false,heldIds=[];
 const allFish=()=>parents.concat(offspring);
 const byId=id=>allFish().find(f=>f.id===id);
 function makeFish(geno,gen,isParent){
@@ -282,7 +287,7 @@ function cardHTML(ind,extra){
 }
 function render(){
   $("#parentCards").innerHTML=parents.filter(f=>!inBreed(f.id)&&!inExam(f.id)).map(f=>cardHTML(f)).join("")||'<div class="empty" style="color:#6b929a;padding:10px">親魚都在其他區</div>';
-  $("#offspringCards").innerHTML=offspring.filter(f=>!inBreed(f.id)).map(f=>{
+  $("#offspringCards").innerHTML=offspring.filter(f=>!inBreed(f.id)&&!heldIds.includes(f.id)).map(f=>{
     const match=mode==="order"&&orderTarget&&activeTraits.every(k=>phenoOf(f,k)===orderTarget[k]);
     return cardHTML(f,match?" match":"");
   }).join("")||'<div class="empty" style="color:#6b929a;padding:10px;grid-column:1/-1">交配後子代會出現在這裡</div>';
@@ -295,6 +300,9 @@ function render(){
   $("#statScore").textContent=score;$("#statSteps").textContent=steps;
   $("#statGen").textContent=maxGen?"F"+maxGen:"P";
   $("#toBreedBtn").disabled=!selectedId;
+  const holdBtn=$("#toHoldBtn");
+  holdBtn.disabled=!selectedId||mode!=="order";
+  holdBtn.textContent=selectedId&&heldIds.includes(selectedId)?"移出保留區":"放入保留區";
   bindCards();
 }
 const inBreed=id=>breedSlots.includes(id);
@@ -317,7 +325,10 @@ function renderRight(){
     z.innerHTML=`<h2>訂單區 <span class="hint">培育出相同表現型的子代</span></h2><div class="body">
       <div class="order-box">${cardHTML(orderFish)}</div>
       <div class="msg${orderDone?" good":""}">${orderDone?"訂單完成！換一張訂單再挑戰，或提高性狀數。":"目標："+activeTraits.map(k=>TRAITS[k].name+"「"+orderTarget[k]+"」").join("、")+"。子代符合時會亮綠框。"}</div>
-      <div class="actions"><button class="ghost" id="hintBtn">給我提示</button></div></div>`;
+      <div class="actions"><button class="ghost" id="hintBtn">給我提示</button></div>
+      <div class="hold-zone" data-drop="hold"><h3>保留區 <span class="hint">暫存有潛力的候選子代，拖進來放；交配後會自動回來</span></h3>
+        <div class="hold-cards">${heldIds.map(id=>byId(id)).filter(f=>f&&!inBreed(f.id)).map(f=>cardHTML(f,activeTraits.every(k=>phenoOf(f,k)===orderTarget[k])?" match":"")).join("")||'<div class="empty">把接近訂單的子代拖到這裡暫存</div>'}</div>
+      </div></div>`;
     const oc=z.querySelector(".card");if(oc){oc.style.cursor="default";oc.removeAttribute("data-id");}
     $("#hintBtn").onclick=()=>{
       const rec=activeTraits.filter(k=>!TRAITS[k].incomplete&&orderTarget[k]===TRAITS[k].rec);
@@ -349,7 +360,7 @@ function bindCards(){
     card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();inspect(byId(card.dataset.id));}};
   });
   document.querySelectorAll("[data-drop]").forEach(zone=>{
-    zone.onclick=()=>{if(selectedId)dropFish(selectedId,zone.dataset.drop);};
+    zone.onclick=e=>{if(e.target.closest(".card"))return;if(selectedId)dropFish(selectedId,zone.dataset.drop);};
   });
 }
 function startDrag(e,card){
@@ -378,6 +389,10 @@ function dropFish(id,target){
     breedSlots=breedSlots.map(s=>s===id?null:s);
     breedSlots[i]=id;sfx.splash();
     setMsg(breedSlots[0]&&breedSlots[1]?"兩隻都就位了，按「開始交配」。":"已放入生殖區，再選一隻。");
+  }else if(target==="hold"){
+    if(!heldIds.includes(id))heldIds.push(id);
+    breedSlots=breedSlots.map(s=>s===id?null:s);
+    sfx.pop();setMsg(`已把 ${ind.name} 暫存到保留區。之後拖到生殖區交配，交配完會自動回保留區。`);
   }else if(target.startsWith("exam")){
     if(!ind.isParent){toast("考驗區只能放初始親魚，子代是推論證據");sfx.bad();return;}
     if(lockedOk.has(id)){toast("這隻已經答對鎖定了");return;}
@@ -409,13 +424,20 @@ $("#breedBtn").onclick=()=>{
       toast("訂單完成，得 "+gain+" 分");
     }else setMsg(`這批子代：${stats}。還沒有完全符合訂單的，挑接近的子代再交配。`);
   }else setMsg(`子代結果：${stats}。${mode==="exam"?"出現隱性表現，就證明親魚帶有隱性等位基因。":""}`);
+  breedSlots=[null,null]; /* 交配後清空生殖區，親魚回親代區／保留區 */
   render();
 };
 $("#clearBreedBtn").onclick=()=>{breedSlots=[null,null];render();};
-$("#clearOffBtn").onclick=()=>{offspring=[];breedSlots=breedSlots.map(id=>byId(id)&&byId(id).isParent?id:null);maxGen=0;render();setMsg("子代已清除，親代保留。");};
+$("#clearOffBtn").onclick=()=>{offspring=offspring.filter(f=>heldIds.includes(f.id));breedSlots=breedSlots.map(id=>byId(id)&&(byId(id).isParent||heldIds.includes(id))?id:null);render();setMsg("子代已清除，親代與保留區的候選子代保留。");};
+$("#toHoldBtn").onclick=()=>{
+  if(!selectedId)return;
+  if(heldIds.includes(selectedId)){heldIds=heldIds.filter(id=>id!==selectedId);setMsg("已移出保留區，回到子代區。");}
+  else dropFish(selectedId,"hold");
+  render();
+};
 $("#toBreedBtn").onclick=()=>{
   if(!selectedId)return;
-  const i=breedSlots[0]?1:0;dropFish(selectedId,"breed"+i);
+  const i=!breedSlots[0]?0:!breedSlots[1]?1:0;dropFish(selectedId,"breed"+i);
 };
 function checkExam(){
   const placed=Object.entries(examSlots).flatMap(([c,ids])=>ids.map(id=>[+c,id]));
@@ -436,7 +458,7 @@ function checkExam(){
 /* ---------- 開局 ---------- */
 function newExam(){
   mode="exam";activeTraits=[examTrait];offspring=[];breedSlots=[null,null];
-  examSlots={2:[],1:[],0:[]};lockedOk=new Set();steps=0;maxGen=0;selectedId=null;orderDone=false;
+  examSlots={2:[],1:[],0:[]};lockedOk=new Set();steps=0;maxGen=0;selectedId=null;orderDone=false;heldIds=[];
   parents=shuffle([2,2,1,1,0,0]).map(c=>makeFish({[examTrait]:c},0,true));
   syncModeUI();
   setMsg(`觀察「${TRAITS[examTrait].name}」：${TRAITS[examTrait].incomplete?"不完全顯性，三種表現型各對應一種基因型。":"顯性表現可能是 "+genoLabel(examTrait,2)+" 或 "+genoLabel(examTrait,1)+"，靠交配與試交分辨。"}把親魚拖進生殖區交配。`);
@@ -444,7 +466,7 @@ function newExam(){
   render();
 }
 function newOrder(){
-  mode="order";offspring=[];breedSlots=[null,null];steps=0;maxGen=0;selectedId=null;orderDone=false;
+  mode="order";offspring=[];breedSlots=[null,null];steps=0;maxGen=0;selectedId=null;orderDone=false;heldIds=[];
   const want=Math.min(+$("#traitCountSel").value,6);
   if(want>4)$("#advancedChk").checked=true;
   const pool=($("#advancedChk").checked||want>4)?BASIC.concat(ADVANCED):BASIC.slice();
