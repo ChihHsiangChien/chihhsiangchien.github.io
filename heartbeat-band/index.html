@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>心跳樂隊｜動物心率節奏遊戲</title>
+<meta name="description" content="把不同生物的心跳做成節奏合奏：藍鯨約 2 BPM、大象約 30、人約 60、狗約 120、雞約 250、倉鼠約 500、蜂鳥約 1000。每一下心跳，就是一個音。">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #0d0a1a; color: #fff;
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    overflow: hidden;
+  }
+  #game {
+    display: block; width: 100vw; height: 100dvh;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* ---------- 底部工具列 ---------- */
+  #toolbar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    display: flex; gap: 8px; z-index: 5; flex-wrap: nowrap;
+    max-width: 98vw;
+  }
+  #toolbar button {
+    min-height: 44px; padding: 8px 16px;
+    border-radius: 999px; border: 1px solid rgba(255, 143, 171, .55);
+    background: rgba(38, 24, 66, .82); color: #ffd9e4;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    white-space: nowrap; backdrop-filter: blur(4px);
+  }
+  #toolbar button:active { background: rgba(120, 40, 80, .9); }
+  @media (max-width: 520px) {
+    #toolbar { gap: 5px; }
+    #toolbar button { padding: 8px 10px; font-size: 13px; }
+  }
+  /* ---------- 面板 ---------- */
+  .panelWrap {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 6, 24, .55); backdrop-filter: blur(3px);
+    padding: 14px;
+  }
+  .hidden { display: none !important; }
+  .card {
+    width: min(540px, 100%); max-height: 94dvh; overflow-y: auto;
+    touch-action: pan-y;
+    background: linear-gradient(160deg, #241547, #170f33);
+    border: 2px solid rgba(255, 143, 171, .65);
+    border-radius: 22px; padding: 24px 26px 22px;
+    box-shadow: 0 18px 60px rgba(0,0,0,.6);
+    text-align: center;
+  }
+  .card h1 { margin: 0; font-size: 40px; letter-spacing: 4px; }
+  .card h2 { margin: 0 0 6px; font-size: 30px; letter-spacing: 2px; }
+  .subtitle { color: #ff8fab; font-weight: 800; font-size: 17px; margin: 4px 0 12px; }
+  .card p { line-height: 1.75; font-size: 15.5px; color: #e9e4ff; margin: 8px 0; text-align: left; }
+  .card p.center { text-align: center; }
+  .card .note { font-size: 13px; color: #b9aede; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0 4px; }
+  .chip {
+    border: 1px solid rgba(255,255,255,.28); border-radius: 999px;
+    padding: 4px 11px; font-size: 13.5px; font-weight: 700;
+    background: rgba(255,255,255,.06);
+  }
+  .btnRow { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+  .btnRow button, .bigBtn {
+    min-height: 52px; border-radius: 14px; cursor: pointer;
+    font-size: 17px; font-weight: 800; letter-spacing: 1px;
+    border: 2px solid rgba(255, 143, 171, .8);
+    background: rgba(255, 143, 171, .14); color: #ffe3ec;
+  }
+  .btnRow button.primary {
+    background: linear-gradient(180deg, #ff5d8f, #e83e6b);
+    border-color: #ffb3c6; color: #fff;
+    box-shadow: 0 6px 22px rgba(232, 62, 107, .45);
+  }
+  .btnRow button:disabled { opacity: .4; cursor: default; }
+  .btnRow button:active:not(:disabled) { transform: scale(.985); }
+  .stats {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 4px;
+  }
+  .stat {
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 14px; padding: 10px 4px;
+  }
+  .stat .v { font-size: 26px; font-weight: 900; }
+  .stat .k { font-size: 12.5px; color: #c9bfe8; margin-top: 2px; }
+  #measureHeart {
+    width: 168px; height: 168px; margin: 14px auto 4px;
+    border-radius: 50%; border: 3px solid rgba(255,143,171,.8);
+    background: radial-gradient(circle at 50% 38%, rgba(255,93,143,.35), rgba(120,20,60,.25));
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  #measureHeart svg { width: 104px; height: 104px; transition: transform .08s; }
+  #measureHeart.tapped svg { transform: scale(1.18); }
+  #measureInfo { font-size: 17px; font-weight: 800; color: #ffd9e4; min-height: 28px; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="心跳樂隊遊戲畫面"></canvas>
+
+<div id="toolbar">
+  <button id="btnMute" type="button">靜音</button>
+  <button id="btnFree" type="button">自由合奏</button>
+  <button id="btnMeasure" type="button">測你的心跳</button>
+  <button id="btnRestart" type="button">重來</button>
+</div>
+
+<!-- 開始面板 -->
+<div id="startPanel" class="panelWrap">
+  <div class="card">
+    <h1>心跳樂隊</h1>
+    <div class="subtitle">每一下心跳 = 一個音</div>
+    <p>七種生物各有一條音軌，愛心音符依牠們的心率掉落，落到判定圈就發出一個音，並逐一加入合奏。藍鯨潛水時一分鐘只跳約 2 下，所以牠的大愛心要掉整整 30 秒——全員都在等那一聲「咚」。</p>
+    <p><b>你負責「人」那條軌道</b>：愛心落到判定圈時按<b>空白鍵</b>或<b>點按判定圈</b>，時機越準分數越高。點角色可以開關該動物，點其他音軌可以即興敲一下。</p>
+    <div class="chips">
+      <span class="chip" style="color:#93c5fd">藍鯨 約2 BPM</span>
+      <span class="chip" style="color:#c4b5fd">大象 約30 BPM</span>
+      <span class="chip" style="color:#fda4af">人 約60 BPM</span>
+      <span class="chip" style="color:#fcd34d">狗 約120 BPM</span>
+      <span class="chip" style="color:#d8b4fe">雞 約250 BPM</span>
+      <span class="chip" style="color:#fdba74">倉鼠 約500 BPM</span>
+      <span class="chip" style="color:#5eead4">蜂鳥 約1000 BPM</span>
+    </div>
+    <div class="btnRow">
+      <button id="btnStart" class="primary" type="button">開始合奏（等藍鯨那一聲咚）</button>
+      <button id="btnStartFree" type="button">自由合奏（全部一起來）</button>
+      <button id="btnStartMeasure" type="button">先測我的心跳</button>
+    </div>
+    <p class="note">心率為約略值，會隨活動狀態改變：藍鯨是潛水時的約 2 下／分，蜂鳥是飛行時的約 1000 下／分。一般而言，動物體型越小，心跳越快。建議戴耳機聽。</p>
+  </div>
+</div>
+
+<!-- 結算面板 -->
+<div id="resultPanel" class="panelWrap hidden">
+  <div class="card">
+    <h2>咚——藍鯨來了！</h2>
+    <div class="subtitle">等了 30 秒，就是這一下</div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="stScore">0</div><div class="k">分數</div></div>
+      <div class="stat"><div class="v" id="stCombo">0</div><div class="k">最高連擊</div></div>
+      <div class="stat"><div class="v" id="stAcc">0%</div><div class="k">命中率</div></div>
+      <div class="stat"><div class="v" id="stPerfect">0</div><div class="k">PERFECT</div></div>
+      <div class="stat"><div class="v" id="stGood">0</div><div class="k">GOOD</div></div>
+      <div class="stat"><div class="v" id="stMiss">0</div><div class="k">MISS</div></div>
+    </div>
+    <p class="center">你的心跳，一分鐘幾下？測出來還可以套用到「人」那條軌道，用你自己的心率跟動物合奏。</p>
+    <div class="btnRow">
+      <button id="btnAgain" class="primary" type="button">再來一次</button>
+      <button id="btnResultMeasure" type="button">測你的心跳</button>
+      <button id="btnResultFree" type="button">繼續自由合奏</button>
+    </div>
+  </div>
+</div>
+
+<!-- 測心跳面板 -->
+<div id="measurePanel" class="panelWrap hidden">
+  <div class="card">
+    <h2>測你的心跳</h2>
+    <p class="center">把手指輕放在頸側或手腕上感覺脈搏，跟著每一下心跳點一次大愛心，至少點 8 下。</p>
+    <button id="measureHeart" type="button" aria-label="跟著心跳點按">
+      <svg viewBox="0 0 100 100"><path d="M50 86 C20 62 8 44 8 29 C8 15 18 6 30 6 C40 6 47 12 50 20 C53 12 60 6 70 6 C82 6 92 15 92 29 C92 44 80 62 50 86 Z" fill="#ff5d8f" stroke="#ffb3c6" stroke-width="3"/></svg>
+    </button>
+    <div id="measureInfo">尚未開始點按</div>
+    <div class="btnRow">
+      <button id="btnApplyBpm" class="primary" type="button" disabled>套用到「人」軌道</button>
+      <button id="btnMeasureReset" type="button">重新測量</button>
+      <button id="btnMeasureClose" type="button">關閉</button>
+    </div>
+    <p class="note">這是點按估計，僅供遊戲與教學體驗，不是醫療測量。成人安靜時心率常見約 60–100 下／分。</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   心跳樂隊：把不同生物的心跳做成節奏合奏
+   - 7 條音軌依心率由慢到快排列，愛心音符掉落到判定圈發聲
+   - 合奏模式：動物逐一加入，玩家負責「人」軌道判定
+   - 藍鯨 2 BPM = 每 30 秒一下，大愛心掉落 30 秒後「咚」
+   ============================================================ */
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------------- 生物資料 ---------------- */
+const ANIMALS = [
+  { id: "whale",       name: "藍鯨", bpm: 2,    color: "#60a5fa", lane: "rgba(37,99,235,.22)",   heart: 58, travel: 30,  join: 0,  weight: 1.5 },
+  { id: "elephant",    name: "大象", bpm: 30,   color: "#a78bfa", lane: "rgba(139,124,246,.16)", heart: 33, travel: 2.4, join: 3,  weight: 1.08 },
+  { id: "human",       name: "人",   bpm: 60,   color: "#fb7185", lane: "rgba(244,63,94,.16)",   heart: 31, travel: 2.2, join: 6,  weight: 1.0 },
+  { id: "dog",         name: "狗",   bpm: 120,  color: "#fbbf24", lane: "rgba(245,158,11,.14)",  heart: 25, travel: 2.2, join: 9,  weight: 0.95 },
+  { id: "chicken",     name: "雞",   bpm: 250,  color: "#c084fc", lane: "rgba(168,85,247,.15)",  heart: 20, travel: 2.2, join: 12, weight: 0.9 },
+  { id: "hamster",     name: "倉鼠", bpm: 500,  color: "#fb923c", lane: "rgba(234,88,12,.15)",   heart: 16, travel: 2.2, join: 15, weight: 0.86 },
+  { id: "hummingbird", name: "蜂鳥", bpm: 1000, color: "#2dd4bf", lane: "rgba(20,184,166,.15)",  heart: 12, travel: 2.2, join: 18, weight: 0.82 }
+];
+const HUMAN = 2;
+let humanBpm = 60; // 可由「測你的心跳」改寫
+
+const lanes = ANIMALS.map(a => ({
+  ...a, joined: false, enabled: true, nextHit: Infinity,
+  bounce: 0, flash: 0, beatCount: 0
+}));
+function laneBpm(l) { return l.id === "human" ? humanBpm : l.bpm; }
+function laneInterval(l) { return 60 / laneBpm(l); }
+
+/* ---------------- 遊戲狀態 ---------------- */
+let mode = "idle";            // idle / ensemble / free
+let t = 0;                    // 遊戲時鐘（秒）
+let notes = [];               // {lane, hit, travel, resolved, missed}
+let ripples = [];             // {lane, age}
+let pops = [];                // {x, y, text, color, age, size}
+let score = 0, combo = 0, maxCombo = 0;
+let counts = { perfect: 0, good: 0, miss: 0 };
+let dongAge = 99;             // 藍鯨「咚」大字動畫年齡
+let shake = 0;
+let resultAt = Infinity;
+let bannerOverride = null, bannerOverrideUntil = 0;
+
+const SLOGANS = [
+  "等藍鯨的一下心跳！",
+  "每一下心跳，就是一個音",
+  "動物越小，心跳越快",
+  "藍鯨潛水時，每分鐘只跳約 2 下",
+  "咚——！藍鯨來了",
+  "你的心跳，一分鐘幾下？"
+];
+function bannerText() {
+  if (bannerOverride && t < bannerOverrideUntil) return bannerOverride;
+  if (mode === "ensemble") {
+    if (dongAge < 3) return SLOGANS[4];
+    if (t < 5) return SLOGANS[0];
+    if (t < 10) return SLOGANS[1];
+    if (t < 19) return SLOGANS[2];
+    return SLOGANS[3];
+  }
+  if (mode === "free") {
+    if (dongAge < 3) return SLOGANS[4];
+    return SLOGANS[Math.floor(t / 7) % SLOGANS.length];
+  }
+  return SLOGANS[1];
+}
+
+/* ---------------- 音訊（Web Audio 合成，無外部音檔） ---------------- */
+let audioCtx = null, masterGain = null, muted = false;
+function ensureAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 8;
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.9;
+    masterGain.connect(comp); comp.connect(audioCtx.destination);
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+function tone(freq, type, dur, gain, slideTo, delay) {
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const t0 = audioCtx.currentTime + (delay || 0);
+  const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(gain, t0 + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(t0); osc.stop(t0 + dur + 0.05);
+}
+function noiseBurst(dur, gain, filterFreq, type, delay) {
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const t0 = audioCtx.currentTime + (delay || 0);
+  const len = Math.max(1, Math.floor(audioCtx.sampleRate * dur));
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const f = audioCtx.createBiquadFilter(); f.type = type || "lowpass"; f.frequency.value = filterFreq;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(gain, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t0);
+}
+/* 每種生物一個音色，音高大致沿五聲音階上升，合奏不打架 */
+function playLane(l) {
+  switch (l.id) {
+    case "whale": // 低沉的咚、咚
+      tone(58, "sine", 1.7, 0.95, 33, 0);
+      tone(52, "sine", 1.3, 0.55, 31, 0.44);
+      noiseBurst(0.5, 0.20, 170, "lowpass", 0);
+      noiseBurst(0.4, 0.12, 150, "lowpass", 0.44);
+      break;
+    case "elephant":
+      tone(98, "triangle", 0.55, 0.5, 68, 0);
+      noiseBurst(0.22, 0.07, 420, "lowpass", 0);
+      break;
+    case "human": // lub-dub 心跳聲
+      tone(74, "sine", 0.20, 0.75, 48, 0);
+      tone(64, "sine", 0.16, 0.48, 44, 0.17);
+      tone(130.8, "sine", 0.30, 0.10, null, 0);
+      break;
+    case "dog":
+      tone(215, "square", 0.11, 0.13, 138, 0);
+      noiseBurst(0.06, 0.05, 950, "bandpass", 0);
+      break;
+    case "chicken":
+      tone(620, "square", 0.07, 0.055, 890, 0);
+      tone(880, "square", 0.08, 0.05, 540, 0.09);
+      break;
+    case "hamster":
+      tone(l.beatCount % 2 ? 880 : 784, "sine", 0.07, 0.06, null, 0);
+      break;
+    case "hummingbird": {
+      const scale = [1046.5, 1318.5, 1568, 1318.5];
+      tone(scale[l.beatCount % 4], "sine", 0.04, 0.028, null, 0);
+      break;
+    }
+  }
+}
+
+/* ---------------- 流程控制 ---------------- */
+const $ = id => document.getElementById(id);
+function hidePanels() {
+  $("startPanel").classList.add("hidden");
+  $("resultPanel").classList.add("hidden");
+  $("measurePanel").classList.add("hidden");
+}
+function resetCommon() {
+  t = 0; notes = []; ripples = []; pops = [];
+  score = 0; combo = 0; maxCombo = 0;
+  counts = { perfect: 0, good: 0, miss: 0 };
+  dongAge = 99; shake = 0; resultAt = Infinity; bannerOverride = null;
+  lanes.forEach(l => { l.joined = false; l.enabled = true; l.nextHit = Infinity; l.bounce = 0; l.flash = 0; l.beatCount = 0; });
+}
+function startEnsemble() {
+  ensureAudio(); hidePanels(); resetCommon();
+  mode = "ensemble";
+  lanes.forEach(l => {
+    if (l.id === "whale") { l.joined = true; l.nextHit = l.travel; } // 30 秒後落下
+    else l.nextHit = l.join + l.travel; // 第一個音在加入後 travel 秒抵達
+  });
+}
+function startFree() {
+  ensureAudio(); hidePanels(); resetCommon();
+  mode = "free";
+  lanes.forEach((l, i) => {
+    l.joined = true;
+    l.nextHit = l.id === "whale" ? l.travel : l.travel + i * 0.13;
+  });
+}
+function showResult() {
+  const total = counts.perfect + counts.good + counts.miss;
+  $("stScore").textContent = score;
+  $("stCombo").textContent = maxCombo;
+  $("stAcc").textContent = total ? Math.round((counts.perfect + counts.good) / total * 100) + "%" : "—";
+  $("stPerfect").textContent = counts.perfect;
+  $("stGood").textContent = counts.good;
+  $("stMiss").textContent = counts.miss;
+  $("resultPanel").classList.remove("hidden");
+  mode = "free"; // 背景繼續合奏（人軌道改自動），藍鯨下一顆 30 秒後再來
+  lanes.forEach(l => { l.joined = true; });
+}
+
+/* ---------------- 更新 ---------------- */
+function triggerLane(i, judged) {
+  const l = lanes[i];
+  l.bounce = 1; l.flash = 1; l.beatCount++;
+  if (!ripples.some(r => r.lane === i && r.age < 0.16)) ripples.push({ lane: i, age: 0 });
+  playLane(l);
+  if (l.id === "whale") {
+    dongAge = 0; shake = 1;
+    if (mode === "ensemble" && !judged) {
+      score += 500;
+      resultAt = t + 2.8;
+    }
+  }
+}
+function update(dt) {
+  dongAge += dt;
+  shake = Math.max(0, shake - dt * 1.6);
+  lanes.forEach(l => {
+    l.bounce = Math.max(0, l.bounce - dt * 3.2);
+    l.flash = Math.max(0, l.flash - dt * 2.6);
+  });
+  ripples.forEach(r => r.age += dt);
+  ripples = ripples.filter(r => r.age < 0.7);
+  pops.forEach(p => p.age += dt);
+  pops = pops.filter(p => p.age < 0.95);
+  if (mode === "idle") return;
+
+  t += dt;
+
+  // 逐一加入合奏
+  if (mode === "ensemble") {
+    lanes.forEach(l => { if (!l.joined && t >= l.join) l.joined = true; });
+  }
+
+  // 產生音符：提早 travel 秒出生，hit 時間抵達判定圈
+  lanes.forEach((l, i) => {
+    if (!l.joined || !l.enabled) return;
+    let guard = 0;
+    while (l.nextHit - l.travel <= t && guard++ < 40) {
+      notes.push({ lane: i, hit: l.nextHit, travel: l.travel, resolved: false, missed: false });
+      l.nextHit += laneInterval(l);
+    }
+  });
+
+  // 音符抵達判定
+  for (const n of notes) {
+    if (n.resolved) continue;
+    const l = lanes[n.lane];
+    if (n.lane === HUMAN && mode === "ensemble" && resultAt === Infinity) {
+      if (t > n.hit + 0.18) { // 玩家沒打到
+        n.resolved = true; n.missed = true;
+        counts.miss++; combo = 0;
+        addPop(n.lane, "MISS", "#9a93b8", 20);
+      }
+    } else if (t >= n.hit) {
+      n.resolved = true;
+      if (l.enabled) triggerLane(n.lane, false);
+      if (l.id === "whale" && mode === "ensemble") addPop(n.lane, "PERFECT!", "#ffd93d", 30);
+    }
+  }
+  notes = notes.filter(n => t < n.hit + 0.4);
+
+  if (t >= resultAt) { resultAt = Infinity; showResult(); }
+}
+function addPop(laneIdx, text, color, size) {
+  const g = layout();
+  const half = (size || 22) * text.length * 0.34;
+  const x = Math.max(g.stageX + half, Math.min(g.lanes[laneIdx].cx, g.stageX + g.stageW - half));
+  pops.push({ x, y: g.judgeY - 44, text, color, age: 0, size: size || 22 });
+}
+
+/* 玩家打擊「人」軌道 */
+function playerHit() {
+  if (mode !== "ensemble" || resultAt !== Infinity) return;
+  ensureAudio();
+  let best = null, bestDiff = Infinity;
+  for (const n of notes) {
+    if (n.lane !== HUMAN || n.resolved) continue;
+    const d = Math.abs(t - n.hit);
+    if (d < bestDiff) { bestDiff = d; best = n; }
+  }
+  const l = lanes[HUMAN];
+  if (best && bestDiff <= 0.18) {
+    best.resolved = true;
+    combo++; maxCombo = Math.max(maxCombo, combo);
+    if (bestDiff <= 0.09) {
+      counts.perfect++; score += 300 + combo * 2;
+      addPop(HUMAN, "PERFECT!", "#ffd93d", 27);
+    } else {
+      counts.good++; score += 100 + combo;
+      addPop(HUMAN, "GOOD", "#7bf1a8", 23);
+    }
+    triggerLane(HUMAN, true);
+  } else {
+    // 空打：只有小漣漪回饋，不扣分、不斷連擊
+    l.flash = Math.max(l.flash, 0.45);
+    ripples.push({ lane: HUMAN, age: 0.25 });
+    if (best && bestDiff <= 0.45) addPop(HUMAN, t < best.hit ? "太早了" : "太晚了", "#c9bfe8", 17);
+  }
+}
+
+/* ---------------- 版面 ---------------- */
+function layout() {
+  const compact = H < 600;
+  const veryCompact = H < 470;
+  const stageW = Math.min(W * 0.98, 690);
+  const stageX = (W - stageW) / 2;
+  const headerY = compact ? 8 : 16;
+  const headerH = veryCompact ? 34 : compact ? 42 : 56;
+  const bannerY = headerY + headerH + (compact ? 4 : 8);
+  const bannerH = veryCompact ? 28 : compact ? 34 : 44;
+  const labelY = bannerY + bannerH + (compact ? 4 : 8);
+  const labelH = veryCompact ? 26 : compact ? 32 : 42;
+  const laneTop = labelY + labelH;
+  const toolbarH = 60;
+  const charH = Math.max(46, Math.min(104, stageW * 0.155, H * 0.21));
+  const judgeY = H - toolbarH - charH - (veryCompact ? 22 : 30);
+  const totalWeight = lanes.reduce((s, l) => s + l.weight, 0);
+  let x = stageX;
+  const laneGeos = lanes.map(l => {
+    const w = stageW * l.weight / totalWeight;
+    const g = { x, w, cx: x + w / 2 };
+    x += w;
+    return g;
+  });
+  return { stageX, stageW, headerY, headerH, bannerY, bannerH, labelY, labelH, laneTop, judgeY, charH, toolbarH, lanes: laneGeos, compact };
+}
+
+/* ---------------- 繪圖工具 ---------------- */
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function ellipse(x, y, rx, ry, rot) {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2); ctx.fill();
+}
+function circle(x, y, r) { ellipse(x, y, r, r, 0); }
+function heartPath(cx, cy, s) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.85);
+  ctx.bezierCurveTo(cx - s * 1.25, cy + s * 0.1, cx - s * 0.95, cy - s * 0.95, cx - s * 0.42, cy - s * 0.95);
+  ctx.bezierCurveTo(cx - s * 0.12, cy - s * 0.95, cx, cy - s * 0.62, cx, cy - s * 0.38);
+  ctx.bezierCurveTo(cx, cy - s * 0.62, cx + s * 0.12, cy - s * 0.95, cx + s * 0.42, cy - s * 0.95);
+  ctx.bezierCurveTo(cx + s * 0.95, cy - s * 0.95, cx + s * 1.25, cy + s * 0.1, cx, cy + s * 0.85);
+  ctx.closePath();
+}
+function drawHeart(cx, cy, s, gray) {
+  const grad = ctx.createLinearGradient(cx, cy - s, cx, cy + s);
+  if (gray) { grad.addColorStop(0, "#8d87a3"); grad.addColorStop(1, "#5d5875"); }
+  else { grad.addColorStop(0, "#ff8fab"); grad.addColorStop(0.55, "#ff5d8f"); grad.addColorStop(1, "#e83e6b"); }
+  heartPath(cx, cy, s);
+  ctx.fillStyle = grad; ctx.fill();
+  ctx.strokeStyle = gray ? "rgba(255,255,255,.25)" : "rgba(255,205,220,.85)";
+  ctx.lineWidth = Math.max(1, s * 0.07); ctx.stroke();
+  if (s > 16) { // 高光
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ellipse(cx - s * 0.38, cy - s * 0.42, s * 0.16, s * 0.24, -0.5);
+  }
+}
+function col(c, gray, shade) { return gray ? shade : c; }
+
+/* ---------------- 角色繪圖（手繪向量，灰階 = 未加入／已關閉） ---------------- */
+function drawAnimal(id, cx, cy, s, gray, bounce, time) {
+  ctx.save();
+  ctx.translate(cx, cy - bounce * s * 0.10);
+  const sq = 1 + bounce * 0.07;
+  ctx.scale(sq, 2 - sq > 0 ? 1 - bounce * 0.05 : 1);
+  const u = s / 100; // 以 100 為基準單位
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+  if (id === "whale") {
+    ctx.fillStyle = col("#2f6fd6", gray, "#6f6a86");
+    // 尾鰭
+    ctx.beginPath();
+    ctx.moveTo(-34 * u, -2 * u); ctx.lineTo(-52 * u, -20 * u); ctx.lineTo(-46 * u, -2 * u);
+    ctx.lineTo(-52 * u, 14 * u); ctx.lineTo(-33 * u, 8 * u); ctx.closePath(); ctx.fill();
+    // 身體
+    ctx.fillStyle = col("#3b82f6", gray, "#7d7894");
+    ellipse(2 * u, 0, 44 * u, 26 * u, -0.06);
+    // 肚皮
+    ctx.fillStyle = col("#bfdbfe", gray, "#a49eb8");
+    ellipse(8 * u, 13 * u, 34 * u, 13 * u, -0.04);
+    // 胸鰭
+    ctx.fillStyle = col("#2563eb", gray, "#655f7c");
+    ellipse(2 * u, 20 * u, 13 * u, 6 * u, 0.55);
+    // 眼睛與嘴
+    ctx.fillStyle = "#fff"; circle(30 * u, -6 * u, 5.5 * u);
+    ctx.fillStyle = "#17203a"; circle(31.5 * u, -6 * u, 3 * u);
+    ctx.strokeStyle = col("#1d4ed8", gray, "#55506c"); ctx.lineWidth = 2.4 * u;
+    ctx.beginPath(); ctx.arc(34 * u, 4 * u, 9 * u, 0.25, 1.5); ctx.stroke();
+    // 噴水
+    ctx.fillStyle = col("#7dd3fc", gray, "#9d97b2");
+    ellipse(14 * u, -34 * u, 3.4 * u, 6 * u, 0);
+    ellipse(6 * u, -30 * u, 3 * u, 5 * u, -0.5);
+    ellipse(22 * u, -30 * u, 3 * u, 5 * u, 0.5);
+  } else if (id === "elephant") {
+    ctx.fillStyle = col("#8d99b5", gray, "#6f6a86");
+    ellipse(-30 * u, -6 * u, 19 * u, 26 * u, 0.25);   // 左耳
+    ellipse(30 * u, -6 * u, 19 * u, 26 * u, -0.25);   // 右耳
+    ctx.fillStyle = col("#aab6cc", gray, "#8a85a0");
+    circle(0, -4 * u, 30 * u);                        // 頭
+    ctx.fillStyle = col("#c3cddd", gray, "#9d97b2");
+    ellipse(-27 * u, -4 * u, 11 * u, 18 * u, 0.25);
+    ellipse(27 * u, -4 * u, 11 * u, 18 * u, -0.25);
+    // 鼻子
+    ctx.strokeStyle = col("#93a3bf", gray, "#7d7894"); ctx.lineWidth = 13 * u;
+    ctx.beginPath(); ctx.moveTo(0, 8 * u);
+    ctx.quadraticCurveTo(2 * u, 30 * u, -6 * u, 40 * u); ctx.stroke();
+    // 象牙
+    ctx.fillStyle = col("#fff7e0", gray, "#b5b0c6");
+    ctx.beginPath(); ctx.moveTo(-13 * u, 16 * u); ctx.lineTo(-19 * u, 30 * u); ctx.lineTo(-7 * u, 22 * u); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(13 * u, 16 * u); ctx.lineTo(19 * u, 30 * u); ctx.lineTo(7 * u, 22 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#17203a";
+    circle(-13 * u, -12 * u, 3.4 * u); circle(13 * u, -12 * u, 3.4 * u);
+    ctx.fillStyle = col("#f9a8d4", gray, "#9d97b2");
+    ellipse(-21 * u, 4 * u, 6 * u, 4 * u, 0); ellipse(21 * u, 4 * u, 6 * u, 4 * u, 0);
+  } else if (id === "human") {
+    // 身體（吊帶褲）
+    ctx.fillStyle = col("#2563eb", gray, "#6f6a86");
+    rr(-17 * u, 14 * u, 34 * u, 30 * u, 7 * u); ctx.fill();
+    ctx.fillStyle = col("#facc15", gray, "#8a85a0");
+    rr(-19 * u, 2 * u, 38 * u, 17 * u, 7 * u); ctx.fill();
+    ctx.fillStyle = col("#2563eb", gray, "#6f6a86");
+    rr(-14 * u, 2 * u, 8 * u, 16 * u, 3 * u); ctx.fill();
+    rr(6 * u, 2 * u, 8 * u, 16 * u, 3 * u); ctx.fill();
+    ctx.fillStyle = "#fff";
+    circle(-10 * u, 17 * u, 2.6 * u); circle(10 * u, 17 * u, 2.6 * u);
+    // 手臂
+    ctx.strokeStyle = col("#f2c49b", gray, "#9d97b2"); ctx.lineWidth = 8 * u;
+    const armSwing = bounce * 14 * u;
+    ctx.beginPath(); ctx.moveTo(-18 * u, 8 * u); ctx.lineTo(-27 * u, 24 * u - armSwing); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(18 * u, 8 * u); ctx.lineTo(27 * u, 24 * u - armSwing); ctx.stroke();
+    // 頭
+    ctx.fillStyle = col("#f7cfA8".toLowerCase(), gray, "#a49eb8");
+    circle(0, -20 * u, 21 * u);
+    ctx.fillStyle = col("#6b4226", gray, "#55506c"); // 頭髮
+    ctx.beginPath(); ctx.arc(0, -24 * u, 21 * u, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill();
+    ellipse(0, -38 * u, 15 * u, 8 * u, 0);
+    ctx.fillStyle = "#17203a";
+    circle(-7.5 * u, -19 * u, 2.6 * u); circle(7.5 * u, -19 * u, 2.6 * u);
+    ctx.strokeStyle = "#8a4b2a"; ctx.lineWidth = 2.4 * u;
+    ctx.beginPath(); ctx.arc(0, -13 * u, 7 * u, 0.3, Math.PI - 0.3); ctx.stroke();
+    ctx.fillStyle = col("#f9a8d4", gray, "#9d97b2");
+    ellipse(-14 * u, -12 * u, 4.6 * u, 3.2 * u, 0); ellipse(14 * u, -12 * u, 4.6 * u, 3.2 * u, 0);
+  } else if (id === "dog") {
+    ctx.fillStyle = col("#b45309", gray, "#655f7c");
+    ellipse(-27 * u, -14 * u, 11 * u, 24 * u, 0.35);  // 耳朵
+    ellipse(27 * u, -14 * u, 11 * u, 24 * u, -0.35);
+    ctx.fillStyle = col("#e8a558", gray, "#8a85a0");
+    circle(0, -4 * u, 31 * u);
+    ctx.fillStyle = col("#fff3e0", gray, "#b5b0c6");
+    ellipse(0, 12 * u, 17 * u, 13 * u, 0);            // 口鼻
+    ellipse(0, -24 * u, 10 * u, 12 * u, 0);           // 額頭白紋
+    ctx.fillStyle = "#33241a";
+    ellipse(0, 5 * u, 6.5 * u, 5 * u, 0);             // 鼻子
+    circle(-13 * u, -12 * u, 3.6 * u); circle(13 * u, -12 * u, 3.6 * u);
+    ctx.fillStyle = col("#ff8fab", gray, "#9d97b2"); // 舌頭
+    rr(-6 * u, 17 * u, 12 * u, 13 * u, 6 * u); ctx.fill();
+    ctx.fillStyle = col("#e11d48", gray, "#6f6a86"); // 項圈
+    rr(-20 * u, 30 * u, 40 * u, 8 * u, 4 * u); ctx.fill();
+    ctx.fillStyle = col("#fde68a", gray, "#a49eb8");
+    circle(0, 40 * u, 5 * u);
+  } else if (id === "chicken") {
+    ctx.fillStyle = col("#e2e8f0", gray, "#8a85a0"); // 尾羽
+    ellipse(-30 * u, -16 * u, 9 * u, 20 * u, -0.7);
+    ellipse(-24 * u, -24 * u, 8 * u, 18 * u, -0.35);
+    ctx.fillStyle = col("#ffffff", gray, "#a49eb8");
+    ellipse(-2 * u, 8 * u, 32 * u, 27 * u, 0);        // 身體
+    circle(18 * u, -20 * u, 17 * u);                  // 頭
+    ctx.fillStyle = col("#eef2f7", gray, "#8a85a0"); // 翅膀
+    ellipse(-6 * u, 10 * u, 17 * u, 12 * u, -0.4);
+    ctx.fillStyle = col("#ef4444", gray, "#6f6a86"); // 雞冠
+    circle(8 * u, -36 * u, 7 * u); circle(17 * u, -40 * u, 8 * u); circle(26 * u, -35 * u, 7 * u);
+    ellipse(24 * u, -6 * u, 5 * u, 8 * u, 0);         // 肉垂
+    ctx.fillStyle = col("#f59e0b", gray, "#7d7894"); // 喙
+    ctx.beginPath(); ctx.moveTo(31 * u, -24 * u); ctx.lineTo(46 * u, -18 * u); ctx.lineTo(31 * u, -12 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#17203a"; circle(20 * u, -23 * u, 3.2 * u);
+    ctx.strokeStyle = col("#f59e0b", gray, "#7d7894"); ctx.lineWidth = 3.4 * u; // 腳
+    ctx.beginPath(); ctx.moveTo(-10 * u, 33 * u); ctx.lineTo(-10 * u, 44 * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8 * u, 33 * u); ctx.lineTo(8 * u, 44 * u); ctx.stroke();
+  } else if (id === "hamster") {
+    ctx.fillStyle = col("#d97706", gray, "#655f7c");
+    circle(-24 * u, -28 * u, 12 * u); circle(24 * u, -28 * u, 12 * u); // 耳朵
+    ctx.fillStyle = col("#fbcfe8", gray, "#9d97b2");
+    circle(-24 * u, -28 * u, 6 * u); circle(24 * u, -28 * u, 6 * u);
+    ctx.fillStyle = col("#f0b269", gray, "#8a85a0");
+    circle(0, 2 * u, 36 * u);                          // 圓身體
+    ctx.fillStyle = col("#fff3e0", gray, "#b5b0c6");
+    ellipse(0, 16 * u, 22 * u, 18 * u, 0);             // 肚皮
+    ellipse(-19 * u, 6 * u, 12 * u, 10 * u, 0);        // 頰囊
+    ellipse(19 * u, 6 * u, 12 * u, 10 * u, 0);
+    ctx.fillStyle = "#2a1c10";
+    circle(-12 * u, -10 * u, 4 * u); circle(12 * u, -10 * u, 4 * u);
+    ctx.fillStyle = "#fff";
+    circle(-10.6 * u, -11.6 * u, 1.4 * u); circle(13.4 * u, -11.6 * u, 1.4 * u);
+    ctx.fillStyle = col("#e11d48", gray, "#6f6a86");
+    ellipse(0, -1 * u, 4.4 * u, 3.4 * u, 0);           // 鼻子
+    ctx.fillStyle = "#fff";                            // 門牙
+    rr(-4.5 * u, 6 * u, 9 * u, 9 * u, 2 * u); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = 1.4 * u;
+    ctx.beginPath(); ctx.moveTo(0, 6 * u); ctx.lineTo(0, 15 * u); ctx.stroke();
+    ctx.fillStyle = col("#f9a8d4", gray, "#9d97b2");
+    ellipse(-26 * u, 2 * u, 6 * u, 4.4 * u, 0); ellipse(26 * u, 2 * u, 6 * u, 4.4 * u, 0);
+  } else if (id === "hummingbird") {
+    const flap = gray ? 0.25 : Math.sin(time * 42) * 0.85;
+    ctx.fillStyle = col("#0d9488", gray, "#655f7c"); // 尾羽
+    ctx.beginPath();
+    ctx.moveTo(-16 * u, 14 * u); ctx.lineTo(-40 * u, 34 * u); ctx.lineTo(-26 * u, 36 * u);
+    ctx.lineTo(-34 * u, 44 * u); ctx.lineTo(-10 * u, 26 * u); ctx.closePath(); ctx.fill();
+    // 翅膀（快速拍動）
+    ctx.save();
+    ctx.translate(-4 * u, -8 * u); ctx.rotate(-0.7 + flap * 0.55);
+    ctx.fillStyle = gray ? "rgba(157,151,178,.55)" : "rgba(153,246,228,.75)";
+    ellipse(-20 * u, 0, 24 * u, 8 * u, 0);
+    ctx.restore();
+    ctx.fillStyle = col("#14b8a6", gray, "#7d7894"); // 身體
+    ellipse(0, 4 * u, 27 * u, 19 * u, -0.5);
+    ctx.fillStyle = col("#ccfbf1", gray, "#b5b0c6");
+    ellipse(8 * u, 12 * u, 16 * u, 10 * u, -0.5);
+    ctx.fillStyle = col("#0f766e", gray, "#6f6a86"); // 頭
+    circle(20 * u, -16 * u, 14 * u);
+    ctx.fillStyle = col("#e11d48", gray, "#7d7894"); // 紅喉
+    ellipse(24 * u, -6 * u, 8 * u, 10 * u, -0.4);
+    ctx.strokeStyle = col("#334155", gray, "#55506c"); ctx.lineWidth = 3.6 * u; // 長喙
+    ctx.beginPath(); ctx.moveTo(31 * u, -19 * u); ctx.lineTo(54 * u, -13 * u); ctx.stroke();
+    ctx.fillStyle = "#0b1220"; circle(23 * u, -20 * u, 3.4 * u);
+    ctx.fillStyle = "#fff"; circle(24.2 * u, -21.2 * u, 1.2 * u);
+  }
+  ctx.restore();
+}
+
+/* ---------------- 主繪圖 ---------------- */
+function render(nowMs) {
+  const time = nowMs / 1000;
+  const g = layout();
+  // 背景：深紫漸層 + 半調點陣
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#1d123f"); bg.addColorStop(0.6, "#140d2e"); bg.addColorStop(1, "#0d0a1a");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(255,143,171,.10)";
+  const gap = 26;
+  for (let y = gap / 2, row = 0; y < H; y += gap, row++) {
+    for (let x = (row % 2) * gap / 2 + gap / 2; x < W; x += gap) {
+      ctx.beginPath(); ctx.arc(x, y, 2.1, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  ctx.save();
+  if (shake > 0) {
+    const m = shake * 7;
+    ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+  }
+
+  // 舞台底板
+  rr(g.stageX - 6, 6, g.stageW + 12, H - g.toolbarH - 8, 20);
+  ctx.fillStyle = "rgba(24,16,52,.62)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,143,171,.22)"; ctx.lineWidth = 1.5; ctx.stroke();
+
+  /* 標題列 */
+  const titleSize = g.compact ? 25 : 33;
+  drawHeart(g.stageX + titleSize * 0.55, g.headerY + g.headerH / 2, titleSize * 0.52, false);
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 ${titleSize}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+  ctx.fillText("心跳樂隊", g.stageX + titleSize * 1.35, g.headerY + g.headerH / 2 - (g.compact ? 7 : 9));
+  ctx.fillStyle = "#ff8fab";
+  ctx.font = `700 ${g.compact ? 11 : 13.5}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+  ctx.fillText("每一下心跳 = 一個音", g.stageX + titleSize * 1.4, g.headerY + g.headerH / 2 + (g.compact ? 13 : 16));
+
+  // 合奏徽章（不含人，最多 6 顆心，與原影片一致）
+  const heartCount = lanes.filter(l => l.id !== "human" && l.joined && l.enabled).length;
+  const badgeText = `合奏中 ${heartCount} 顆心`;
+  ctx.font = `800 ${g.compact ? 13 : 15.5}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+  const bw = ctx.measureText(badgeText).width + 30;
+  const bx = g.stageX + g.stageW - bw, by = g.headerY + g.headerH / 2 - 8;
+  rr(bx, by, bw, 32, 16);
+  ctx.fillStyle = "#e83e6b"; ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.fillText(badgeText, bx + bw / 2, by + 17);
+
+  // 分數與連擊
+  if (mode === "ensemble") {
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#ffe3ec";
+    ctx.font = `800 ${g.compact ? 12.5 : 14.5}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    ctx.fillText(`分數 ${score}　連擊 ${combo}`, g.stageX + g.stageW - 4, g.headerY + 7);
+  }
+
+  /* 標語橫幅 */
+  rr(g.stageX + 4, g.bannerY, g.stageW - 8, g.bannerH, g.bannerH / 2);
+  ctx.fillStyle = "rgba(60,20,60,.55)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,143,171,.85)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
+  const bannerSize = Math.min(g.compact ? 17 : 22, g.stageW / 17);
+  ctx.font = `900 ${bannerSize}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+  ctx.fillText(bannerText(), g.stageX + g.stageW / 2, g.bannerY + g.bannerH / 2 + 1);
+  drawHeart(g.stageX + 26, g.bannerY + g.bannerH / 2, 9, false);
+  drawHeart(g.stageX + g.stageW - 26, g.bannerY + g.bannerH / 2, 9, false);
+
+  /* 音軌 */
+  const laneBottom = g.judgeY + 18;
+  lanes.forEach((l, i) => {
+    const geo = g.lanes[i];
+    // 軌道底
+    ctx.fillStyle = l.lane;
+    ctx.fillRect(geo.x + 1.5, g.laneTop, geo.w - 3, laneBottom - g.laneTop);
+    if (i === HUMAN && mode === "ensemble") {
+      ctx.strokeStyle = `rgba(255,217,61,${0.45 + 0.3 * Math.sin(time * 5)})`;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(geo.x + 2.5, g.laneTop + 1, geo.w - 5, laneBottom - g.laneTop - 2);
+    }
+    // 標籤
+    ctx.textAlign = "center";
+    ctx.fillStyle = l.joined ? l.color : "#8d87a3";
+    ctx.font = `900 ${Math.min(17, geo.w * 0.3)}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    const label = i === HUMAN && mode === "ensemble" ? "人（你）" : l.name;
+    ctx.fillText(label, geo.cx, g.labelY + g.labelH * 0.32);
+    ctx.fillStyle = l.joined ? "#e9e4ff" : "#6f6a86";
+    const bpmText = `約${laneBpm(l)} BPM`;
+    let bpmSize = Math.min(12.5, geo.w * 0.21);
+    ctx.font = `700 ${bpmSize}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    const bpmW = ctx.measureText(bpmText).width;
+    if (bpmW > geo.w - 3) { bpmSize *= (geo.w - 3) / bpmW; ctx.font = `700 ${bpmSize}px "PingFang TC","Microsoft JhengHei",sans-serif`; }
+    ctx.fillText(bpmText, geo.cx, g.labelY + g.labelH * 0.78);
+  });
+
+  // 判定線
+  ctx.strokeStyle = "rgba(255,255,255,.4)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(g.stageX + 4, g.judgeY); ctx.lineTo(g.stageX + g.stageW - 4, g.judgeY); ctx.stroke();
+
+  /* 音符（裁切在軌道區內） */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(g.stageX, g.laneTop + 2, g.stageW, laneBottom - g.laneTop + 18); ctx.clip();
+  const heartScale = Math.max(0.34, Math.min(1.05, g.stageW / 640, (g.judgeY - g.laneTop) / 430));
+  for (const n of notes) {
+    const l = lanes[n.lane], geo = g.lanes[n.lane];
+    const remain = n.hit - t;
+    const y = g.judgeY - (remain / n.travel) * (g.judgeY - g.laneTop);
+    if (y < g.laneTop - 50) continue;
+    drawHeart(geo.cx, y, l.heart * heartScale * 0.62, n.missed || !l.enabled);
+  }
+  ctx.restore();
+
+  /* 判定圈與漣漪 */
+  lanes.forEach((l, i) => {
+    const geo = g.lanes[i];
+    const r = Math.min(27, geo.w * 0.37);
+    if (l.flash > 0) {
+      ctx.beginPath(); ctx.arc(geo.cx, g.judgeY, r, 0, Math.PI * 2);
+      ctx.fillStyle = l.color + Math.round(l.flash * 90).toString(16).padStart(2, "0");
+      ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(geo.cx, g.judgeY, r, 0, Math.PI * 2);
+    ctx.strokeStyle = l.joined && l.enabled ? l.color : "#5d5875";
+    ctx.lineWidth = i === HUMAN && mode === "ensemble" ? 4 : 3;
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(geo.cx, g.judgeY, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = l.joined && l.enabled ? l.color : "#5d5875"; ctx.fill();
+  });
+  for (const r of ripples) {
+    const geo = g.lanes[r.lane], l = lanes[r.lane];
+    const baseR = Math.min(27, geo.w * 0.37);
+    ctx.beginPath();
+    ctx.arc(geo.cx, g.judgeY, baseR + r.age * 64, 0, Math.PI * 2);
+    ctx.strokeStyle = l.color;
+    ctx.globalAlpha = Math.max(0, 0.75 * (1 - r.age / 0.7));
+    ctx.lineWidth = 3; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /* 角色列 */
+  lanes.forEach((l, i) => {
+    const geo = g.lanes[i];
+    const size = Math.min(geo.w * 1.02, g.charH * 1.12);
+    const cy = g.judgeY + 24 + g.charH / 2;
+    // 影子
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    ellipse(geo.cx, cy + size * 0.46, size * 0.34, size * 0.07, 0);
+    const gray = !l.joined || !l.enabled;
+    const idleBob = mode === "idle" ? Math.sin(time * 2 + i) * 0.25 + 0.25 : 0;
+    drawAnimal(l.id, geo.cx, cy, size, gray, Math.max(l.bounce, idleBob * 0.4), time);
+    if (l.joined && !l.enabled) { // 已關閉標記
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      const px = geo.cx + size * 0.3, py = cy - size * 0.34;
+      ctx.fillRect(px - 7, py - 8, 5, 16);
+      ctx.fillRect(px + 2, py - 8, 5, 16);
+    }
+  });
+
+  /* 操作提示 */
+  if (mode === "ensemble" && t > 4.5 && t < 13 && counts.perfect + counts.good < 3) {
+    const geo = g.lanes[HUMAN];
+    const text = "空白鍵或點判定圈";
+    ctx.font = `800 14px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    const w = ctx.measureText(text).width + 22;
+    const x = Math.max(g.stageX + 4, Math.min(geo.cx - w / 2, g.stageX + g.stageW - w - 4));
+    const y = g.judgeY - 138 + Math.sin(time * 4) * 3;
+    rr(x, y, w, 30, 15);
+    ctx.fillStyle = "rgba(255,217,61,.92)"; ctx.fill();
+    ctx.fillStyle = "#4a2c00"; ctx.textAlign = "center";
+    ctx.fillText(text, x + w / 2, y + 16);
+  }
+
+  /* 判定文字 */
+  for (const p of pops) {
+    ctx.globalAlpha = Math.max(0, 1 - p.age / 0.95);
+    ctx.fillStyle = p.color; ctx.textAlign = "center";
+    const scale = 1 + Math.max(0, 0.35 - p.age) * 0.9;
+    ctx.font = `900 ${p.size * scale}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    ctx.fillText(p.text, p.x, p.y - p.age * 42);
+    ctx.globalAlpha = 1;
+  }
+
+  /* 藍鯨「咚」大字 */
+  if (dongAge < 2.4) {
+    const a = dongAge < 0.15 ? dongAge / 0.15 : Math.max(0, 1 - (dongAge - 1.5) / 0.9);
+    const scale = 1 + Math.max(0, 0.3 - dongAge) * 1.4;
+    ctx.globalAlpha = Math.min(1, a);
+    ctx.textAlign = "center";
+    ctx.font = `900 ${Math.min(92, g.stageW * 0.16) * scale}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    ctx.lineWidth = 10; ctx.strokeStyle = "rgba(120,20,60,.85)";
+    const dongY = g.laneTop + (g.judgeY - g.laneTop) * 0.42;
+    ctx.strokeText("咚！咚！", g.stageX + g.stageW / 2, dongY);
+    ctx.fillStyle = "#ffd93d";
+    ctx.fillText("咚！咚！", g.stageX + g.stageW / 2, dongY);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+}
+
+/* ---------------- 主迴圈 ---------------- */
+let lastMs = performance.now();
+function frame(nowMs) {
+  const dt = Math.min(0.05, (nowMs - lastMs) / 1000);
+  lastMs = nowMs;
+  update(dt);
+  render(nowMs);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------------- 輸入 ---------------- */
+canvas.addEventListener("pointerdown", e => {
+  ensureAudio();
+  if (mode === "idle") return;
+  const g = layout();
+  const x = e.clientX, y = e.clientY;
+  if (x < g.stageX || x > g.stageX + g.stageW) return;
+  const idx = g.lanes.findIndex(geo => x >= geo.x && x < geo.x + geo.w);
+  if (idx < 0) return;
+  const l = lanes[idx];
+  if (y > g.judgeY + 20) {
+    // 點角色：開關該動物（合奏模式的「人」改為打擊）
+    if (idx === HUMAN && mode === "ensemble") { playerHit(); return; }
+    if (!l.joined) return;
+    l.enabled = !l.enabled;
+    if (!l.enabled) {
+      notes = notes.filter(n => n.lane !== idx);
+    } else {
+      l.nextHit = t + l.travel;
+      triggerLane(idx, true);
+    }
+  } else if (y > g.laneTop - 10) {
+    // 點音軌：人軌道判定，其他即興敲一下
+    if (idx === HUMAN && mode === "ensemble") playerHit();
+    else if (l.joined && l.enabled) triggerLane(idx, true);
+  }
+});
+canvas.addEventListener("dblclick", e => e.preventDefault());
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (!$("measurePanel").classList.contains("hidden")) { measureTap(); return; }
+    if (mode === "ensemble") playerHit();
+    else if (mode === "idle") startEnsemble();
+  }
+});
+
+/* ---------------- 按鈕 ---------------- */
+$("btnStart").addEventListener("click", startEnsemble);
+$("btnStartFree").addEventListener("click", startFree);
+$("btnAgain").addEventListener("click", startEnsemble);
+$("btnResultFree").addEventListener("click", () => { hidePanels(); });
+$("btnFree").addEventListener("click", startFree);
+$("btnRestart").addEventListener("click", startEnsemble);
+$("btnMute").addEventListener("click", () => {
+  ensureAudio();
+  muted = !muted;
+  if (masterGain) masterGain.gain.value = muted ? 0 : 0.9;
+  $("btnMute").textContent = muted ? "取消靜音" : "靜音";
+});
+
+/* ---------------- 測你的心跳 ---------------- */
+let measureTaps = [], measuredBpm = null;
+function openMeasure() {
+  ensureAudio();
+  measureTaps = []; measuredBpm = null;
+  $("measureInfo").textContent = "尚未開始點按";
+  $("btnApplyBpm").disabled = true;
+  $("btnApplyBpm").textContent = mode === "idle" ? "套用並開始合奏" : "套用到「人」軌道";
+  $("measurePanel").classList.remove("hidden");
+}
+function measureTap() {
+  ensureAudio();
+  const now = performance.now();
+  if (measureTaps.length && now - measureTaps[measureTaps.length - 1] > 2500) measureTaps = [];
+  measureTaps.push(now);
+  if (measureTaps.length > 13) measureTaps.shift();
+  tone(74, "sine", 0.18, 0.7, 48, 0);
+  tone(64, "sine", 0.14, 0.45, 44, 0.16);
+  const heart = $("measureHeart");
+  heart.classList.add("tapped");
+  setTimeout(() => heart.classList.remove("tapped"), 110);
+  const n = measureTaps.length;
+  if (n >= 5) {
+    const intervals = [];
+    for (let i = 1; i < n; i++) intervals.push(measureTaps[i] - measureTaps[i - 1]);
+    const avg = intervals.reduce((s, v) => s + v, 0) / intervals.length;
+    measuredBpm = Math.round(60000 / avg);
+    $("measureInfo").textContent = `點了 ${n} 下，估計約 ${measuredBpm} 下／分`;
+    $("btnApplyBpm").disabled = !(measuredBpm >= 35 && measuredBpm <= 180);
+  } else {
+    $("measureInfo").textContent = `點了 ${n} 下，再點 ${Math.max(0, 8 - n)} 下以上更準`;
+  }
+}
+$("measureHeart").addEventListener("pointerdown", e => { e.preventDefault(); measureTap(); });
+$("btnMeasure").addEventListener("click", openMeasure);
+$("btnStartMeasure").addEventListener("click", openMeasure);
+$("btnResultMeasure").addEventListener("click", openMeasure);
+$("btnMeasureReset").addEventListener("click", openMeasure);
+$("btnMeasureClose").addEventListener("click", () => {
+  $("measurePanel").classList.add("hidden");
+  if (mode === "idle") $("startPanel").classList.remove("hidden");
+});
+$("btnApplyBpm").addEventListener("click", () => {
+  if (!measuredBpm) return;
+  humanBpm = Math.max(40, Math.min(140, measuredBpm));
+  $("measurePanel").classList.add("hidden");
+  if (mode === "idle") {
+    startEnsemble();
+  } else {
+    // 立即以新心率重排人軌道
+    notes = notes.filter(n => n.lane !== HUMAN);
+    lanes[HUMAN].joined = true;
+    lanes[HUMAN].nextHit = t + lanes[HUMAN].travel;
+    bannerOverride = `你的心率約 ${humanBpm} BPM，一起合奏！`;
+    bannerOverrideUntil = t + 4;
+  }
+});
+
+/* ---------------- 示範／測試參數 ----------------
+   ?demo=ensemble&seek=21 可直接跳到合奏進行中的畫面（供截圖驗證） */
+(function demoFromUrl() {
+  const q = new URLSearchParams(location.search);
+  const demo = q.get("demo");
+  if (!demo) return;
+  if (demo === "free") startFree(); else startEnsemble();
+  const seek = Math.min(35, parseFloat(q.get("seek") || "0") || 0);
+  const step = 1 / 30;
+  for (let s = 0; s < seek; s += step) update(step);
+  if (q.get("hit") === "1") { // 模擬玩家打中最近的人軌道音符
+    const n = notes.find(n => n.lane === HUMAN && !n.resolved);
+    if (n) { const save = t; t = n.hit; playerHit(); t = save; }
+  }
+})();
+window.__hb = { lanes, get mode() { return mode; }, get t() { return t; }, get score() { return score; }, startEnsemble, startFree, playerHit };
+</script>
+</body>
+</html>
