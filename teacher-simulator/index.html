@@ -45,7 +45,12 @@
   #plates{position:absolute;inset:0;pointer-events:none;overflow:hidden}
   .plate{
     position:absolute;transform:translate(-50%,-100%);width:92px;text-align:center;
-    transition:opacity .2s;
+    transition:opacity .2s;pointer-events:auto;cursor:pointer;padding:4px 2px;
+  }
+  .plate:hover .name{border-color:var(--accent);background:#fff3e8}
+  @keyframes platePulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+  .plate.daydream .name,.plate.sleep .name,.plate.exploded .name{
+    animation:platePulse 0.9s ease-in-out infinite;font-weight:900;
   }
   .plate .bubble{
     display:none;margin:0 auto 3px;max-width:118px;width:max-content;
@@ -671,7 +676,7 @@ function buildStudent(s,seat){
     const a=new THREE.Mesh(new THREE.CapsuleGeometry(0.1,0.42,5,12),mat(s.shirt,0.8));
     a.position.y=-0.28;a.castShadow=true;pivot.add(a);
     const hand=sph(0.1,s.skin,0,-0.58,0);pivot.add(hand);
-    pivot.rotation.x=-0.95;pivot.rotation.z=0.18*side;
+    pivot.rotation.x=0.95;pivot.rotation.z=0.18*side;
     body.add(pivot);return pivot;
   }
   const armL=arm(-1),armR=arm(1);
@@ -784,6 +789,9 @@ function buildPlates(){
         <div class="mini stam"><i></i></div>
         <div class="mini mast"><i></i></div>
       </div>`;
+    d.title='點學生身體或名字都可以';
+    d.addEventListener('pointerdown',e=>e.stopPropagation());
+    d.addEventListener('click',e=>{e.stopPropagation();clickStudent(s)});
     box.appendChild(d);plateEls.push(d);
   });
 }
@@ -938,8 +946,8 @@ function chooseAction(id){
   const concept=G.unit.concepts[G.conceptIdx][0];
   $('#lectureHint').innerHTML=id==='rest'
     ?'休息時間：全班伸展、喝水…'
-    :`${a.icon} ${a.name}「${concept}」— <span>點晃神的學生提醒他（小心爆炸）</span>`;
-  setPrompt(id==='rest'?'休息中':'上課中',id==='rest'?'體力與專注回復中':'點學生：晃神→提醒（精力 1）／爆炸→安撫（精力 2）／專心→眼神鼓勵');
+    :`${a.icon} ${a.name}「${concept}」— <span>點晃神學生的身體或名字提醒他（小心爆炸）</span>`;
+  setPrompt(id==='rest'?'休息中':'上課中',id==='rest'?'體力與專注回復中':'點學生身體或名字都可以：晃神→提醒（精力 1）／爆炸→安撫（精力 2）／專心→眼神鼓勵');
   sfx.click();
 }
 
@@ -1237,7 +1245,14 @@ renderer.domElement.addEventListener('pointerdown',e=>{
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener('pointermove',e=>{
-  if(!pointerDown)return;
+  if(!pointerDown){
+    const rect=renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2(
+      ((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1),camera);
+    renderer.domElement.style.cursor=
+      raycaster.intersectObjects(hitMeshes,false).length?'pointer':'grab';
+    return;
+  }
   const dx=e.clientX-pointerDown.x,dy=e.clientY-pointerDown.y;
   if(Math.hypot(dx,dy)>7){
     targetYaw=clamp(pointerDown.yaw-dx*0.0022,-0.5,0.5);
@@ -1304,19 +1319,19 @@ function animateStudents(t,dt){
         headY=Math.sin(t*0.6+s.phase)*0.14,
         headZ=Math.sin(t*1.1+s.phase)*0.04,
         bodyY=o.baseY+Math.sin(t*2.1+s.phase)*0.018,
-        armX=-0.95,armZ=0.18;
+        armX=0.95,armZ=0.18;
     if(s.status==='daydream'){
-      headX=-0.3;headY=0.45+Math.sin(t*0.8+s.phase)*0.18;headZ=0.42;
-      armX=-0.55;
+      headX=0.3;headY=0.45+Math.sin(t*0.8+s.phase)*0.18;headZ=0.42;
+      armX=0.55;
     }else if(s.status==='sleep'){
-      headX=0.88;headY=0.15;headZ=0.12;bodyY=o.baseY-0.14;armX=-1.35;
+      headX=-0.85;headY=0.15;headZ=0.12;bodyY=o.baseY-0.14;armX=1.35;
     }else if(s.status==='exploded'){
-      headX=-0.22+Math.sin(t*26+s.phase)*0.09;
+      headX=0.25+Math.sin(t*26+s.phase)*0.09;
       headZ=Math.sin(t*31+s.phase)*0.13;
       bodyY=o.baseY+0.48+Math.abs(Math.sin(t*9+s.phase))*0.09;
-      armX=-2.75;armZ=0.65;
+      armX=2.75;armZ=0.65;
     }else if(s.bubbleT>0){
-      headX=0.16+Math.sin(t*7+s.phase)*0.09;   // nodding
+      headX=-0.02+Math.sin(t*7+s.phase)*0.1;   // nodding
     }
     o.headG.rotation.x=lerp(o.headG.rotation.x,headX,k);
     o.headG.rotation.y=lerp(o.headG.rotation.y,headY,k);
