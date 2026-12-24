@@ -67,6 +67,8 @@
   .plate.sleep .bubble{display:block;background:#e8e4f5;border-color:#a79cc9}
   .plate.exploded .bubble{display:block;background:#ffe3dd;border-color:var(--bad);color:#a02c1d;font-size:13px}
   .plate.happy .bubble{display:block;background:#e6f6ec;border-color:#8fceac}
+  .plate.need .bubble{display:block;background:#fff6d8;border-color:#e8b93d}
+  .plate.need .name{border-color:#e8b93d;background:#fff6d8;animation:platePulse 1.1s ease-in-out infinite}
   .plate .name{
     display:inline-block;background:rgba(255,248,236,.94);border:1.5px solid #cbb27f;
     border-radius:8px;padding:0 7px;font-size:12.5px;font-weight:800;line-height:1.5;
@@ -124,7 +126,7 @@
   }
   #prompt{font-weight:900;font-size:15px;margin-bottom:7px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   #prompt .sub{font-size:12.5px;font-weight:700;color:#8a6d3b}
-  #cards{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  #cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
   .card{
     text-align:left;background:#fff;border:2.5px solid #d9be8f;border-radius:14px;
     padding:8px 10px;box-shadow:0 3px 0 #d9be8f;transition:transform .12s,box-shadow .12s,border-color .12s;
@@ -139,6 +141,8 @@
   .card .tags{margin-top:auto;display:flex;gap:4px;flex-wrap:wrap}
   .tag{font-size:10.5px;font-weight:800;border-radius:99px;padding:1px 7px;background:#f0e3c8;color:#7a5c28}
   .tag.up{background:#e0f2e4;color:#2c7a52}.tag.down{background:#fbe3dd;color:#b03024}
+  .tag.need{background:#ffe9a8;color:#8a5a00}
+  .card.match{border-color:#f2a03d;background:#fffaf0}
   #lectureBar{display:none;align-items:center;gap:12px}
   #lectureBar .track{flex:1;height:16px;background:#eadfc6;border-radius:99px;overflow:hidden;border:2px solid #d9be8f}
   #lectureBar .track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:99px}
@@ -241,7 +245,7 @@
     #bottom{padding:7px 8px calc(7px + env(safe-area-inset-bottom))}
     #prompt{font-size:13px;margin-bottom:5px}
     #prompt .sub{font-size:11px}
-    #cards{grid-template-columns:repeat(3,1fr);gap:6px}
+    #cards{grid-template-columns:repeat(2,1fr);gap:6px}
     .card{min-height:62px;padding:5px 7px;border-radius:11px}
     .card .ic{width:24px;height:24px;font-size:12px}
     .card b{font-size:13px}
@@ -267,6 +271,7 @@
   <div class="hud-chip" id="hudRound">尚未上課</div>
   <div class="hud-chip">課程進度 <span class="bar"><i id="hudSyllabus" style="width:0%;background:#f2a03d"></i></span><span id="hudSyllabusTxt">0%</span></div>
   <div class="hud-chip">班級秩序 <span class="bar"><i id="hudOrder" style="width:85%;background:#3d9970"></i></span><span id="hudOrderTxt">85</span></div>
+  <div class="hud-chip" id="hudCombo" title="回應學生需求、成功提醒晃神都會累積連擊，爆炸歸零">連擊 0</div>
   <div class="hud-chip" id="hudEnergy" title="提醒學生、安撫爆炸都要花老師精力">老師精力 8</div>
   <div class="spacer"></div>
   <button class="icon-btn" id="btnSpeed">速度 ×1</button>
@@ -320,8 +325,8 @@
     <div id="roster"></div>
     <h2>③ 玩法</h2>
     <div class="rules">
-      <div><b>選教學法</b>：每回合選一張牌（講解／例子／圖像實作／討論／小測／休息）。不同學生吃不同教法，進度與體力要取捨。</div>
-      <div><b>抓晃神</b>：上課中學生會想別的事、打瞌睡。點他一下提醒（花 1 精力），多數會回神，但情緒不穩或被點太多次——會爆炸，波及鄰座。</div>
+      <div><b>讀班級再出牌</b>：每回合 3 位學生頭上會冒出需求（想看圖、想休息、想挑戰…），你從隨機抽到的 4 張教學牌選一張。回應需求有加成與連擊，忽視會讓學生失望。</div>
+      <div><b>巡堂與抓晃神</b>：拖曳畫面讓老師走動，老師附近的學生比較不會晃神。上課中點晃神的學生提醒（花 1 精力），多數回神，但情緒不穩或被點太多次——會爆炸，波及鄰座，連擊歸零。</div>
       <div><b>全班過關</b>：課沒教完測驗會打折；有人不及格就進入補救教學，加班也要把他教到過。爆炸與加班會扣最終評價。</div>
     </div>
     <div class="btn-row"><button class="big-btn" id="btnStart">開始上課</button></div>
@@ -470,25 +475,50 @@ const SHIRTS=[0xe4572e,0x3a7ca5,0x3d9970,0xf2a03d,0x9b5de5,0xef476f,0x118ab2,0x0
 const SKINS=[0xffd9b3,0xf1c27d,0xe0ac69,0xc68642,0xffdbac];
 const HAIRS=[0x2b2118,0x4a3220,0x1a1a1a,0x6b4423,0x3d2b1f];
 
-/* ---------- actions ---------- */
+/* ---------- actions: a deck you draw a hand from, not the same 6 buttons ---------- */
 const ACTIONS=[
- {id:'lecture',icon:'book',name:'講解新概念',desc:'推進度最快，純聽講最耗專注。',
-  tags:[['進度 +20','up'],['專注 −−','down'],['體力 −','down']]},
- {id:'example',icon:'bulb',name:'生活例子',desc:'用故事與比喻講，夢想家最愛，天才嫌慢。',
+ {id:'lecture',affKey:'lecture',icon:'book',name:'講解新概念',desc:'推進度最快，純聽講最耗專注。',
+  tags:[['進度 +20','up'],['專注 −−','down']]},
+ {id:'example',affKey:'example',icon:'bulb',name:'生活例子',desc:'用故事與比喻講，夢想家最愛，天才嫌慢。',
   tags:[['進度 +12','up'],['興趣 +','up']]},
- {id:'visual',icon:'flask',name:'圖像／實作',desc:'看圖、動手做。學習障礙與好動型的主場。',
+ {id:'visual',affKey:'visual',icon:'flask',name:'圖像／實作',desc:'看圖、動手做。學習障礙與好動型的主場。',
   tags:[['進度 +15','up'],['體力 −','down']]},
- {id:'discussion',icon:'chat',name:'小組討論',desc:'強者帶弱者，但教室會變吵、秩序下降。',
+ {id:'discussion',affKey:'discussion',icon:'chat',name:'小組討論',desc:'強者帶弱者，但教室會變吵、秩序下降。',
   tags:[['互助 +','up'],['秩序 −','down']]},
- {id:'quiz',icon:'clip',name:'隨堂小測',desc:'鞏固記憶、抓出沒懂的人。焦慮型會緊張。',
+ {id:'quiz',affKey:'quiz',icon:'clip',name:'隨堂小測',desc:'鞏固記憶、抓出沒懂的人。焦慮型會緊張。',
   tags:[['記憶 +','up'],['壓力 +','down']]},
- {id:'rest',icon:'moon',name:'伸展休息',desc:'全班回體力與專注，但進度原地踏步。',
+ {id:'rest',affKey:'rest',icon:'moon',name:'伸展休息',desc:'全班回體力與專注，但進度原地踏步。',
   tags:[['體力 ++','up'],['進度 +0','down']]},
+ {id:'demo',affKey:'visual',icon:'star',name:'實物展示',desc:'拿出實物／模型全班圍看，興奮感拉滿專注。',
+  tags:[['進度 +13','up'],['專注 +','up'],['秩序 −','down']]},
+ {id:'contest',affKey:'discussion',icon:'sun',name:'分組競賽',desc:'搶答計分，全班燃起來——但會很吵，焦慮型壓力大。',
+  tags:[['理解 ++','up'],['秩序 −−','down']]},
+ {id:'joke',affKey:'example',icon:'bowl',name:'笑話開場',desc:'先把全班逗笑，情緒與專注一起回升，進度慢。',
+  tags:[['情緒 ++','up'],['進度 +6','down']]},
+ {id:'board',affKey:'lecture',icon:'clip',name:'板書整理',desc:'把概念畫成組織圖，救還沒跟上的人。',
+  tags:[['進度 +10','up'],['弱者 +','up']]},
+ {id:'peer',affKey:'discussion',icon:'chat',name:'同儕小老師',desc:'懂的人教不懂的人，教的人也更懂。',
+  tags:[['弱者 ++','up'],['進度 +9','down']]},
+ {id:'challenge',affKey:'quiz',icon:'question',name:'限時挑戰題',desc:'一道難題限時解，天才與學霸的舞台。',
+  tags:[['強者 ++','up'],['壓力 +','down']]},
 ];
-const ACTION_GAIN={lecture:10,example:7.8,visual:8.8,discussion:7,quiz:5.6,rest:0};
-const ACTION_PROG={lecture:20,example:12,visual:15,discussion:10,quiz:8,rest:0};
-const ACTION_FOCUS={lecture:-13,example:-7,visual:-8,discussion:-4,quiz:-9,rest:+26};
-const ACTION_STAM ={lecture:-8,example:-6,visual:-9,discussion:-5,quiz:-7,rest:+24};
+const ACTION_GAIN={lecture:10,example:7.8,visual:8.8,discussion:7,quiz:5.6,rest:0,
+  demo:8.6,contest:8.8,joke:5.4,board:7.6,peer:6.6,challenge:6.8};
+const ACTION_PROG={lecture:20,example:12,visual:15,discussion:10,quiz:8,rest:0,
+  demo:13,contest:11,joke:6,board:10,peer:9,challenge:9};
+const NEED_TEXT={
+  lecture:['想聽老師講清楚','這裡我還不懂…'],example:['舉個例子嘛','跟生活有什麼關係？'],
+  visual:['我想看圖／動手做','用看的比較懂'],discussion:['想跟同學討論','我想講我的想法'],
+  quiz:['來一題挑戰看看','我想知道我會不會'],rest:['好累，想休息','眼皮好重…'],
+};
+const REACT_TEXT={
+  lecture:['原來是這樣','筆記筆記','嗯嗯','這裡是重點'],
+  example:['哈哈這個例子好懂','喔——原來如此','我家也有這個！'],
+  visual:['我看到了！','原來長這樣','動手做比較懂'],
+  discussion:['我覺得是這樣…','你講得有道理','我們這組好了！'],
+  quiz:['這題我會！','等一下我想想','差一點…'],
+  rest:['呼——','伸展一下','好多了'],
+};
 
 /* ---------- events ---------- */
 const EVENTS=[
@@ -523,7 +553,7 @@ const G={
   phase:'start', unit:UNITS[0], students:[], round:1, maxRound:10,
   syllabus:0, order:85, energy:10, speed:1, paused:false, sound:true,
   lectureT:0, lectureDur:7, curAction:null, selected:null,
-  explosions:0, reminders:0, remedial:0, testRound:0, conceptIdx:0,
+  explosions:0, reminders:0, remedial:0, testRound:0, conceptIdx:0, hand:[], combo:0, reactT:0,
   eventRounds:new Set([3,6,8]), usedEvents:new Set(),
 };
 function all(fn){G.students.forEach(fn)}
@@ -774,9 +804,12 @@ function buildTeacher(){
   stick.rotation.x=Math.PI/2.35;armR.add(stick);
   const tip=sph(0.045,0xe4572e,0,-0.66,0.88);armR.add(tip);
   /* soft shadow disc so position reads clearly */
-  const disc=new THREE.Mesh(new THREE.CircleGeometry(0.55,28),
-    new THREE.MeshBasicMaterial({color:0x8a5a33,transparent:true,opacity:0.28}));
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(3.4,40),
+    new THREE.MeshBasicMaterial({color:0xf2a03d,transparent:true,opacity:0.16}));
   disc.rotation.x=-Math.PI/2;disc.position.y=0.02;g.add(disc);
+  const auraRing=new THREE.Mesh(new THREE.RingGeometry(3.32,3.44,48),
+    new THREE.MeshBasicMaterial({color:0xf2a03d,transparent:true,opacity:0.55,side:THREE.DoubleSide}));
+  auraRing.rotation.x=-Math.PI/2;auraRing.position.y=0.03;g.add(auraRing);
   g.position.copy(teacher.pos);g.rotation.y=teacher.yaw;
   scene.add(g);
   return{group:g,legL,legR,armL,armR,headG};
@@ -922,7 +955,7 @@ function updatePlates(){
     el.style.left=((_v.x*0.5+0.5)*w)+'px';
     el.style.top=((-_v.y*0.5+0.5)*h)+'px';
     const happy=s.status==='normal'&&s.bubbleT>0;
-    el.className='plate'+(s.status!=='normal'?' '+s.status:(happy?' happy':''));
+    el.className='plate'+(s.status!=='normal'?' '+s.status:(s.need&&G.phase==='choose'?' need':(happy?' happy':'')));
     const bub=el.querySelector('.bubble');
     bub.textContent=s.bubble||'';
     const stam=el.querySelector('.stam'),mast=el.querySelector('.mast');
@@ -944,6 +977,7 @@ function updateHUD(){
   $('#hudOrder').style.background=G.order>60?'#3d9970':G.order>35?'#f2a03d':'#d64545';
   $('#hudOrderTxt').textContent=Math.round(G.order);
   $('#hudEnergy').textContent=`老師精力 ${G.energy}`;
+  $('#hudCombo').textContent=`連擊 ${G.combo}`;
   $('#stMastery').textContent=Math.round(avg('mastery'));
   $('#stFocus').textContent=Math.round(avg('focus'));
   $('#stRisk').textContent=G.remedial>0?G.students.filter(s=>!s.passed).length:G.students.filter(s=>s.mastery<Math.max(0,(G.round-1)*5.5)||s.stamina<26||s.mood<38).length;
@@ -1003,11 +1037,14 @@ function newClass(){
 
 /* ---------- action cards ---------- */
 function renderCards(){
-  $('#cards').innerHTML=ACTIONS.map((a,i)=>`
-    <button class="card" data-action="${a.id}" disabled>
+  const hand=G.hand.length?G.hand:ACTIONS.slice(0,4);
+  $('#cards').innerHTML=hand.map((a,i)=>{
+    const m=needMatchCount(a);
+    return `<button class="card${m?' match':''}" data-action="${a.id}" disabled>
       <span class="ic">${ICONS[a.icon]}</span><b>${a.name}</b><small>${a.desc}</small>
-      <span class="tags">${a.tags.map(t=>`<span class="tag ${t[1]}">${t[0]}</span>`).join('')}</span>
-    </button>`).join('');
+      <span class="tags">${a.tags.map(t=>`<span class="tag ${t[1]}">${t[0]}</span>`).join('')}
+      ${m?`<span class="tag need">回應 ${m} 位需求</span>`:''}</span>
+    </button>`}).join('');
   document.querySelectorAll('.card').forEach(c=>c.onclick=()=>chooseAction(c.dataset.action));
 }
 function setCardsEnabled(on){
@@ -1023,7 +1060,7 @@ function setPrompt(main,sub=''){
 function startGame(){
   $('#startOverlay').classList.remove('show');
   Object.assign(G,{phase:'choose',round:1,syllabus:0,order:85,energy:8,
-    explosions:0,reminders:0,remedial:0,remedialLeft:0,testRound:0,lastAction:null,paused:false});
+    explosions:0,reminders:0,remedial:0,remedialLeft:0,testRound:0,lastAction:null,paused:false,combo:0});
   G.usedEvents.clear();
   all(s=>{s.mastery=0;s.focus=clamp(s.focusMax*rr(0.85,1));s.stamina=s.stamMax;
     s.mood=clamp(s.mood,35,95);s.boredom=0;s.status='normal';s.bubble='';s.bubbleT=0;
@@ -1035,8 +1072,45 @@ function startGame(){
   sfx.bell();
   updateBoard();updateHUD();beginChoose();
 }
+
+/* ---------- student needs: read the class before you pick a card ---------- */
+function assignNeeds(){
+  all(s=>{s.need=null});
+  const scored=G.students.map(s=>{
+    let w=1;
+    if(s.stamina<32)w+=3; if(s.focus<38)w+=2; if(s.boredom>55)w+=3;
+    if(s.mastery<avg('mastery')-14)w+=2; if(s.mood<45)w+=1.5;
+    return{s,w:w*rr(0.5,1.5)};
+  }).sort((a,b)=>b.w-a.w).slice(0,3);
+  for(const{s}of scored){
+    let need;
+    if(s.stamina<30)need='rest';
+    else if(s.boredom>55||s.arch==='genius')need='quiz';
+    else if(s.arch==='support'||s.arch==='active')need='visual';
+    else if(s.arch==='dreamer')need='example';
+    else if(s.arch==='social')need='discussion';
+    else if(s.arch==='anxious')need=rnd()<0.5?'example':'rest';
+    else if(s.mastery<avg('mastery')-14)need=rnd()<0.5?'lecture':'visual';
+    else need=pick(['lecture','example','visual','discussion','quiz']);
+    s.need=need;s.bubble=pick(NEED_TEXT[need]);s.bubbleT=99;
+  }
+  return scored.map(x=>x.s);
+}
+function dealHand(){
+  const deck=shuffle([...ACTIONS]);
+  let hand=deck.slice(0,4);
+  if(!hand.some(a=>ACTION_PROG[a.id]>=12)){          // always offer a progress option
+    hand[3]=deck.find(a=>ACTION_PROG[a.id]>=15)||ACTIONS[0];
+  }
+  if(avg('stamina')<34&&!hand.some(a=>a.id==='rest'||a.id==='joke'))
+    hand[3]=ACTIONS.find(a=>a.id==='rest');
+  G.hand=hand;
+}
+function needMatchCount(a){return G.students.filter(s=>s.need===a.affKey).length}
+
 function beginChoose(){
   G.phase='choose';G.paused=false;
+  const needy=assignNeeds();dealHand();renderCards();
   $('#cards').style.display='grid';$('#lectureBar').style.display='none';
   setCardsEnabled(true);
   const concept=G.unit.concepts[G.conceptIdx][0];
@@ -1046,7 +1120,7 @@ function beginChoose(){
   }else{
     const left=G.maxRound-G.round+1;
     const need=G.syllabus<100?`進度還差 ${Math.round(100-G.syllabus)}%，剩 ${left} 回合`:'進度完成，鞏固與休息為主';
-    setPrompt(`第 ${G.round} 回合：教「${concept}」`,need+' · 選一種教學法（鍵盤 1–6）');
+    setPrompt(`第 ${G.round} 回合：教「${concept}」`,need+` · 看學生頭上的需求再出牌（鍵盤 1–4）`);
   }
   updateHUD();updateBoard();
 }
@@ -1054,7 +1128,7 @@ function chooseAction(id){
   if(G.phase!=='choose')return;
   const a=ACTIONS.find(x=>x.id===id);
   G.curAction=a;G.phase='lecture';G.lectureT=0;
-  G.lectureDur=id==='rest'?5:7.5;
+  G.lectureDur=id==='rest'?4.5:6.2;G.reactT=1.1;
   all(s=>{s.attentive=0;if(s.status==='daydream'||s.status==='sleep'){/* 繼續晃 */}});
   setCardsEnabled(false);
   $('#cards').style.display='none';$('#lectureBar').style.display='flex';
@@ -1068,8 +1142,8 @@ function chooseAction(id){
 }
 
 /* ---------- lecture tick ---------- */
-const FOCUS_DRAIN={lecture:1.95,example:1.05,visual:1.2,discussion:0.65,quiz:1.35,rest:-5.2};
-const STAM_DRAIN ={lecture:1.05,example:0.85,visual:1.25,discussion:0.7,quiz:0.95,rest:-4.8};
+const FOCUS_DRAIN={lecture:1.95,example:1.05,visual:1.2,discussion:0.65,quiz:1.35,rest:-5.2,demo:0.8,contest:0.7,joke:-1.2,board:1.5,peer:0.7,challenge:1.2};
+const STAM_DRAIN ={lecture:1.05,example:0.85,visual:1.25,discussion:0.7,quiz:0.95,rest:-4.8,demo:1.0,contest:1.1,joke:0.4,board:0.8,peer:0.7,challenge:0.9};
 function lectureTick(dt){
   const id=G.curAction.id;
   G.lectureT+=dt;
@@ -1080,17 +1154,19 @@ function lectureTick(dt){
     if(s.status==='normal')s.attentive+=dt;
     /* focus / stamina drift */
     const tired=s.stamina<26?1.65:1;
-    const drain=FOCUS_DRAIN[id]*(1.45-s.focusMax/100)*tired*(s.boredom>60?1.5:1);
+    const seat=SEATS[s.id];
+    const nearTeacher=Math.hypot(seat.x-teacher.pos.x,seat.z-teacher.pos.z)<3.4;
+    const drain=FOCUS_DRAIN[id]*(1.45-s.focusMax/100)*tired*(s.boredom>60?1.5:1)*(nearTeacher?0.45:1.15);
     s.focus=clamp(s.focus-drain*dt);
     s.stamina=clamp(s.stamina-STAM_DRAIN[id]*dt*(s.stamMax<50?1.25:1));
     if(id==='rest'){s.mood=clamp(s.mood+1.6*dt);if(s.status==='daydream'&&rnd()<0.25*dt)backToClass(s,'（伸展完清醒了）')}
     /* daydream spawning */
     if(s.status==='normal'&&id!=='rest'){
       const ff=s.focus>70?0.32:s.focus>50?0.75:s.focus>32?1.5:2.3;
-      let p=0.030*s.daydreamRate*ff*tired;
-      if(id==='discussion'&&s.aff.discussion>1.15)p*=0.45;
-      if(id==='example'&&s.arch==='dreamer')p*=0.4;
-      if(id==='visual'&&s.arch==='support')p*=0.4;
+      let p=0.030*s.daydreamRate*ff*tired*(nearTeacher?0.3:1.25);
+      if(G.curAction.affKey==='discussion'&&s.aff.discussion>1.15)p*=0.45;
+      if(G.curAction.affKey==='example'&&s.arch==='dreamer')p*=0.4;
+      if(G.curAction.affKey==='visual'&&s.arch==='support')p*=0.4;
       if(s.boredom>60)p*=1.9;
       if(rnd()<p*dt)startDaydream(s);
     }
@@ -1103,6 +1179,13 @@ function lectureTick(dt){
       if(s.statusT<=0){s.status='normal';s.focus=22;s.bubble='（冷靜下來了）';s.bubbleT=2.5;
         log(`${s.name} 冷靜下來，悶悶地坐好。`)}
     }
+  }
+  G.reactT-=dt;
+  if(G.reactT<=0&&id!=='rest'){
+    G.reactT=rr(0.9,1.6);
+    const awake=G.students.filter(x=>x.status==='normal'&&x.bubbleT<=0);
+    if(awake.length){const r=pick(awake);
+      r.bubble=pick(REACT_TEXT[G.curAction.affKey]||GET_TXT);r.bubbleT=1.9;}
   }
   if(G.lectureT>=G.lectureDur)endLecture();
 }
@@ -1148,7 +1231,7 @@ function clickStudent(s){
       +(s.recentRemind-1)*0.13+(s.status==='sleep'?0.05:0),0.03,0.55);
     if(rnd()<boomP){explode(s)}
     else if(rnd()<0.8){
-      backToClass(s);s.focus=clamp(s.focus+40);s.mood=clamp(s.mood-3);
+      backToClass(s);s.focus=clamp(s.focus+40);s.mood=clamp(s.mood-3);G.combo++;
       burst(headPos(s),0xffd166,14,1.8,0.055);sfx.good();
       log(`提醒 ${s.name}：回神了。`,'good');
     }else{
@@ -1169,7 +1252,7 @@ function headPos(s){
   const i=s.id;return new THREE.Vector3(SEATS[i].x,2.15,SEATS[i].z);
 }
 function explode(s){
-  s.status='exploded';s.statusT=6.5;s.boomCount++;G.explosions++;
+  s.status='exploded';s.statusT=6.5;s.boomCount++;G.explosions++;G.combo=0;
   s.mood=clamp(s.mood-24);s.focus=8;s.bubble=pick(BOOM_TXT);s.bubbleT=99;
   G.order=clamp(G.order-10);
   /* neighbours get splashed */
@@ -1198,12 +1281,12 @@ function endLecture(){
     const att=clamp(s.attentive/G.lectureDur,0,1);
     let gain=0;
     if(id!=='rest'){
-      let aff=s.aff[id]??1;
+      let aff=s.aff[G.curAction.affKey]??1;
       let ramp=s.arch==='slow'?(G.round<=3?0.6:G.round>=7?1.3:1):1;
       let bored=(s.arch==='genius'||s.arch==='scholar')&&s.boredom>60?0.55:1;
       gain=ACTION_GAIN[id]*aff*(0.45+s.comp/100*0.85)*(0.24+0.76*att)*ramp*bored;
-      if(id==='quiz')gain*=0.75+s.mem/100*0.55;
-      if(id==='discussion'){
+      if(G.curAction.affKey==='quiz')gain*=0.75+s.mem/100*0.55;
+      if(G.curAction.affKey==='discussion'){
         const rank=[...G.students].sort((a,b)=>a.mastery-b.mastery).indexOf(s);
         gain+=rank<3?2.4:rank>7?0.6:1.2;         // peer teaching
       }
@@ -1211,9 +1294,9 @@ function endLecture(){
       if(s.status==='exploded')gain*=0.25;
       s.mastery=clamp(s.mastery+gain);
       if(gain>7&&rnd()<0.22){s.bubble=pick(GET_TXT);s.bubbleT=2.4}
-      if(id==='visual'&&s.arch==='support'){s.confidence=clamp(s.confidence+9);s.mood=clamp(s.mood+4)}
-      if(id==='quiz'&&s.arch==='anxious')s.mood=clamp(s.mood-7);
-      if(id==='example'&&s.arch==='dreamer')s.mood=clamp(s.mood+5);
+      if(G.curAction.affKey==='visual'&&s.arch==='support'){s.confidence=clamp(s.confidence+9);s.mood=clamp(s.mood+4)}
+      if(G.curAction.affKey==='quiz'&&s.arch==='anxious')s.mood=clamp(s.mood-7);
+      if(G.curAction.affKey==='example'&&s.arch==='dreamer')s.mood=clamp(s.mood+5);
     }else{
       s.mood=clamp(s.mood+6);s.boredom=clamp(s.boredom-25);
     }
@@ -1229,9 +1312,39 @@ function endLecture(){
       s.focus=clamp(s.focus-6);s.status='normal';s.bubble='';s.bubbleT=0;
     }
   }
+  /* student needs: matched = bonus + combo, ignored = sulk */
+  let matched=0;
+  for(const s of G.students){
+    if(!s.need)continue;
+    if(s.need===G.curAction.affKey){
+      matched++;s.mastery=clamp(s.mastery+4.5);s.mood=clamp(s.mood+7);s.focus=clamp(s.focus+10);
+      s.bubble=pick(['就是這個！','老師懂我','這樣我就懂了']);s.bubbleT=2.6;
+      burst(headPos(s),0xffd166,12,1.8,0.055);
+    }else{
+      s.mood=clamp(s.mood-5);s.focus=clamp(s.focus-7);
+      s.bubble=pick(['不是這個啦…','唉','（失望）']);s.bubbleT=2.2;
+    }
+    s.need=null;
+  }
+  if(matched>0){G.combo+=matched;sfx.good();
+    log(`回應了 ${matched} 位學生的需求，連擊 ${G.combo}！`,'good');}
+  /* special card effects */
+  const byMastery=[...G.students].sort((a,b)=>a.mastery-b.mastery);
+  if(id==='contest'){G.order=clamp(G.order-7);all(s=>{s.mood=clamp(s.mood+4);
+    if(s.arch==='anxious')s.mood=clamp(s.mood-9)});log('分組競賽全班燃起來，教室也吵翻了。')}
+  if(id==='joke'){all(s=>{s.mood=clamp(s.mood+8);s.focus=clamp(s.focus+7)});log('笑話奏效，全班精神一振。','good')}
+  if(id==='demo'){all(s=>s.focus=clamp(s.focus+6));G.order=clamp(G.order-3);log('實物一拿出來，全班眼睛都亮了。','good')}
+  if(id==='board'){byMastery.slice(0,5).forEach(s=>s.mastery=clamp(s.mastery+2.6));
+    log('板書組織圖救了還沒跟上的五個人。','good')}
+  if(id==='peer'){byMastery.slice(0,3).forEach(s=>s.mastery=clamp(s.mastery+4.2));
+    byMastery.slice(-2).forEach(s=>s.mood=clamp(s.mood+6));log('小老師們教得很起勁。','good')}
+  if(id==='challenge'){all(s=>{if(s.comp>74)s.mastery=clamp(s.mastery+4);
+    if(s.arch==='anxious')s.mood=clamp(s.mood-6)});log('挑戰題讓強者眼睛發亮。')}
+  if(G.combo>=5&&id!=='rest'){all(s=>s.mastery=clamp(s.mastery+0.8));
+    log(`連擊 ${G.combo} 的氣氛加成：全班理解 +0.8。`,'good')}
   G.lastAction=id;
   if(G.remedial===0)G.syllabus=clamp(G.syllabus+ACTION_PROG[id]);
-  if(id==='discussion')G.order=clamp(G.order-4);
+  if(G.curAction.affKey==='discussion'&&id!=='contest')G.order=clamp(G.order-4);
   if(id==='rest')G.order=clamp(G.order+3);
   G.energy=Math.min(10,G.energy+3);
   const avgGain=gains.reduce((a,b)=>a+b,0)/10;
@@ -1397,7 +1510,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
 });
 renderer.domElement.addEventListener('dblclick',e=>e.preventDefault());
 document.addEventListener('keydown',e=>{
-  if(G.phase==='choose'&&e.key>='1'&&e.key<='6')chooseAction(ACTIONS[+e.key-1].id);
+  if(G.phase==='choose'&&e.key>='1'&&e.key<='4'&&G.hand[+e.key-1])chooseAction(G.hand[+e.key-1].id);
   if(G.phase==='lecture'&&e.code==='Space'){e.preventDefault();togglePause()}
 });
 function togglePause(){
