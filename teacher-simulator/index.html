@@ -82,6 +82,21 @@
   .plate .mini.stam i{background:linear-gradient(90deg,#57b26a,#8fd14f)}
   .plate .mini.mast i{background:linear-gradient(90deg,#3a7ca5,#62b6e5)}
   .plate .mini.low i{background:linear-gradient(90deg,#d64545,#f2a03d)!important}
+  #actionBanner{
+    position:absolute;left:50%;top:16px;transform:translate(-50%,-24px) scale(.92);
+    background:rgba(43,33,24,.88);color:#fff8ec;border:3px solid #ffd166;border-radius:16px;
+    padding:8px 26px;text-align:center;opacity:0;pointer-events:none;z-index:20;
+    box-shadow:0 10px 26px rgba(0,0,0,.3);
+  }
+  #actionBanner b{display:block;font-size:25px;font-weight:900;letter-spacing:1px}
+  #actionBanner span{font-size:14px;font-weight:700;color:#ffd166}
+  #actionBanner.show{animation:bannerPop 2.4s ease forwards}
+  @keyframes bannerPop{
+    0%{opacity:0;transform:translate(-50%,-24px) scale(.92)}
+    12%{opacity:1;transform:translate(-50%,0) scale(1.04)}
+    20%{transform:translate(-50%,0) scale(1)}
+    78%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px) scale(.98)}
+  }
   /* ---------- side panel ---------- */
   #side{
     background:var(--paper);border-left:3px solid #d9be8f;padding:10px;
@@ -282,6 +297,7 @@
 <div id="main">
   <div id="stageWrap">
     <div id="plates"></div>
+    <div id="actionBanner"></div>
   </div>
   <aside id="side">
     <div id="board">
@@ -927,6 +943,136 @@ function log(msg,cls=''){
   el.scrollTop=el.scrollHeight;
 }
 
+
+/* ---------- action scene effects: clicking a card visibly changes the classroom ---------- */
+const fx={group:new THREE.Group(),holo:null,holoTex:null,deskProps:[],flags:[],papers:[],peerLines:[],orb:null,showT:0};
+scene.add(fx.group);
+(function buildFx(){
+  /* hologram concept panel floating above the class */
+  const cv=document.createElement('canvas');cv.width=1024;cv.height=420;
+  fx.holoTex=new THREE.CanvasTexture(cv);fx.holoCanvas=cv;
+  const panel=new THREE.Mesh(new THREE.PlaneGeometry(6.4,2.62),
+    new THREE.MeshBasicMaterial({map:fx.holoTex,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
+  panel.position.set(0,4.35,2.2);panel.rotation.y=Math.PI;panel.rotation.x=0.1;
+  fx.holo=panel;fx.group.add(panel);
+  const frame=new THREE.Mesh(new THREE.BoxGeometry(6.6,2.82,0.06),
+    new THREE.MeshBasicMaterial({color:0x2f6f6a,transparent:true,opacity:0}));
+  frame.position.copy(panel.position);frame.position.z+=0.05;frame.rotation.copy(panel.rotation);
+  fx.holoFrame=frame;fx.group.add(frame);
+  /* per-desk props: model object, contest flag, glowing quiz paper */
+  SEATS.forEach((seat,i)=>{
+    const prop=new THREE.Group();prop.position.set(seat.x+0.42,1.02,seat.z-0.55);
+    const orb=sph(0.17,SHIRTS[i%SHIRTS.length],0,0.17,0);
+    orb.material=new THREE.MeshStandardMaterial({color:SHIRTS[i%SHIRTS.length],roughness:0.35,emissive:SHIRTS[i%SHIRTS.length],emissiveIntensity:0.35});
+    prop.add(orb);prop.add(cyl(0.05,0.08,0.14,0x8a5a33,0,0.03,0));
+    prop.visible=false;fx.group.add(prop);fx.deskProps.push(prop);
+    const flag=new THREE.Group();flag.position.set(seat.x-0.62,0.97,seat.z-0.8);
+    flag.add(cyl(0.02,0.02,0.85,0x8a5a33,0,0.42,0));
+    const tri=new THREE.Mesh(new THREE.ConeGeometry(0.17,0.42,3),
+      new THREE.MeshStandardMaterial({color:SHIRTS[(i+5)%SHIRTS.length],roughness:0.6}));
+    tri.rotation.z=-Math.PI/2;tri.position.set(0.2,0.72,0);flag.add(tri);
+    flag.visible=false;fx.group.add(flag);fx.flags.push(flag);
+    const paper=new THREE.Mesh(new THREE.PlaneGeometry(0.52,0.68),
+      new THREE.MeshBasicMaterial({color:0xfff3b0,transparent:true,opacity:0.95,side:THREE.DoubleSide}));
+    paper.rotation.x=-Math.PI/2;paper.position.set(seat.x,1.0,seat.z-0.52);
+    paper.visible=false;fx.group.add(paper);fx.papers.push(paper);
+  });
+  /* peer-teaching lines */
+  for(let i=0;i<3;i++){
+    const geo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
+    const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0xf2a03d,transparent:true,opacity:0.9}));
+    line.visible=false;fx.group.add(line);fx.peerLines.push(line);
+  }
+  /* glowing demo orb in teacher's hand */
+  fx.orb=sph(0.3,0xffd166,0,0,0);
+  fx.orb.material=new THREE.MeshStandardMaterial({color:0xffd166,emissive:0xf2a03d,emissiveIntensity:0.9,roughness:0.3});
+  fx.orb.visible=false;scene.add(fx.orb);
+})();
+function drawHolo(action,conceptTitle,conceptNote){
+  const cv=fx.holoCanvas,g=cv.getContext('2d');
+  g.clearRect(0,0,1024,420);
+  g.fillStyle='rgba(26,54,45,0.92)';
+  g.beginPath();g.roundRect(6,6,1012,408,36);g.fill();
+  g.strokeStyle='#ffd166';g.lineWidth=7;g.stroke();
+  g.fillStyle='#ffd166';g.font='900 58px "Noto Sans TC",sans-serif';g.textAlign='center';
+  g.fillText(action.name,512,92);
+  g.fillStyle='#ffffff';g.font='900 76px "Noto Sans TC",sans-serif';
+  g.fillText(conceptTitle,512,196);
+  g.font='500 40px "Noto Sans TC",sans-serif';g.fillStyle='#d9f0e2';
+  const words=conceptNote.split('');let line='',y=272;
+  for(const ch of words){line+=ch;
+    if(g.measureText(line).width>880){g.fillText(line,512,y);y+=56;line=''}}
+  if(line)g.fillText(line,512,y);
+  /* little diagram nodes */
+  g.strokeStyle='rgba(255,209,102,0.75)';g.lineWidth=5;
+  g.beginPath();g.moveTo(330,372);g.lineTo(512,372);g.lineTo(694,372);g.stroke();
+  for(const x of[330,512,694]){g.beginPath();g.arc(x,372,17,0,7);
+    g.fillStyle='#ffd166';g.fill()}
+  fx.holoTex.needsUpdate=true;
+}
+function setActionFx(action){
+  const id=action?action.id:null,aff=action?action.affKey:null;
+  fx.showT=0;
+  const showHolo=['lecture','board','example','joke','challenge','quiz'].includes(id);
+  fx.holo.visible=fx.holoFrame.visible=showHolo;
+  if(showHolo){
+    const c=G.unit.concepts[G.conceptIdx];
+    drawHolo(action,c[0],c[1]);
+  }
+  fx.deskProps.forEach(p=>p.visible=['visual','demo'].includes(id));
+  fx.flags.forEach(f=>f.visible=id==='contest');
+  fx.papers.forEach(p=>p.visible=['quiz','challenge'].includes(id));
+  fx.orb.visible=id==='demo';
+  const showPeer=['peer','discussion'].includes(id);
+  fx.peerLines.forEach(l=>l.visible=showPeer);
+  if(showPeer&&G.students.length){
+    const sorted=[...G.students].sort((a,b)=>b.mastery-a.mastery);
+    for(let i=0;i<3;i++){
+      const from=SEATS[sorted[i].id],to=SEATS[sorted[9-i].id];
+      const pts=[new THREE.Vector3(from.x,2.05,from.z),
+                 new THREE.Vector3((from.x+to.x)/2,2.75,(from.z+to.z)/2),
+                 new THREE.Vector3(to.x,2.05,to.z)];
+      fx.peerLines[i].geometry.setFromPoints(
+        new THREE.CatmullRomCurve3(pts).getPoints(20));
+    }
+  }
+  /* room light mood per action */
+  sun.intensity=id==='rest'?0.85:id==='contest'||id==='joke'?1.95:1.6;
+  scene.background.set(id==='rest'?0xf3dfc0:id==='contest'?0xfff0d0:0xf7e8c8);
+  /* instant class reaction so the click lands immediately */
+  if(action){
+    const lines={lecture:'老師要講新的了',example:'有故事聽！',visual:'要動手做了！',
+      discussion:'分組討論！',quiz:'小測來了…',rest:'休息——',demo:'那是什麼？',
+      contest:'競賽！我們要贏',joke:'哈哈哈哈',board:'整理成圖了',peer:'我來教你',
+      challenge:'挑戰題！'};
+    shuffle([...G.students]).slice(0,6).forEach((s,i)=>{
+      if(s.status==='normal'){s.bubble=lines[id]||'開始了';s.bubbleT=1.6+i*0.22}});
+    const banner=$('#actionBanner');
+    banner.innerHTML=`<b>${action.name}</b><span>${G.unit.concepts[G.conceptIdx][0]}</span>`;
+    banner.classList.remove('show');void banner.offsetWidth;banner.classList.add('show');
+  }
+}
+function updateFx(t,dt){
+  fx.showT+=dt;
+  const k=Math.min(1,fx.showT*3.2);
+  if(fx.holo.visible){
+    fx.holo.material.opacity=0.96*k;
+    fx.holoFrame.material.opacity=0.35*k;
+    const sc=0.82+0.18*k;fx.holo.scale.set(sc,sc,1);fx.holoFrame.scale.set(sc,sc,1);
+    fx.holo.position.y=4.35+Math.sin(t*1.4)*0.06;
+    fx.holoFrame.position.y=fx.holo.position.y;
+  }
+  fx.deskProps.forEach((p,i)=>{if(p.visible){
+    const sc=Math.min(1,fx.showT*2.6-i*0.05);p.scale.setScalar(Math.max(0.01,sc));
+    p.rotation.y=t*1.8+i}});
+  fx.flags.forEach((f,i)=>{if(f.visible)f.rotation.y=Math.sin(t*7+i*1.3)*0.4});
+  if(fx.orb.visible){
+    fx.orb.position.set(teacher.pos.x+Math.sin(teacher.yaw)*0.75,
+      2.05+Math.sin(t*3)*0.07,teacher.pos.z+Math.cos(teacher.yaw)*0.75);
+    fx.orb.scale.setScalar(1+Math.sin(t*5)*0.12);
+  }
+}
+
 /* ---------- name plates ---------- */
 let plateEls=[];
 function buildPlates(){
@@ -1110,7 +1256,7 @@ function needMatchCount(a){return G.students.filter(s=>s.need===a.affKey).length
 
 function beginChoose(){
   G.phase='choose';G.paused=false;
-  const needy=assignNeeds();dealHand();renderCards();
+  const needy=assignNeeds();dealHand();renderCards();setActionFx(null);
   $('#cards').style.display='grid';$('#lectureBar').style.display='none';
   setCardsEnabled(true);
   const concept=G.unit.concepts[G.conceptIdx][0];
@@ -1130,7 +1276,7 @@ function chooseAction(id){
   G.curAction=a;G.phase='lecture';G.lectureT=0;
   G.lectureDur=id==='rest'?4.5:6.2;G.reactT=1.1;
   all(s=>{s.attentive=0;if(s.status==='daydream'||s.status==='sleep'){/* 繼續晃 */}});
-  setCardsEnabled(false);
+  setCardsEnabled(false);setActionFx(a);
   $('#cards').style.display='none';$('#lectureBar').style.display='flex';
   $('#btnPause').textContent='暫停';
   const concept=G.unit.concepts[G.conceptIdx][0];
@@ -1390,6 +1536,7 @@ function showEvent(){
 
 /* ---------- test & remedial & grading ---------- */
 function runTest(isRetest){
+  setActionFx(null);
   G.phase='test';G.testRound++;
   $('#cards').style.display='none';$('#lectureBar').style.display='none';
   setPrompt('測驗時間','全班都要 60 分以上');
@@ -1567,12 +1714,30 @@ function animateStudents(t,dt){
     }else if(s.bubbleT>0){
       headX=-0.02+Math.sin(t*7+s.phase)*0.1;   // nodding
     }
+    /* pose by current teaching action: the whole class visibly changes */
+    let bodyYaw=0;
+    if(G.phase==='lecture'&&G.curAction&&s.status==='normal'){
+      const aid=G.curAction.id,col=s.id%5;
+      if(aid==='discussion'||aid==='peer'||aid==='contest'){
+        bodyYaw=(col%2===0?0.62:-0.62)+Math.sin(t*2.2+s.phase)*0.12;
+        headY=Math.sin(t*3+s.phase)*0.3;
+      }
+      if(aid==='quiz'||aid==='challenge'){headX=-0.5;armX=1.05}
+      if(aid==='rest'){armX=2.65;headX=0.32;bodyY=o.baseY+0.05}
+      if(aid==='joke'||aid==='contest')bodyY=o.baseY+Math.abs(Math.sin(t*6+s.phase))*0.13;
+      if(aid==='visual'||aid==='demo'){headX=0.22;armX=1.25}
+      if(aid==='lecture'||aid==='board'||aid==='example')headX=0.2;
+      if(aid==='challenge'&&s.comp>74)armX=2.8;
+    }
+    o.body.rotation.y=lerp(o.body.rotation.y,bodyYaw,k);
     o.headG.rotation.x=lerp(o.headG.rotation.x,headX,k);
     o.headG.rotation.y=lerp(o.headG.rotation.y,headY,k);
     o.headG.rotation.z=lerp(o.headG.rotation.z,headZ,k);
     o.body.position.y=lerp(o.body.position.y,bodyY,k);
     o.armL.rotation.x=lerp(o.armL.rotation.x,armX,k);
-    o.armR.rotation.x=lerp(o.armR.rotation.x,armX,k);
+    o.armR.rotation.x=lerp(o.armR.rotation.x,
+      (G.phase==='lecture'&&G.curAction&&(G.curAction.id==='quiz')&&s.status==='normal')
+        ?armX+Math.sin(t*11+s.phase)*0.14:armX,k);
     o.armL.rotation.z=lerp(o.armL.rotation.z,-armZ,k);
     o.armR.rotation.z=lerp(o.armR.rotation.z,armZ,k);
     /* face colour + eyes */
@@ -1622,6 +1787,7 @@ function animate(){
   if(G.phase==='lecture'&&!G.paused)lectureTick(dt*G.speed);
   animateStudents(t,dt);
   updateTeacher(t,dt);
+  updateFx(t,dt);
   updateParticles(dt);
   updateCamera(dt);
   renderer.render(scene,camera);
@@ -1639,7 +1805,7 @@ newClass();
 updateBoard();updateHUD();
 log('歡迎來到老師模擬器。選好單元與班級，按「開始上課」。');
 animate();
-window.__G=G;   // for automated checks
+window.__G=G;window.__choose=chooseAction;   // for automated checks
 if(params.has('auto'))setTimeout(startGame,600);
 </script>
 </body>
