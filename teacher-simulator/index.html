@@ -728,6 +728,96 @@ function rebuildClass3D(){
   studentObjs=G.students.map((s,i)=>buildStudent(s,SEATS[i]));
 }
 
+
+/* ---------- teacher avatar: drag = teacher walks, click student = walk over ---------- */
+const teacher={pos:new THREE.Vector3(-2.4,0,-2.3),target:new THREE.Vector3(-2.4,0,-2.3),
+  yaw:0.35,walkPhase:0,moving:0,obj:null};
+function buildTeacher(){
+  const g=new THREE.Group();
+  const shirt=0x2f6f6a,pants=0x33415c,skin=0xf1c27d,hairC=0x2b2118;
+  /* legs (pivots at hip, swing while walking) */
+  function leg(side){
+    const pivot=new THREE.Group();pivot.position.set(0.17*side,0.98,0);
+    const l=new THREE.Mesh(new THREE.CapsuleGeometry(0.13,0.62,5,12),mat(pants,0.85));
+    l.position.y=-0.45;l.castShadow=true;pivot.add(l);
+    const shoe=box(0.2,0.11,0.34,0x3a2c20,0,-0.92,0.07);pivot.add(shoe);
+    g.add(pivot);return pivot;
+  }
+  const legL=leg(-1),legR=leg(1);
+  /* torso + head (teacher faces +z, toward the class) */
+  const torso=new THREE.Mesh(new THREE.CapsuleGeometry(0.37,0.5,6,16),mat(shirt,0.8));
+  torso.position.y=1.38;torso.castShadow=true;g.add(torso);
+  const headG=new THREE.Group();headG.position.y=2.02;g.add(headG);
+  const head=sph(0.31,skin,0,0,0);headG.add(head);
+  const hair=sph(0.325,hairC,0,0.08,-0.04);hair.scale.set(1,0.85,1);headG.add(hair);
+  const eyeL=sph(0.035,0x241a12,-0.11,0.02,0.29),eyeR=sph(0.035,0x241a12,0.11,0.02,0.29);
+  eyeL.castShadow=eyeR.castShadow=false;headG.add(eyeL,eyeR);
+  for(const sx of[-0.12,0.12]){
+    const lens=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.016,8,20),mat(0x2b2118,0.5));
+    lens.position.set(sx,0.02,0.30);headG.add(lens);
+  }
+  headG.add(box(0.1,0.025,0.025,0x2b2118,0,0.05,0.30));       // glasses bridge
+  const mouth=new THREE.Mesh(new THREE.TorusGeometry(0.06,0.016,8,16,Math.PI),mat(0x8a4a3a,0.6));
+  mouth.position.set(0,-0.1,0.29);mouth.rotation.z=Math.PI;headG.add(mouth);
+  /* arms; right hand holds a pointer stick */
+  function arm(side){
+    const pivot=new THREE.Group();pivot.position.set(0.42*side,1.66,0);
+    const a=new THREE.Mesh(new THREE.CapsuleGeometry(0.11,0.46,5,12),mat(shirt,0.8));
+    a.position.y=-0.32;a.castShadow=true;pivot.add(a);
+    pivot.add(sph(0.105,skin,0,-0.66,0));
+    pivot.rotation.z=0.14*side;
+    g.add(pivot);return pivot;
+  }
+  const armL=arm(-1),armR=arm(1);
+  armR.rotation.x=-0.55;                                        // pointer arm raised forward
+  const stick=cyl(0.018,0.018,0.95,0xd9b078,0,-0.66,0.42);
+  stick.rotation.x=Math.PI/2.35;armR.add(stick);
+  const tip=sph(0.045,0xe4572e,0,-0.66,0.88);armR.add(tip);
+  /* soft shadow disc so position reads clearly */
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(0.55,28),
+    new THREE.MeshBasicMaterial({color:0x8a5a33,transparent:true,opacity:0.28}));
+  disc.rotation.x=-Math.PI/2;disc.position.y=0.02;g.add(disc);
+  g.position.copy(teacher.pos);g.rotation.y=teacher.yaw;
+  scene.add(g);
+  return{group:g,legL,legR,armL,armR,headG};
+}
+teacher.obj=buildTeacher();
+function teacherWalkTo(x,z){
+  teacher.target.set(clamp(x,-5.6,5.6),0,clamp(z,-3.5,1.6));
+}
+function updateTeacher(t,dt){
+  const o=teacher.obj;if(!o)return;
+  const dx=teacher.target.x-teacher.pos.x,dz=teacher.target.z-teacher.pos.z;
+  const dist=Math.hypot(dx,dz);
+  const speed=3.4;
+  if(dist>0.04){
+    const step=Math.min(dist,speed*dt);
+    teacher.pos.x+=dx/dist*step;teacher.pos.z+=dz/dist*step;
+    teacher.moving=Math.min(1,teacher.moving+dt*6);
+    teacher.walkPhase+=dt*9.5;
+    const wantYaw=Math.atan2(dx,dz);
+    let dy=wantYaw-teacher.yaw;
+    while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
+    teacher.yaw+=dy*Math.min(1,dt*7);
+  }else{
+    teacher.moving=Math.max(0,teacher.moving-dt*6);
+    const wantYaw=Math.atan2(0-teacher.pos.x,1.6-teacher.pos.z);  // face the class
+    let dy=wantYaw-teacher.yaw;
+    while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
+    teacher.yaw+=dy*Math.min(1,dt*4);
+  }
+  const swing=Math.sin(teacher.walkPhase)*0.55*teacher.moving;
+  o.legL.rotation.x=swing;o.legR.rotation.x=-swing;
+  o.armL.rotation.x=-swing*0.7+Math.sin(t*1.8)*0.04;
+  o.armR.rotation.x=-0.55+swing*0.25+(G.phase==='lecture'?Math.sin(t*2.6)*0.13:0);
+  o.headG.rotation.y=Math.sin(t*0.7)*0.22*(1-teacher.moving);
+  o.group.position.set(teacher.pos.x,
+    Math.abs(Math.sin(teacher.walkPhase))*0.06*teacher.moving+Math.sin(t*2)*0.012,
+    teacher.pos.z);
+  o.group.rotation.y=teacher.yaw;
+  G.teacherPos={x:+teacher.pos.x.toFixed(2),z:+teacher.pos.z.toFixed(2)};
+}
+
 /* particles */
 const particles=[];
 function burst(pos,color,n=26,speed=2.6,size=0.07){
@@ -747,15 +837,15 @@ function updateParticles(dt){
 }
 
 /* camera gentle parallax + drag orbit */
-let camYaw=0,camPitch=0,targetYaw=0,targetPitch=0;
+let camYaw=-0.22,camPitch=0,targetYaw=-0.22,targetPitch=0;
 function updateCamera(dt){
   camYaw+=(targetYaw-camYaw)*Math.min(1,dt*4);
   camPitch+=(targetPitch-camPitch)*Math.min(1,dt*4);
   const asp=wrap.clientWidth/Math.max(1,wrap.clientHeight);
-  const r=asp<0.75?17.5:asp<1.1?14:11.4,a=camYaw+0.24;
+  const r=asp<0.75?17.5:asp<1.1?14:11.4,a=camYaw*0.35+0.1;
   camera.fov=asp<0.75?58:46;camera.updateProjectionMatrix();
-  camera.position.set(Math.sin(a)*r,(asp<0.75?8.6:6.4)+camPitch,1.4-Math.cos(a)*r);
-  camera.lookAt(0,1.15,1.5);
+  camera.position.set(Math.sin(a)*r+teacher.pos.x*0.55,(asp<0.75?8.6:6.4)+camPitch,1.4-Math.cos(a)*r);
+  camera.lookAt(teacher.pos.x*0.45,1.15,1.5);
 }
 function resize(){
   const w=wrap.clientWidth,h=wrap.clientHeight;
@@ -973,7 +1063,7 @@ function chooseAction(id){
   $('#lectureHint').innerHTML=id==='rest'
     ?'休息時間：全班伸展、喝水…'
     :`${a.name}「${concept}」— <span>點晃神學生的身體或名字提醒他（小心爆炸）</span>`;
-  setPrompt(id==='rest'?'休息中':'上課中',id==='rest'?'體力與專注回復中':'點學生身體或名字都可以：晃神→提醒（精力 1）／爆炸→安撫（精力 2）／專心→眼神鼓勵');
+  setPrompt(id==='rest'?'休息中':'上課中',id==='rest'?'體力與專注回復中':'拖曳畫面＝老師走動巡堂；點學生身體或名字，老師會走過去：晃神→提醒（精力 1）／爆炸→安撫（精力 2）');
   sfx.click();
 }
 
@@ -1030,6 +1120,10 @@ function backToClass(s,txt){
 /* ---------- clicking students ---------- */
 function clickStudent(s){
   showStudent(s);
+  const seat=SEATS[s.id];
+  teacherWalkTo(seat.x+(seat.x>0?-0.85:0.85),seat.z-1.55);
+  targetYaw=clamp(teacher.target.x/11,-0.5,0.5);
+  targetPitch=clamp(-(teacher.target.z+2.3)/0.95,-1.6,2.2);
   if(G.phase!=='lecture')return;
   if(s.status==='exploded'){
     if(G.energy<2){toast('老師精力不足，沒辦法安撫（每回合回復精力 3）');return}
@@ -1283,6 +1377,7 @@ renderer.domElement.addEventListener('pointermove',e=>{
   if(Math.hypot(dx,dy)>7){
     targetYaw=clamp(pointerDown.yaw-dx*0.0022,-0.5,0.5);
     targetPitch=clamp(pointerDown.pitch+dy*0.012,-1.6,2.2);
+    teacherWalkTo(targetYaw*11,-2.3-targetPitch*0.95);
   }
 });
 renderer.domElement.addEventListener('pointerup',e=>{
@@ -1413,6 +1508,7 @@ function animate(){
   const t=clockT.elapsedTime;
   if(G.phase==='lecture'&&!G.paused)lectureTick(dt*G.speed);
   animateStudents(t,dt);
+  updateTeacher(t,dt);
   updateParticles(dt);
   updateCamera(dt);
   renderer.render(scene,camera);
