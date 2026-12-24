@@ -88,6 +88,8 @@
   }
   .plate.daydream .name{border-color:#7ea3d4;background:#eef4ff}
   .plate.exploded .name{border-color:var(--bad);background:#ffe3dd}
+  .plate::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:9px;
+    background:rgba(120,90,50,.55);transform:translateX(-50%)}
   .plate .bars{margin-top:2px;display:flex;flex-direction:column;gap:2px;align-items:center}
   .plate .mini{width:64px;height:6px;background:rgba(255,255,255,.75);border:1px solid rgba(120,90,50,.45);border-radius:99px;overflow:hidden}
   .plate .mini i{display:block;height:100%;transition:width .4s}
@@ -109,6 +111,20 @@
     20%{transform:translate(-50%,0) scale(1)}
     78%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px) scale(.98)}
   }
+  #respondMenu{
+    position:absolute;display:none;z-index:60;transform:translate(-50%,-100%);
+    background:#fffdf6;border:2.5px solid var(--accent);border-radius:14px;
+    padding:8px;box-shadow:0 12px 30px rgba(60,40,20,.35);width:190px;text-align:center;
+  }
+  #respondMenu.show{display:block}
+  #respondMenu .who{font-size:13px;font-weight:900;margin-bottom:2px}
+  #respondMenu .what{font-size:12px;color:#7a6a52;margin-bottom:7px;line-height:1.4}
+  #respondMenu button{
+    display:block;width:100%;margin:4px 0;padding:7px 6px;border-radius:9px;cursor:pointer;
+    border:2px solid #cbb27f;background:#fff8ec;font-weight:800;font-size:13.5px;color:#4a3a28;
+  }
+  #respondMenu button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+  #respondMenu button.ignore{background:#f1ead9;color:#8a7a5f}
   /* ---------- side panel ---------- */
   #side{
     background:var(--paper);border-left:3px solid #d9be8f;padding:10px;
@@ -310,6 +326,7 @@
   <div id="stageWrap">
     <div id="plates"></div>
     <div id="actionBanner"></div>
+    <div id="respondMenu"></div>
   </div>
   <aside id="side">
     <div id="board">
@@ -895,7 +912,7 @@ function manhattanPts(fx,fz,tx,tz){
   /* Only vertical aisles between student columns, plus the front and back
      corridors. Horizontal travel inside the seating area is forbidden,
      so nobody ever walks through a student or a desk. */
-  const FRONT=-2.45,BACK=5.25;
+  const FRONT=-2.2,BACK=5.25;
   const inSeating=z=>z>-1.55&&z<4.95;
   if(inSeating(tz))tx=nearest(AISLE_X,tx);   /* stand in an aisle, not on a desk */
   const pts=[],push=(px,pz)=>{
@@ -918,6 +935,8 @@ function manhattanPts(fx,fz,tx,tz){
 }
 function teacherWalkTo(x,z){
   x=clamp(x,-6.3,6.3);z=clamp(z,-3.4,5.35);
+  /* never stand inside the teacher's desk (front-left) */
+  if(x>-5.0&&x<-1.8&&z<-2.85)z=-2.85;
   /* snap a target that lands on a desk out to the nearest aisle */
   for(const seat of SEATS){
     if(Math.abs(x-seat.x)<0.95&&Math.abs(z-(seat.z-0.35))<0.85)
@@ -1197,7 +1216,7 @@ function updatePlates(){
     const el=plateEls[i];if(!el)return;
     const _o=studentObjs[i];
     const gp=_o?{x:SEATS[i].x+_o.body.position.x,z:SEATS[i].z+_o.body.position.z}:SEATS[i];
-    _v.set(gp.x,2.62,gp.z).project(camera);
+    _v.set(gp.x,2.24,gp.z).project(camera);
     if(_v.z>1||s.status==='away'){el.style.opacity=0;el.style.pointerEvents='none';return}
     el.style.pointerEvents='auto';
     el.style.opacity=1;
@@ -1233,23 +1252,23 @@ function layoutBubbles(w,h){
   cands.sort((a,b)=>b.prio-a.prio);
   const plateRects=G.students
     .filter(s=>s._px!=null&&s.status!=='absent'&&s.status!=='away')
-    .map(s=>({x:s._px-40,y:s._py-46,w:80,h:46}));
+    .map(s=>({x:s._px-40,y:s._py-42,w:80,h:42}));
   const placed=[];
   const overlap=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
   cands.forEach((c,idx)=>{
     if(idx>=8&&c.prio<4){c.bub.style.visibility='hidden';return}
     const bw=Math.min(132,Math.max(56,c.s.bubble.length*13+18)),bh=30;
-    const offsets=[[0,0],[0,-34],[-76,-18],[76,-18],[0,-68],[-92,-52],[92,-52],[0,-102]];
+    const offsets=[[0,0],[-72,-6],[72,-6],[0,-32],[-84,-30],[84,-30],[0,-62]];
     let chosen=null;
     for(const[dx,dy]of offsets){
-      const rect={x:c.s._px+dx-bw/2,y:c.s._py-46-38+dy,w:bw,h:bh};
+      const rect={x:c.s._px+dx-bw/2,y:c.s._py-42-34+dy,w:bw,h:bh};
       if(rect.x<2||rect.x+rect.w>w-2||rect.y<2)continue;
       const hits=plateRects.some(r=>overlap(rect,r))||placed.some(r=>overlap(rect,r));
       if(!hits){chosen={dx,dy,rect};break}
     }
     if(!chosen){
       if(c.prio<4){c.bub.style.visibility='hidden';return}
-      chosen={dx:0,dy:-102,rect:{x:c.s._px-bw/2,y:c.s._py-186,w:bw,h:bh}};
+      chosen={dx:0,dy:-62,rect:{x:c.s._px-bw/2,y:c.s._py-138,w:bw,h:bh}};
     }
     placed.push(chosen.rect);
     c.bub.style.visibility='visible';
@@ -1441,6 +1460,7 @@ function rollCallTick(dt){
 }
 
 function beginChoose(){
+  closeRespondMenu();
   G.phase='choose';G.paused=false;
   G.students.forEach(st=>{if(st.status==='away'){st.status='normal';
     const o=studentObjs[st.id];if(o){o.body.visible=true;
@@ -1461,6 +1481,7 @@ function beginChoose(){
   updateHUD();updateBoard();
 }
 function chooseAction(id){
+  closeRespondMenu();
   if(G.phase!=='choose')return;
   const a=ACTIONS.find(x=>x.id===id);
   G.curAction=a;G.phase='lecture';G.lectureT=0;
@@ -1641,7 +1662,64 @@ function backToClass(s,txt){
 }
 
 /* ---------- clicking students ---------- */
+
+/* ---------- response menu: every bubble has a matching response ---------- */
+const RESPOND={
+  hand:{what:'舉手提問',main:'回答他的問題',ignore:'先不理他'},
+  toilet:{what:'想去廁所',main:'批准他去',ignore:'等一下再說'},
+  nobook:{what:'忘記帶課本',main:'安排跟鄰座共看',ignore:'先不管'},
+  homework:{what:'作業沒交',main:'約下課補交',ignore:'假裝沒看到'},
+  note:{what:'正在傳紙條',main:'攔截紙條',ignore:'放過他們'},
+  daydream:{what:'正在晃神',main:'提醒他（精力 1）',ignore:'不管他'},
+  sleep:{what:'睡著了',main:'叫醒他（精力 1）',ignore:'讓他睡'},
+  exploded:{what:'爆炸中！',main:'安撫他（精力 2）',ignore:'先躲遠一點'},
+};
+let menuStudent=null;
+function closeRespondMenu(){
+  menuStudent=null;
+  $('#respondMenu').classList.remove('show');
+}
+function openRespondMenu(s){
+  const r=RESPOND[s.status];
+  const isNeed=!r&&s.need&&G.phase==='choose';
+  if(!r&&!isNeed)return false;
+  menuStudent=s;
+  const menu=$('#respondMenu');
+  const what=isNeed?`需求：${s.bubble}`:`${r.what}${s.bubble?`「${s.bubble}」`:''}`;
+  const main=isNeed?'用教學牌回應他（看牌上標示）':r.main;
+  const ignore=isNeed?'不回應這個需求':r.ignore;
+  menu.innerHTML=`<div class="who">${s.name}（${s.trait}）</div>
+    <div class="what">${what}</div>
+    <button class="main" id="btnRespond">${main}</button>
+    <button class="ignore" id="btnIgnore">${ignore}</button>`;
+  const wrapEl=$('#stageWrap');
+  const x=clamp(s._px||wrapEl.clientWidth/2,105,wrapEl.clientWidth-105);
+  const y=clamp((s._py||200)-64,150,wrapEl.clientHeight-10);
+  menu.style.left=x+'px';menu.style.top=y+'px';
+  menu.classList.add('show');
+  $('#btnRespond').onclick=()=>{
+    closeRespondMenu();
+    if(isNeed){toast(`選一張有「回應需求」標示的牌，${s.name} 就會被照顧到`);return}
+    respondStudent(s);
+  };
+  $('#btnIgnore').onclick=()=>{
+    closeRespondMenu();
+    s.bubble='（老師沒理我…）';s.bubbleT=1.8;
+    if(isNeed){s.need=null;s.mood=clamp(s.mood-4);
+      log(`決定不回應 ${s.name} 的需求。`)}
+    else log(`決定先不處理 ${s.name}。`);
+    sfx.click();updateHUD();
+  };
+  return true;
+}
+
 function clickStudent(s){
+  showStudent(s);
+  if(menuStudent===s){closeRespondMenu();return}
+  if(openRespondMenu(s))return;
+  respondStudent(s);
+}
+function respondStudent(s){
   showStudent(s);
   const seat=SEATS[s.id];
   teacherWalkTo(seat.x+(seat.x>0?-1.18:1.18),seat.z+0.15);
