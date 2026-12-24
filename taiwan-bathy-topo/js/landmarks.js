@@ -74,6 +74,7 @@ class LandmarkManager {
       ? this.landmarks
       : this.landmarks.filter(lm => {
           if (this.activeFilter === 'city') return lm.type === 'city' || lm.type === 'basin';
+          if (this.activeFilter === 'canyon') return lm.type === 'canyon' || lm.type === 'ridge';
           return lm.type === this.activeFilter;
         });
 
@@ -125,6 +126,7 @@ class LandmarkManager {
     this.pinElements.forEach(({ element, data }) => {
       let match = (this.activeFilter === 'all' || data.type === this.activeFilter);
       if (this.activeFilter === 'city' && (data.type === 'city' || data.type === 'basin')) match = true;
+      if (this.activeFilter === 'canyon' && (data.type === 'canyon' || data.type === 'ridge')) match = true;
       element.style.display = (match && this.isVisible) ? 'flex' : 'none';
     });
   }
@@ -144,6 +146,8 @@ class LandmarkManager {
       camOffset = new THREE.Vector3(-25, 18, 30);
     } else if (lm.type === 'trench') {
       camOffset = new THREE.Vector3(20, 35, 40);
+    } else if (lm.type === 'canyon' || lm.type === 'ridge') {
+      camOffset = new THREE.Vector3(-18, 30, 34);
     } else {
       camOffset = new THREE.Vector3(0, 30, 35);
     }
@@ -193,8 +197,18 @@ class LandmarkManager {
     const heightHalf = window.innerHeight / 2;
     const tempVec = new THREE.Vector3();
 
+    const camDist = this.camera.position.distanceTo(this.controls.target);
     this.pinElements.forEach(({ element, data }) => {
-      if (this.activeFilter !== 'all' && data.type !== this.activeFilter) return;
+      // Canyon/ridge pins only when zoomed in (or explicitly filtered),
+      // otherwise the overview gets crowded.
+      if (this.activeFilter === 'all' &&
+          (data.type === 'canyon' || data.type === 'ridge') && camDist > 95) {
+        element.style.display = 'none';
+        return;
+      }
+      if (this.activeFilter !== 'all' && data.type !== this.activeFilter &&
+          !(this.activeFilter === 'canyon' && data.type === 'ridge') &&
+          !(this.activeFilter === 'city' && data.type === 'basin')) return;
 
       const uv = this.terrain.latLonToUV(data.lat, data.lon);
       const worldPos = this.terrain.uvToWorld(uv.u, uv.v, data.elevation);

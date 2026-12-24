@@ -23,6 +23,7 @@ class WaterSimulation {
 
     // Simulation presets
     this.presets = [];
+    this.floodMode = 'connected'; // 'connected' | 'bathtub'
 
     this.initWaterMesh();
   }
@@ -37,7 +38,10 @@ class WaterSimulation {
         uSunDirection: { value: this.terrain.computeSunDirection() },
         uWaterColor: { value: new THREE.Color(0x0088cc) },
         uDeepWaterColor: { value: new THREE.Color(0x005588) },
-        uOpacity: { value: 0.62 }
+        uOpacity: { value: 0.62 },
+        uDetailTex: { value: null },
+        uWaterLevel: { value: 0.0 },
+        uFloodMode: { value: 1.0 }
       },
       vertexShader: `
         varying vec2 vUv;
@@ -64,8 +68,23 @@ class WaterSimulation {
         uniform vec3 uWaterColor;
         uniform vec3 uDeepWaterColor;
         uniform float uOpacity;
+        uniform sampler2D uDetailTex;
+        uniform float uWaterLevel;
+        uniform float uFloodMode;
 
         void main() {
+          // Water plane is 1.05x terrain size; map back to terrain UV.
+          vec2 tUv = (vUv - 0.5) * 1.05 + 0.5;
+          if (tUv.x < 0.0 || tUv.x > 1.0 || tUv.y < 0.0 || tUv.y > 1.0) discard;
+          if (uFloodMode > 0.5) {
+            // Connected mode: no water surface over inland basins that the
+            // sea cannot reach yet (connectivity threshold above sea level).
+            vec4 packed = texture2D(uDetailTex, tUv);
+            float tCode = mod(packed.g * 255.0, 16.0) * 256.0 + packed.b * 255.0;
+            float tt = (tCode / 4095.0 - 0.5) * 17.0;
+            float thr = sign(tt) * 2.0 * (exp(abs(tt)) - 1.0);
+            if (thr > uWaterLevel + 0.01) discard;
+          }
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
           vec3 norm = normalize(vNormal);
 
@@ -91,6 +110,18 @@ class WaterSimulation {
 
   setPresets(presetsList) {
     this.presets = presetsList || [];
+    if (this.terrain.detailTexture) {
+      this.waterMaterial.uniforms.uDetailTex.value = this.terrain.detailTexture;
+    }
+  }
+
+  setFloodMode(mode) {
+    this.floodMode = (mode === 'bathtub') ? 'bathtub' : 'connected';
+    this.terrain.setFloodMode(this.floodMode);
+    if (this.waterMaterial) {
+      this.waterMaterial.uniforms.uFloodMode.value = (this.floodMode === 'connected') ? 1.0 : 0.0;
+    }
+    this.dispatchWaterChangeEvent();
   }
 
   updateMeshPosition() {
@@ -115,6 +146,12 @@ class WaterSimulation {
   applyWaterLevel() {
     this.updateMeshPosition();
     this.terrain.setWaterLevel(this.waterLevel);
+    if (this.waterMaterial) {
+      this.waterMaterial.uniforms.uWaterLevel.value = this.waterLevel;
+      if (!this.waterMaterial.uniforms.uDetailTex.value && this.terrain.detailTexture) {
+        this.waterMaterial.uniforms.uDetailTex.value = this.terrain.detailTexture;
+      }
+    }
     this.dispatchWaterChangeEvent();
   }
 
@@ -130,12 +167,12 @@ class WaterSimulation {
 
   calculateEnvironmentalStats() {
     const dem = this.terrain.demArray;
-    if (!dem) return { landPercent: 0, straitState: '海峽', taipeiState: '陸地' };
+    if (!dem) return { landPercent: 0, straitState: '海峽', taipeiState: '陸地', floodAreaKm2: null, floodPercent: null, exposedKm2: null, floodMode: this.floodMode };
 
     const totalCount = dem.length;
     let aboveCount = 0;
     // Fast sampled loop for performance
-    const step = 8;
+    const step = 64;
     let sampledCount = 0;
     for (let i = 0; i < totalCount; i += step) {
       if (dem[i] > this.waterLevel) aboveCount++;
@@ -156,19 +193,42 @@ class WaterSimulation {
       straitState = '寬廣深邃海峽';
     }
 
-    // Taipei basin elevation ~15m
-    let taipeiState = '正常乾燥盆地';
-    if (this.waterLevel >= 25) {
-      taipeiState = '台北內海完全成形';
-    } else if (this.waterLevel >= 15) {
-      taipeiState = '台北盆地嚴重淹水 (台北湖)';
-    } else if (this.waterLevel >= 5) {
-      taipeiState = '淡水河口倒灌侵襲';
-    } else if (this.waterLevel >= 1) {
-      taipeiState = '沿海潮汐防洪警戒';
+    // Flooded Taiwan+Penghu land area from precomputed curve (build_dem.py).
+    let floodAreaKm2 = null, floodPercent = null, exposedKm2 = null;
+    const fs = this.terrain.meta && this.terrain.meta.floodStats;
+    if (fs && fs.curve) {
+      const lv = Math.max(-130, Math.min(100, this.waterLevel));
+      const i = Math.floor(lv) + 130;
+      const frac = lv - Math.floor(lv);
+      const a = fs.curve[i], b = fs.curve[Math.min(i + 1, fs.curve.length - 1)];
+      const col = (this.floodMode === 'connected') ? 1 : 2;
+      floodAreaKm2 = a[col] + (b[col] - a[col]) * frac;
+      floodPercent = floodAreaKm2 / fs.landAreaKm2 * 100.0;
+    }
+    if (fs && fs.exposedConnectedKm2) {
+      const keys = Object.keys(fs.exposedConnectedKm2).map(Number).sort((x, y) => x - y);
+      let best = keys[0];
+      for (const k of keys) if (Math.abs(k - this.waterLevel) < Math.abs(best - this.waterLevel)) best = k;
+      exposedKm2 = fs.exposedConnectedKm2[String(best)];
     }
 
-    return { landPercent, straitState, taipeiState };
+    // Taipei basin: connectivity threshold at basin centre (~14-16 m on the
+    // 280 m grid via the Tamsui River corridor), not just floor elevation.
+    const tpUv = this.terrain.latLonToUV(25.0478, 121.5318);
+    const tpThr = this.terrain.sampleThreshold(tpUv.u, tpUv.v);
+    const tpElev = this.terrain.sampleElevation(tpUv.u, tpUv.v);
+    let taipeiState = '乾燥盆地';
+    if (this.floodMode === 'connected') {
+      if (this.waterLevel >= tpThr) taipeiState = '海水經淡水河口灌入盆地';
+      else if (this.waterLevel >= 5) taipeiState = '河口倒灌與排水風險（盆地未直接淹沒）';
+      else if (this.waterLevel >= 1) taipeiState = '沿海潮汐防洪警戒';
+    } else {
+      if (this.waterLevel >= tpElev) taipeiState = '盆地低地淹沒（浴缸模型）';
+      else if (this.waterLevel >= 5) taipeiState = '盆地低窪處淹水（浴缸模型）';
+      else if (this.waterLevel >= 1) taipeiState = '沿海潮汐防洪警戒';
+    }
+
+    return { landPercent, straitState, taipeiState, floodAreaKm2, floodPercent, exposedKm2, floodMode: this.floodMode };
   }
 
   toggleAnimation(forceState) {

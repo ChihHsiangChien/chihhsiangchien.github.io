@@ -7,7 +7,10 @@ class TerrainManager {
   constructor(scene) {
     this.scene = scene;
     this.meta = null;
-    this.demArray = null; // Int16Array
+    this.demArray = null; // Float32Array elevation (m), 3072x2560
+    this.thrArray = null; // Float32Array connectivity threshold (m)
+    this.detailTexture = null; // packed elev+threshold texture for fragment detail
+    this.floodMode = 'connected'; // 'connected' | 'bathtub'
     this.mesh = null;
     this.geometry = null;
     this.material = null;
@@ -27,9 +30,12 @@ class TerrainManager {
     this.contourOpacity = 0.6;
     this.sunAngle = 315.0; // degrees (Northwest light standard in cartography)
 
-    // Grid resolution for 3D PlaneGeometry (384x320 is optimal balance of fidelity and mobile 60fps)
-    this.gridW = 384;
-    this.gridH = 320;
+    // Geometry grid 768x640 (~983k triangles). Fine detail (280 m DEM)
+    // comes from the packed texture in the fragment shader: hillshade
+    // normals, curvature, contours and flood tint are per-texel, so
+    // ridges and submarine canyons stay sharp without millions of vertices.
+    this.gridW = 768;
+    this.gridH = 640;
   }
 
   async load(onProgress) {
@@ -38,11 +44,37 @@ class TerrainManager {
     if (!metaResp.ok) throw new Error("Failed to load data/meta.json");
     this.meta = await metaResp.json();
 
-    if (onProgress) onProgress(0.3, "下載高程二進制陣列 (taiwan_dem.bin)...");
-    const demResp = await fetch("data/taiwan_dem.bin");
-    if (!demResp.ok) throw new Error("Failed to load data/taiwan_dem.bin");
-    const buffer = await demResp.arrayBuffer();
-    this.demArray = new Int16Array(buffer);
+    if (onProgress) onProgress(0.3, "下載高程與連通門檻資料 (taiwan_dem_thr.webp, 3072×2560)...");
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error("Failed to load data/taiwan_dem_thr.webp"));
+      im.src = "data/taiwan_dem_thr.webp";
+    });
+    const w = this.meta.width, h = this.meta.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    this.demArray = new Float32Array(w * h);
+    this.thrArray = new Float32Array(w * h);
+    const decode12 = (code) => {
+      const t = (code / 4095.0 - 0.5) * 17.0;
+      return Math.sign(t) * 2.0 * Math.expm1(Math.abs(t));
+    };
+    for (let i = 0, j = 0; i < w * h; i++, j += 4) {
+      const eCode = (px[j] << 4) | (px[j + 1] >> 4);
+      const tCode = ((px[j + 1] & 15) << 8) | px[j + 2];
+      this.demArray[i] = decode12(eCode);
+      this.thrArray[i] = decode12(tCode);
+    }
+    // Packed texture sampled with NearestFilter (byte pairs must not interpolate).
+    this.detailTexture = new THREE.Texture(img);
+    this.detailTexture.magFilter = THREE.NearestFilter;
+    this.detailTexture.minFilter = THREE.NearestFilter;
+    this.detailTexture.generateMipmaps = false;
+    this.detailTexture.needsUpdate = true;
 
     if (onProgress) onProgress(0.7, "建構 3D 數值高程網格與著色器...");
     this.buildMesh();
@@ -91,6 +123,10 @@ class TerrainManager {
         uContourInterval: { value: this.contourInterval },
         uContourOpacity: { value: this.contourOpacity },
         uSunDirection: { value: this.computeSunDirection() },
+        uDetailTex: { value: this.detailTexture },
+        uTexel: { value: new THREE.Vector2(1.0 / this.meta.width, 1.0 / this.meta.height) },
+        uFloodMode: { value: 1.0 }, // 1 = connected, 0 = bathtub
+        uExaggerationF: { value: this.exaggeration },
         uProfileActive: { value: 0.0 },
         uProfileP1: { value: new THREE.Vector2(0, 0) },
         uProfileP2: { value: new THREE.Vector2(0, 0) }
@@ -125,6 +161,10 @@ class TerrainManager {
         varying vec3 vWorldPos;
 
         uniform float uWaterLevel;
+        uniform sampler2D uDetailTex;
+        uniform vec2 uTexel;
+        uniform float uFloodMode;
+        uniform float uExaggerationF;
         uniform int uTheme;
         uniform float uContourEnabled;
         uniform float uContourInterval;
@@ -198,46 +238,91 @@ class TerrainManager {
           return mix(vec3(0.12, 0.14, 0.18), vec3(0.92, 0.94, 0.96), t);
         }
 
+        float decode12(float code) {
+          float t = (code / 4095.0 - 0.5) * 17.0;
+          return sign(t) * 2.0 * (exp(abs(t)) - 1.0);
+        }
+        float decodeElev(vec4 p) {
+          return decode12(p.r * 255.0 * 16.0 + floor(p.g * 255.0 / 16.0));
+        }
+        float decodeThr(vec4 p) {
+          return decode12(mod(p.g * 255.0, 16.0) * 256.0 + p.b * 255.0);
+        }
+
         void main() {
+          // Per-texel detail from the 280 m DEM texture (geometry is coarser).
+          vec4 packed = texture2D(uDetailTex, vUv);
+          float texElev = decodeElev(packed);
+          float texThr = decodeThr(packed);
+          float eE = decodeElev(texture2D(uDetailTex, vUv + vec2(uTexel.x, 0.0)));
+          float eW = decodeElev(texture2D(uDetailTex, vUv - vec2(uTexel.x, 0.0)));
+          float eN = decodeElev(texture2D(uDetailTex, vUv + vec2(0.0, uTexel.y)));
+          float eS = decodeElev(texture2D(uDetailTex, vUv - vec2(0.0, uTexel.y)));
+
           vec3 baseColor;
           if (uTheme == 0) {
-            baseColor = getTheme0Color(vElevation);
+            baseColor = getTheme0Color(texElev);
           } else if (uTheme == 1) {
-            baseColor = getTheme1Color(vElevation);
+            baseColor = getTheme1Color(texElev);
           } else if (uTheme == 2) {
-            baseColor = getTheme2Color(vElevation);
+            baseColor = getTheme2Color(texElev);
           } else {
-            baseColor = getTheme3Color(vElevation);
+            baseColor = getTheme3Color(texElev);
           }
 
-          // Shading: Sun Direction Diffuse + Ambient
-          vec3 norm = normalize(vNormalWorld);
+          // Exposed shelf (ice-age land bridge) reads as dry plain, not seabed.
+          if (uTheme == 0 && texElev < 0.0 && texElev > uWaterLevel && uWaterLevel < -5.0 && uWaterLevel > -250.0) {
+            float t = smoothstep(-160.0, 0.0, texElev);
+            baseColor = mix(vec3(0.55, 0.62, 0.38), vec3(0.42, 0.66, 0.40), t);
+          }
+
+          // Detail hillshade normal from DEM gradient (cell ~280 m).
+          float slopeScale = uExaggerationF / 280.0;
+          vec3 detailNorm = normalize(vec3(
+            -(eE - eW) * 0.5 * slopeScale,
+            1.0,
+            (eN - eS) * 0.5 * slopeScale));
+          vec3 norm = normalize(mix(normalize(vNormalWorld), detailNorm, 0.82));
           float diff = max(dot(norm, uSunDirection), 0.0);
           float ambient = 0.45;
           vec3 shadedColor = baseColor * (diff * 0.75 + ambient);
 
+          // Curvature shading: canyon floors / valleys darken, ridges lighten.
+          // Stronger underwater so submarine canyon incisions read clearly.
+          float lap = (eE + eW + eN + eS - 4.0 * texElev);
+          float curvStrength = (texElev < 0.0) ? 0.0045 : 0.0022;
+          shadedColor *= 1.0 + clamp(lap * curvStrength, -0.34, 0.26);
+
           // Real-time Procedural Vector Contour Lines (GPU Isocontours)
           if (uContourEnabled > 0.5) {
             float interval = uContourInterval;
-            float f = abs(fract((vElevation + 10000.0) / interval - 0.5) - 0.5);
-            float df = fwidth((vElevation + 10000.0) / interval);
+            float f = abs(fract((texElev + 10000.0) / interval - 0.5) - 0.5);
+            float df = fwidth((texElev + 10000.0) / interval);
             float line = 1.0 - smoothstep(0.0, max(df * 1.5, 0.001), f);
 
             // Index Contour every 5x interval (thicker and darker)
-            float f5 = abs(fract((vElevation + 10000.0) / (interval * 5.0) - 0.5) - 0.5);
-            float df5 = fwidth((vElevation + 10000.0) / (interval * 5.0));
+            float f5 = abs(fract((texElev + 10000.0) / (interval * 5.0) - 0.5) - 0.5);
+            float df5 = fwidth((texElev + 10000.0) / (interval * 5.0));
             float indexLine = 1.0 - smoothstep(0.0, max(df5 * 2.0, 0.001), f5);
 
             // Crisp contours: dark olive for land, dark earth-bronze for sandy seabed
-            vec3 contourColor = (vElevation >= 0.0) ? vec3(0.10, 0.06, 0.02) : vec3(0.32, 0.22, 0.14);
+            vec3 contourColor = (texElev >= 0.0) ? vec3(0.10, 0.06, 0.02) : vec3(0.32, 0.22, 0.14);
             float lineAlpha = max(line * 0.5, indexLine * 0.85) * uContourOpacity;
             shadedColor = mix(shadedColor, contourColor, lineAlpha);
           }
 
-          // Sea level inundation indicator tint:
-          // If elevation is below active water level, add subtle aquatic blue absorption
-          if (vElevation < uWaterLevel) {
-            float depth = uWaterLevel - vElevation;
+          // Inundation tint. Connected mode: land floods only when the sea
+          // level reaches its connectivity threshold (priority-flood), so
+          // inland basins below sea level stay dry until water can flow in.
+          // Bathtub mode: every cell below sea level floods.
+          bool flooded = (uFloodMode > 0.5) ? (texThr <= uWaterLevel)
+                                            : (texElev <= uWaterLevel);
+          if (texElev > 0.0 && uWaterLevel > 0.0 && flooded) {
+            float depth = max(uWaterLevel - texElev, 0.0);
+            float a = clamp(0.45 + depth / 60.0, 0.45, 0.82);
+            shadedColor = mix(shadedColor, vec3(0.05, 0.42, 0.72), a);
+          } else if (texElev < uWaterLevel) {
+            float depth = uWaterLevel - texElev;
             float waterAbsorb = clamp(depth / 3500.0, 0.0, 0.35);
             shadedColor = mix(shadedColor, vec3(0.02, 0.28, 0.45), waterAbsorb);
           }
@@ -284,6 +369,9 @@ class TerrainManager {
     if (!this.mesh) return;
 
     this.material.uniforms.uExaggeration.value = this.exaggeration;
+    if (this.material.uniforms.uExaggerationF) {
+      this.material.uniforms.uExaggerationF.value = this.exaggeration;
+    }
 
     // Update geometry vertex Y coordinates
     const w = this.gridW;
@@ -303,6 +391,21 @@ class TerrainManager {
     if (this.material) {
       this.material.uniforms.uWaterLevel.value = meters;
     }
+  }
+
+  setFloodMode(mode) {
+    this.floodMode = (mode === 'bathtub') ? 'bathtub' : 'connected';
+    if (this.material) {
+      this.material.uniforms.uFloodMode.value = (this.floodMode === 'connected') ? 1.0 : 0.0;
+    }
+  }
+
+  sampleThreshold(u, v) {
+    if (!this.thrArray || !this.meta) return 0;
+    const w = this.meta.width, h = this.meta.height;
+    const x = Math.max(0, Math.min(w - 1, Math.round(u * (w - 1))));
+    const y = Math.max(0, Math.min(h - 1, Math.round(v * (h - 1))));
+    return this.thrArray[y * w + x];
   }
 
   setTheme(themeId) {

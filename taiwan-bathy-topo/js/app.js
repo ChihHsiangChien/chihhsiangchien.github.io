@@ -19,7 +19,7 @@ class App {
     this.landmarks = null;
 
     // Compass & HUD state
-    this.compassNeedle = document.getElementById('compass-needle');
+    this.compassNeedle = document.getElementById('compass-rose');
 
     this.initWebGL();
     this.initManagers();
@@ -307,6 +307,19 @@ class App {
       this.water.setAnimationScenario(e.target.value);
     });
 
+    // Flood model toggle (connected vs bathtub)
+    const btnConn = document.getElementById('btn-flood-connected');
+    const btnBath = document.getElementById('btn-flood-bathtub');
+    const floodBadge = document.getElementById('flood-mode-badge');
+    const setFloodModeUI = (mode) => {
+      this.water.setFloodMode(mode);
+      if (btnConn) btnConn.classList.toggle('active', mode === 'connected');
+      if (btnBath) btnBath.classList.toggle('active', mode === 'bathtub');
+      if (floodBadge) floodBadge.textContent = (mode === 'connected') ? '連通淹水' : '浴缸模型';
+    };
+    if (btnConn) btnConn.addEventListener('click', () => setFloodModeUI('connected'));
+    if (btnBath) btnBath.addEventListener('click', () => setFloodModeUI('bathtub'));
+
     // Listen to water change event to sync UI slider & stats
     window.addEventListener('waterchange', (e) => {
       const { level, stats } = e.detail;
@@ -318,6 +331,18 @@ class App {
       document.getElementById('stat-land-percent').textContent = `${stats.landPercent}%`;
       document.getElementById('stat-strait-state').textContent = stats.straitState;
       document.getElementById('stat-taipei-state').textContent = stats.taipeiState;
+      const floodEl = document.getElementById('stat-flood-area');
+      if (floodEl) {
+        floodEl.textContent = (stats.floodAreaKm2 === null || stats.floodAreaKm2 === undefined)
+          ? '--'
+          : `${Math.round(stats.floodAreaKm2).toLocaleString()} km² (${stats.floodPercent.toFixed(1)}%)`;
+      }
+      const exposedEl = document.getElementById('stat-exposed-area');
+      if (exposedEl) {
+        exposedEl.textContent = (stats.exposedKm2 === null || stats.exposedKm2 === undefined)
+          ? '-- km²'
+          : `${Math.round(stats.exposedKm2).toLocaleString()} km²`;
+      }
     });
   }
 
@@ -579,7 +604,10 @@ class App {
     if (this.compassNeedle) {
       const azimuth = this.controls.getAzimuthalAngle();
       const deg = THREE.MathUtils.radToDeg(azimuth);
-      this.compassNeedle.style.transform = `rotate(${-deg}deg)`;
+      // North is world -Z. Camera east of the island (azimuth +90deg)
+        // looking west puts north on the right of the screen, so the
+        // needle rotates +deg (clockwise), not -deg.
+        this.compassNeedle.style.transform = `rotate(${deg}deg)`;
     }
 
     // Render 3D Scene
