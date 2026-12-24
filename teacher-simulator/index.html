@@ -1380,7 +1380,7 @@ function startGame(){
   $('#log').innerHTML='';
   log(`上課！單元：${G.unit.name}。目標：10 回合教完，全班測驗過關。`,'good');
   /* one student is late today: absent round 1, bursts in during round 2 */
-  G.lateId=pick(G.students).id;G.lateArrived=false;
+  G.lateId=pick(G.students).id;G.lateArrived=false;G.lateRound=2;G.absentHandled=false;
   const late=G.students[G.lateId];
   late.status='absent';
   if(studentObjs[late.id])studentObjs[late.id].body.visible=false;
@@ -1437,6 +1437,7 @@ function startRollCall(){
   sfx.bell();
 }
 function rollCallTick(dt){
+  if(G.rollPaused)return;
   G.rollT-=dt;
   if(G.rollT>0)return;
   if(G.rollIdx>=G.students.length){
@@ -1449,8 +1450,10 @@ function rollCallTick(dt){
   const s=G.students[G.rollIdx++];
   G.rollT=0.28;
   if(s.status==='absent'){
-    setPrompt(`點名：${s.name}……`,'沒人回答，座位是空的');
-    log(`${s.name}……缺席。`,'bad');sfx.pop();
+    setPrompt(`點名：${s.name}……`,'沒人回答，座位是空的——你要怎麼處理？');
+    log(`${s.name}……缺席。老師停下來處理。`,'bad');sfx.pop();
+    G.rollPaused=true;
+    openAbsentMenu(s,()=>{G.rollPaused=false;G.rollT=0.3});
   }else{
     s.bubble='到！';s.bubbleT=0.55;s.rollT=0.55;
     setPrompt(`點名：${s.name}`,'到！');
@@ -1513,7 +1516,7 @@ function neighbors(s){
 function spawnMoment(){
   const free=G.students.filter(s=>s.status==='normal');
   /* the late student bursts in during round 2 */
-  if(!G.lateArrived&&G.round>=2&&G.lateId!=null){
+  if(!G.lateArrived&&G.round>=(G.lateRound||2)&&G.lateId!=null){
     G.lateArrived=true;
     const s=G.students[G.lateId];
     s.status='normal';s.bubble='報告！對不起我遲到了！';s.bubbleT=3.2;
@@ -1713,9 +1716,48 @@ function openRespondMenu(s){
   return true;
 }
 
+
+/* ---------- missing student: the teacher must react ---------- */
+function openAbsentMenu(s,onDone){
+  menuStudent=s;
+  const menu=$('#respondMenu');
+  menu.innerHTML=`<div class="who">${s.name} 還沒來（${s.trait}）</div>
+    <div class="what">座位空著。身為老師，你要怎麼處理？</div>
+    <button class="main" id="btnCallParent">打電話問家長（精力 1）</button>
+    <button id="btnAskMate">請鄰座同學聯絡他</button>
+    <button class="ignore" id="btnStartAnyway">先上課，不等他</button>`;
+  const wrapEl=$('#stageWrap');
+  menu.style.left=clamp(s._px||wrapEl.clientWidth/2,105,wrapEl.clientWidth-105)+'px';
+  menu.style.top=clamp((s._py||220)-64,170,wrapEl.clientHeight-10)+'px';
+  menu.classList.add('show');
+  const done=()=>{closeRespondMenu();G.absentHandled=true;updateHUD();
+    if(onDone)onDone()};
+  $('#btnCallParent').onclick=()=>{
+    if(G.energy<1){toast('老師精力不足');return}
+    G.energy-=1;G.lateRound=1;G.momentCd=Math.min(G.momentCd,1.2);
+    s.mood=clamp(s.mood+5);
+    log(`打電話給 ${s.name} 家長：原來睡過頭，正在趕來，第一回合就會到。`,'good');
+    toast(`${s.name} 家長說他睡過頭，馬上到`);
+    sfx.good();done();
+  };
+  $('#btnAskMate').onclick=()=>{
+    G.lateRound=2;s.mastery=clamp(s.mastery+3);
+    neighbors(s).forEach(n=>{n.focus=clamp(n.focus-5);
+      n.bubble='我傳訊息給他了';n.bubbleT=2.2});
+    log(`請鄰座聯絡 ${s.name}，同學還會幫他補筆記（理解 +3），第二回合到。`,'good');
+    sfx.click();done();
+  };
+  $('#btnStartAnyway').onclick=()=>{
+    G.lateRound=2;G.order=clamp(G.order+3);s.mood=clamp(s.mood-4);
+    log(`先上課不等 ${s.name}，全班秩序穩定，他第二回合自己進來。`);
+    sfx.click();done();
+  };
+}
+
 function clickStudent(s){
   showStudent(s);
-  if(menuStudent===s){closeRespondMenu();return}
+  if(menuStudent===s&&G.phase!=='rollcall'){closeRespondMenu();return}
+  if(s.status==='absent'&&!G.absentHandled){openAbsentMenu(s);return}
   if(openRespondMenu(s))return;
   respondStudent(s);
 }
@@ -2048,7 +2090,9 @@ renderer.domElement.addEventListener('pointermove',e=>{
   }
 });
 renderer.domElement.addEventListener('pointerup',e=>{
-  if(G.phase==='rollcall'){G.rollIdx=G.students.length;G.rollT=0;rollCallTick(0);pointerDown=null;return}
+  if(G.phase==='rollcall'){
+    if(!G.rollPaused){G.rollIdx=G.students.length;G.rollT=0;rollCallTick(0)}
+    pointerDown=null;return}
   if(!pointerDown)return;
   const moved=Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y);
   pointerDown=null;
@@ -2201,6 +2245,8 @@ function animateStudents(t,dt){
 function autoPlay(dt){
   if(!params.has('auto'))return;
   autoTimer-=dt;if(autoTimer>0)return;autoTimer=0.45;
+  const callBtn=document.querySelector('#btnCallParent');
+  if(callBtn&&$('#respondMenu').classList.contains('show')){callBtn.click();return}
   if(G.phase==='choose'){
     const left=G.maxRound-G.round+1;
     if(G.round===G.maxRound)log('最後一回合：快下課了，全班開始躁動、收書包。','bad');
