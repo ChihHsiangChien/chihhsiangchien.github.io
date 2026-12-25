@@ -174,8 +174,11 @@ function skeleton(poly){
     if(n===3||collapsed.length>=n-1){cur=[{pos:pts.reduce((s,p)=>add(s,p),{x:0,y:0}),id:-1}];
       cur[0].pos=mul(cur[0].pos,1/pts.length);break}
     const remove=new Set(collapsed.map(i=>(i+1)%n));
-    const keepEdge=edgeOrig.filter((_,i)=>!collapsed.includes(i));
-    cur=next.filter((_,i)=>!remove.has(i));edgeOrig=keepEdge;
+    const collapsedSet=new Set(collapsed),newEdgeOrig=[];
+    for(let i=0;i<n;i++){if(remove.has(i))continue;
+      let j=i;while(collapsedSet.has(j))j=(j+1)%n; // 出邊塌陷時，合併頂點接的是下一條邊
+      newEdgeOrig.push(edgeOrig[j])}
+    cur=next.filter((_,i)=>!remove.has(i));edgeOrig=newEdgeOrig;
   }
   return{stages,events,dFinal:d};
 }
@@ -322,7 +325,7 @@ function draw3(){
   fillPoly(v,arc,"#fdf6e3",0.9);
   // 上邊經折線鏡射後的影像
   const mirDir=pol(1,2*m3.ang-M3A),mirEnd=add(M3V,mul(mirDir,1.3));
-  const aligned=Math.abs(g.angA-g.angB)<0.6;
+  const aligned=Math.abs(g.angA-g.angB)<0.05;
   line(v,M3V,mirEnd,aligned?"#1e7d54":"#d64545",2.5,[6,5]);
   if(g.angA>3)label(v,add(M3V,mul(mirDir,1.02)),aligned?"鏡射後與另一邊重合":"上邊鏡射後的位置",aligned?"#1e7d54":"#c0392b","center",12.5);
   line(v,M3V,endA,"#b3541e",4);line(v,M3V,endB,"#b3541e",4);
@@ -363,18 +366,19 @@ function draw4(){
     if(m4.d>=ev.d-1e-9)disc(v,p,6,"#2a9d6f","#fffdf6");
     else disc(v,p,4,"rgba(42,157,111,.45)");
   }
-  if(inner.length>2||m4.d<skel.dFinal-1e-9){fillPoly(v,inner,"#a8d8ea",0.5);strokePoly(v,inner,"#3a7bd5",3)}
+  const done=m4.d>=skel.dFinal-1e-9;
+  if(!done){fillPoly(v,inner,"#a8d8ea",0.5);strokePoly(v,inner,"#3a7bd5",3)}
   pent.forEach((p,i)=>{disc(v,p,10,"#fffdf6","#b3541e");label(v,p,String(i+1),"#b3541e","center",11.5)});
   // 驗證：內縮邊到對應原邊的距離恆等於 d
   let err=0;stage.edgeOrig.forEach((oi,i)=>{
     const a=pent[oi],b=pent[(oi+1)%5],n=unit({x:-(b.y-a.y),y:b.x-a.x});
     err=Math.max(err,Math.abs(Math.abs(dot(sub(inner[i],a),n))-m4.d))});
-  const sl=$("sShrink");sl.max=skel.dFinal.toFixed(3);
+  const sl=$("sShrink");sl.max=skel.dFinal;
   if(document.activeElement!==sl)sl.value=m4.d;
   const evDone=skel.events.filter(e=>m4.d>=e.d-1e-9&&!e.final).length;
-  readout(`d＝${fmt(m4.d,3)}／最大 ${fmt(skel.dFinal,3)}；${m4.d>=skel.dFinal-1e-9?"內縮至一點":`內縮後剩 ${inner.length} 邊`}，每邊到原邊距離都等於 d（誤差 ${err.toExponential(0)}）。`
-    +(evDone?`已越過 ${evDone} 個分叉點：短邊消失、兩角合成新角，骨架在此分叉。`:`把 d 拉大，看短邊消失、分叉點出現。`)
-    +(m4.d>=skel.dFinal-1e-9?` <span class="ok">內縮完成，綠線就是完整的直骨架。</span>`:""));
+  readout(`d＝${fmt(m4.d,3)}／最大 ${fmt(skel.dFinal,3)}；${done?"內縮至一點":`內縮後剩 ${inner.length} 邊`}，每邊到原邊距離都等於 d（誤差 ${err.toExponential(0)}）。`
+    +(evDone?`已越過 ${evDone} 個分叉點：短邊消失、兩角合成新角，骨架在此分叉。`:done?"":`把 d 拉大，看短邊消失、分叉點出現。`)
+    +(done?` <span class="ok">內縮完成，綠線就是完整的直骨架。</span>`:""));
 }
 
 /* ---------- 模組 5：壓平條件（Kawasaki） ---------- */
@@ -386,7 +390,7 @@ function kawaSectors(theta){
 function draw5(){
   const v=setView(0,0.08,2.9),O={x:0,y:0},th=m5.theta;
   const{rays,secs,sum1,sum2}=kawaSectors(th);
-  const diff=Math.abs(sum1-180),flat=diff<0.6;
+  const diff=Math.abs(sum1-180),flat=diff<0.05;
   // 目標邊（水平）與第四折痕的延長線
   line(v,{x:-0.62,y:0.95},{x:0.62,y:0.95},"#e9a13b",6);
   label(v,{x:0,y:1.12},"目標邊（水平）","#8a5a12");
@@ -455,14 +459,14 @@ function draw6(){
   const pts=starPolygon(m6.alpha);
   fillPoly(viewR,pts,"#ffd98a",0.85);strokePoly(viewR,pts,"#b3541e",3.5);
   pts.forEach((p,k)=>{if(k%2)disc(viewR,p,5,"#3a7bd5","#fffdf6")});
-  const name=m6.alpha<0.6?"正五邊形":(Math.abs(m6.alpha-ALPHA_CLASSIC)<1.2?"經典五角星":"五角星（凹角深淺隨角度變）");
+  const name=m6.alpha<0.05?"正五邊形":(Math.abs(m6.alpha-ALPHA_CLASSIC)<0.35?"經典五角星":"五角星（凹角深淺隨角度變）");
   label(viewR,{x:0,y:-1.22},`展開：${name}`,"#b3541e","center",14);
   // 凹角內角
   const c=pts[1],a1=angNorm(Math.atan2(pts[0].y-c.y,pts[0].x-c.x)*R2D),
         a2=angNorm(Math.atan2(pts[2].y-c.y,pts[2].x-c.x)*R2D);
   let interior=Math.abs(angNorm(a2-a1));if(r2<APO-1e-9)interior=360-interior;
   readout(`斜剪角度 <b>${fmt(m6.alpha,1)}°</b>；凹點半徑 r＝${fmt(r2,3)}（正五邊形邊中點為 ${fmt(APO,3)}，經典五角星為 ${fmt(1/Math.pow((1+Math.sqrt(5))/2,2),3)}）；`
-    +(m6.alpha<0.6?`邊中點還在直邊上（平角 180°）。`:`凹點內角（反射角）約 ${fmt(interior,0)}°，越大凹得越深。`)
+    +(m6.alpha<0.05?`邊中點還在直邊上（平角 180°）。`:`凹點內角（反射角）約 ${fmt(interior,0)}°，越大凹得越深。`)
     +`折線不變，只改剪刀角度。`);
   if(document.activeElement!==$("sStar"))$("sStar").value=m6.alpha;
 }
@@ -507,7 +511,8 @@ $("bRegular2").onclick=$("bRegular4").onclick=()=>setPent(regularPent());
 $("bIrreg2").onclick=$("bIrreg4").onclick=()=>setPent(IRREG);
 $("sBis").oninput=e=>{delete anims.bis;m3.ang=+e.target.value};
 $("bBisector").onclick=()=>animate("bis",m3.ang,(M3A+M3B)/2,700,v=>m3.ang=v);
-$("sShrink").oninput=e=>m4.d=+e.target.value;
+$("sShrink").oninput=e=>{const v=+e.target.value,df=skeleton(pent).dFinal;
+  m4.d=v>df-0.001?df:v}; // step 格點到不了非格點的 dFinal，拉到最大格點即內縮完成
 $("sKawa").oninput=e=>{delete anims.kawa;m5.theta=+e.target.value};
 $("bPerp").onclick=()=>animate("kawa",m5.theta,270,700,v=>m5.theta=v);
 $("sStar").oninput=e=>{delete anims.star;m6.alpha=+e.target.value};
@@ -535,6 +540,7 @@ cv.addEventListener("pointermove",e=>{
     m3.s=clamp(dot(sub(p,M3V),pol(1,m3.ang)),0.35,1.7);
   }else if(drag.kind==="kawa"){
     let th=Math.atan2(p.y,p.x)*R2D;if(th<0)th+=360;
+    if(Math.abs(th-270)<0.8)th=270; // 拖曳吸附垂線，讓壓平狀態拖得到
     m5.theta=clamp(th,215,340);delete anims.kawa;
   }
 });
@@ -559,11 +565,13 @@ function selfTest(){
   const skR=skeleton(regularPent());
   chk("skeleton-regular",Math.abs(skR.dFinal-APO)<1e-9,`dFinal=${skR.dFinal.toFixed(6)} apothem=${APO.toFixed(6)}`);
   const skI=skeleton(IRREG);
-  let offErr=0;for(const d of[0.05,0.15,0.25,0.35]){if(d>skI.dFinal)continue;
-    const{stage,poly:inner}=offsetAt(skI,d);
-    stage.edgeOrig.forEach((oi,i)=>{const a=IRREG[oi],b=IRREG[(oi+1)%5];
-      const n=unit({x:-(b.y-a.y),y:b.x-a.x});
-      offErr=Math.max(offErr,Math.abs(Math.abs(dot(sub(inner[i],a),n))-d))})}
+  let offErr=0;
+  for(const[poly,sk]of[[IRREG,skI],[regularPent(),skR]])
+    for(const d of[0.05,0.15,0.25,0.35,0.5,sk.dFinal-0.005,sk.dFinal]){if(d<0||d>sk.dFinal)continue;
+      const{stage,poly:inner}=offsetAt(sk,d);
+      stage.edgeOrig.forEach((oi,i)=>{const a=poly[oi],b=poly[(oi+1)%5];
+        const n=unit({x:-(b.y-a.y),y:b.x-a.x});
+        offErr=Math.max(offErr,Math.abs(Math.abs(dot(sub(inner[i],a),n))-d))})}
   chk("offset-distance",offErr<1e-9,`err=${offErr.toExponential(2)} dFinal=${skI.dFinal.toFixed(4)} events=${skI.events.map(e=>e.d.toFixed(3)).join(",")}`);
   const k1=kawaSectors(270),k2=kawaSectors(232);
   chk("kawasaki-270",Math.abs(k1.sum1-180)<1e-9&&Math.abs(k1.sum2-180)<1e-9,`sums=${k1.sum1},${k1.sum2}`);
