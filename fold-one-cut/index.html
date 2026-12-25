@@ -111,10 +111,19 @@
     <section class="ctl" data-tab="5">
       <div class="row"><button class="act primary" id="bMain5">轉到垂直目標邊</button></div>
       <div class="row"><label class="sl">第四條折痕方向<input type="range" id="sKawa" min="215" max="340" step="0.1" value="232"></label></div>
-      <div class="row"><button class="act ghost" id="bNext5">下一頁：五角星</button></div>
+      <div class="row"><button class="act ghost" id="bNext5">下一頁：不規則五邊形一刀</button></div>
       <div class="hint">也可以拖藍色折痕末端的圓把手。</div>
     </section>
     <section class="ctl" data-tab="6">
+      <div class="row"><button class="act primary" id="bMainI">畫上新折痕</button></div>
+      <div class="row">
+        <button class="act ghost" id="bBackI">上一步</button>
+        <button class="act ghost" id="bResetI">從頭來</button>
+        <label class="sl">折疊進度<input type="range" id="sFoldI" min="0" max="1000" value="0"></label>
+      </div>
+      <div class="hint">紙還攤平時可以拖金色頂點換形狀（保持凸形），新折痕即時重算。</div>
+    </section>
+    <section class="ctl" data-tab="7">
       <div class="row"><button class="act primary" id="bMain6">剪下去</button></div>
       <div class="row"><label class="sl">剪刀傾斜角度<input type="range" id="sStar" min="0" max="42" step="0.1" value="20"></label></div>
       <div class="row">
@@ -123,7 +132,7 @@
         <button class="act ghost" id="bReset6">重來</button>
       </div>
     </section>
-    <section class="ctl" data-tab="7">
+    <section class="ctl" data-tab="8">
       <div class="row"><button class="act primary" id="bRestart">回到第一頁再玩一次</button></div>
     </section>
     <section id="legend">圖例
@@ -135,6 +144,7 @@
         <span class="it"><span class="ln dash" style="border-top-color:#8e44ad"></span>谷折（往後凹）</span>
         <span class="it"><span class="ln red"></span>剪刀線</span>
         <span class="it"><span class="ln green"></span>直骨架</span>
+        <span class="it"><span class="ln" style="border-top-color:#3a7bd5"></span>垂線</span>
       </div>
     </section>
   </aside>
@@ -214,6 +224,337 @@ function offsetAt(skel,d){
   const st=skel.stages.find(s=>d<=s.d1+1e-12)||skel.stages[skel.stages.length-1];
   const t=clamp(d-st.d0,0,st.d1-st.d0);
   return{stage:st,poly:st.verts.map(v=>add(v.pos0,mul(v.vel,t)))};
+}
+
+/* ---------- 不規則五邊形：直骨架＋垂線折痕圖案（整張紙折、剪、展開） ----------
+   折痕 = 直骨架弧（角平分線軌跡）＋每個骨架分叉點到各邊的垂線（延伸到紙緣）
+          ＋頂點角平分線往外延伸到紙緣。
+   這些折痕把整張圓紙劃分成若干面（face）；每個面是剛體，相鄰面繞共用折痕
+   鉸鏈轉動，紙面在折痕處永遠連著。疊好時每個面的落點 = 沿折痕逐次鏡射，
+   五條金邊全部落在同一條直線上（selftest 以 50 個隨機凸五邊形驗證）。 */
+function rayCircle(p,dir,R){
+  const b=dot(p,dir),c=dot(p,p)-R*R;
+  return add(p,mul(dir,-b+Math.sqrt(Math.max(0,b*b-c))));
+}
+function creaseSegments(poly){
+  const sk=skeleton(poly),segs=[];
+  for(const st of sk.stages)for(const v of st.verts){
+    const a=v.pos0,b=add(v.pos0,mul(v.vel,st.d1-st.d0));
+    if(len(sub(b,a))>1e-9)segs.push({a,b,type:"skel"});
+  }
+  const nodes=[];
+  for(const ev of sk.events)for(const p of ev.pts)
+    if(!nodes.some(q=>len(sub(p,q.p))<1e-7))nodes.push({p,d:ev.d});
+  const perps=[];
+  for(const nd of nodes)poly.forEach((a,j)=>{
+    const b=poly[(j+1)%poly.length],e=sub(b,a),n=unit({x:-e.y,y:e.x});
+    const dist=dot(sub(nd.p,a),n);
+    if(Math.abs(dist-nd.d)<1e-6){
+      const foot=add(nd.p,mul(n,-dist));
+      const rim=rayCircle(foot,mul(n,-1),PAPER_R);
+      segs.push({a:nd.p,b:rim,type:"perp",edge:j,foot});
+      perps.push({node:nd.p,edge:j,foot,rim});
+    }
+  });
+  poly.forEach((v,i)=>{
+    const prev=poly[(i+poly.length-1)%poly.length],next=poly[(i+1)%poly.length];
+    const bis=unit(add(unit(sub(prev,v)),unit(sub(next,v))));
+    segs.push({a:v,b:rayCircle(v,mul(bis,-1),PAPER_R),type:"bisext"});
+  });
+  return{sk,segs,nodes,perps};
+}
+function segIntersect(a,b,c,d){
+  const r=sub(b,a),s=sub(d,c),den=cross(r,s);
+  if(Math.abs(den)<1e-12)return null;
+  const t=cross(sub(c,a),s)/den,u=cross(sub(c,a),r)/den;
+  if(t<-1e-9||t>1+1e-9||u<-1e-9||u>1+1e-9)return null;
+  const tc=clamp(t,0,1);
+  return{t:tc,u:clamp(u,0,1),p:add(a,mul(r,tc))};
+}
+function pointInPoly(p,pts){
+  let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const a=pts[i],b=pts[j];
+    if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+  }
+  return inside;
+}
+function clipHalfPlane(pts,keep){ // keep(p) 回傳 >=0 保留的帶號距離
+  const out=[];
+  for(let i=0;i<pts.length;i++){
+    const a=pts[i],b=pts[(i+1)%pts.length],da=keep(a),db=keep(b);
+    if(da>=-1e-12)out.push(a);
+    if((da>0&&db<0)||(da<0&&db>0))out.push(add(a,mul(sub(b,a),da/(da-db))));
+  }
+  return out;
+}
+function clipConvex(pts,poly){
+  let out=pts;
+  for(let i=0;i<poly.length&&out.length;i++){
+    const a=poly[i],e=sub(poly[(i+1)%poly.length],a);
+    out=clipHalfPlane(out,p=>cross(e,sub(p,a)));
+  }
+  return out;
+}
+/* 平面分割：折痕線段＋紙緣多邊形 -> 面（半邊遍歷） */
+function buildFaces(poly,segs){
+  const NB=72,boundary=[];
+  for(let i=0;i<NB;i++){
+    const a1=i/NB*2*Math.PI,a2=(i+1)/NB*2*Math.PI;
+    boundary.push({a:{x:PAPER_R*Math.cos(a1),y:PAPER_R*Math.sin(a1)},
+                   b:{x:PAPER_R*Math.cos(a2),y:PAPER_R*Math.sin(a2)},type:"rim"});
+  }
+  const all=[...segs,...boundary];
+  const splits=all.map(s=>[{t:0,p:s.a},{t:1,p:s.b}]);
+  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){
+    const A=all[i],B=all[j],hit=segIntersect(A.a,A.b,B.a,B.b);
+    if(hit){splits[i].push({t:hit.t,p:hit.p});splits[j].push({t:hit.u,p:hit.p})}
+    else{
+      const r=sub(A.b,A.a),s=sub(B.b,B.a);
+      if(Math.abs(cross(unit(r),unit(s)))<1e-9&&Math.abs(cross(unit(r),sub(B.a,A.a)))<1e-9){
+        for(const p of[B.a,B.b]){const t=dot(sub(p,A.a),r)/dot(r,r);
+          if(t>1e-9&&t<1-1e-9)splits[i].push({t,p})}
+        for(const p of[A.a,A.b]){const t=dot(sub(p,B.a),s)/dot(s,s);
+          if(t>1e-9&&t<1-1e-9)splits[j].push({t,p})}
+      }
+    }
+  }
+  const verts=[],buckets=new Map();
+  function vid(p){
+    const cx=Math.round(p.x/1e-4),cy=Math.round(p.y/1e-4);
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+      const list=buckets.get((cx+dx)+","+(cy+dy))||[];
+      for(const i of list)if(len(sub(verts[i],p))<1e-7)return i;
+    }
+    verts.push(p);
+    const k=cx+","+cy;
+    if(!buckets.has(k))buckets.set(k,[]);
+    buckets.get(k).push(verts.length-1);
+    return verts.length-1;
+  }
+  const edgeMap=new Map();
+  all.forEach((s,si)=>{
+    const pts=splits[si].sort((x,y)=>x.t-y.t),uniq=[];
+    for(const q of pts)if(!uniq.length||q.t-uniq[uniq.length-1].t>1e-9)uniq.push(q);
+    for(let k=0;k+1<uniq.length;k++){
+      const i=vid(uniq[k].p),j=vid(uniq[k+1].p);
+      if(i===j)continue;
+      const key=Math.min(i,j)+"_"+Math.max(i,j);
+      if(!edgeMap.has(key))edgeMap.set(key,{i:Math.min(i,j),j:Math.max(i,j),types:new Set()});
+      edgeMap.get(key).types.add(s.type);
+    }
+  });
+  const edges=[...edgeMap.values()];
+  const out=new Map();
+  edges.forEach(e=>{
+    for(const[from,to]of[[e.i,e.j],[e.j,e.i]]){
+      if(!out.has(from))out.set(from,[]);
+      out.get(from).push({from,to,ang:Math.atan2(verts[to].y-verts[from].y,verts[to].x-verts[from].x)});
+    }
+  });
+  for(const list of out.values())list.sort((a,b)=>a.ang-b.ang);
+  const visited=new Set(),faces=[];
+  for(const list of out.values())for(const he of list){
+    if(visited.has(he.from+">"+he.to))continue;
+    const face=[];let cur=he,guard=0;
+    while(cur&&!visited.has(cur.from+">"+cur.to)&&guard++<600){
+      visited.add(cur.from+">"+cur.to);face.push(cur);
+      const outs=out.get(cur.to);
+      const idx=outs.findIndex(o=>o.to===cur.from);
+      cur=outs[(idx-1+outs.length)%outs.length];
+    }
+    if(face.length>=3){
+      const pts=face.map(h=>verts[h.from]);
+      let area=0;
+      for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];area+=a.x*b.y-b.x*a.y}
+      faces.push({hes:face,pts,area:area/2});
+    }
+  }
+  return{verts,edges,faces:faces.filter(f=>f.area>1e-10)};
+}
+const IDENT2={m:[1,0,0,1],t:{x:0,y:0}};
+function applyT2(T,p){return{x:T.m[0]*p.x+T.m[1]*p.y+T.t.x,y:T.m[2]*p.x+T.m[3]*p.y+T.t.y}}
+function composeT2(T2,T1){
+  const[a,b,c,d]=T2.m,[e,f,g,h]=T1.m;
+  return{m:[a*e+b*g,a*f+b*h,c*e+d*g,c*f+d*h],
+         t:{x:a*T1.t.x+b*T1.t.y+T2.t.x,y:c*T1.t.x+d*T1.t.y+T2.t.y}};
+}
+function reflectLineT(a,b){
+  const u=unit(sub(b,a));
+  const m=[2*u.x*u.x-1,2*u.x*u.y,2*u.x*u.y,2*u.y*u.y-1];
+  return{m,t:sub(a,{x:m[0]*a.x+m[1]*a.y,y:m[2]*a.x+m[3]*a.y})};
+}
+/* 折痕圖案：面、鄰接樹（根面）、疊好落點、剪刀線、金邊取樣 */
+function buildPattern(poly){
+  const{segs,nodes,perps}=creaseSegments(poly);
+  const{verts,edges,faces}=buildFaces(poly,segs);
+  const edgeFaces=new Map();
+  faces.forEach((f,fi)=>{for(const he of f.hes){
+    const key=Math.min(he.from,he.to)+"_"+Math.max(he.from,he.to);
+    if(!edgeFaces.has(key))edgeFaces.set(key,[]);
+    edgeFaces.get(key).push(fi);
+  }});
+  const adj=faces.map(()=>[]);
+  const creaseEdges=[];
+  for(const[key,fl]of edgeFaces){
+    const e=edges.find(e=>e.i+"_"+e.j===key);
+    if(fl.length===2){
+      adj[fl[0]].push({to:fl[1],edge:e});
+      adj[fl[1]].push({to:fl[0],edge:e});
+      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],
+        type:e.types.has("perp")?"perp":e.types.has("skel")?"skel":"bisext"});
+    }else if(e.types.has("rim")){
+      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],type:"rim"});
+    }
+  }
+  function bfs(root){
+    const T=new Array(faces.length).fill(null),parent=new Array(faces.length).fill(-1),
+          depth=new Array(faces.length).fill(0),hinge=new Array(faces.length).fill(null),
+          order=[root];
+    T[root]=IDENT2;
+    for(let qi=0;qi<order.length;qi++){
+      const f=order[qi];
+      for(const{to,edge}of adj[f]){
+        if(T[to])continue;
+        T[to]=composeT2(T[f],reflectLineT(verts[edge.i],verts[edge.j]));
+        parent[to]=f;depth[to]=depth[f]+1;
+        hinge[to]={a:verts[edge.i],b:verts[edge.j]};
+        order.push(to);
+      }
+    }
+    return{T,parent,depth,hinge,order};
+  }
+  // 根面：樹深度小、疊好紙疊靠近畫面中心
+  let best=null;
+  for(let root=0;root<faces.length;root++){
+    const r=bfs(root);
+    if(r.order.length<faces.length)continue;
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+    faces.forEach((f,i)=>f.pts.forEach(p=>{const q=applyT2(r.T[i],p);
+      x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)}));
+    const score=Math.max(...r.depth)*10+Math.hypot((x0+x1)/2,(y0+y1)/2);
+    if(!best||score<best.score)best={root,...r,bbox:{x0,x1,y0,y1},score};
+  }
+  const{T,parent,depth,hinge,order,root,bbox}=best;
+  faces.forEach((f,i)=>{
+    f.cen=mul(f.pts.reduce((s,p)=>add(s,p),{x:0,y:0}),1/f.pts.length);
+    f.innerPts=clipConvex(f.pts,poly);
+    f.depth=depth[i];
+  });
+  // 金邊取樣：以垂足切分，每小段找所屬面（往內微移判定）
+  const goldSamples=[]; // {edge, face, pts:[...]}
+  poly.forEach((a,j)=>{
+    const b=poly[(j+1)%poly.length];
+    const cuts=[0,1];
+    for(const pp of perps)if(pp.edge===j){
+      const e=sub(b,a),t=dot(sub(pp.foot,a),e)/dot(e,e);
+      if(t>1e-9&&t<1-1e-9)cuts.push(t);
+    }
+    cuts.sort((x,y)=>x-y);
+    for(let k=0;k+1<cuts.length;k++){
+      const mid=add(a,mul(sub(b,a),(cuts[k]+cuts[k+1])/2));
+      const inward=add(mid,mul(unit(sub({x:0,y:0},mid)),1e-4));
+      let fi=faces.findIndex(f=>pointInPoly(inward,f.pts));
+      if(fi<0)fi=faces.findIndex(f=>pointInPoly(mid,f.pts));
+      const pts=[];
+      for(let s=0;s<=20;s++)pts.push(add(a,mul(sub(b,a),lerp(cuts[k],cuts[k+1],s/20))));
+      goldSamples.push({edge:j,face:fi,pts});
+    }
+  });
+  // 剪刀線：疊好後金邊共同直線
+  const foldedGold=goldSamples.flatMap(g=>g.pts.map(p=>applyT2(T[g.face],p)));
+  const mu=mul(foldedGold.reduce((s,p)=>add(s,p),{x:0,y:0}),1/foldedGold.length);
+  let sxx=0,syy=0,sxy=0;
+  for(const p of foldedGold){const d=sub(p,mu);sxx+=d.x*d.x;syy+=d.y*d.y;sxy+=d.x*d.y}
+  const th=0.5*Math.atan2(2*sxy,sxx-syy);
+  const dir={x:Math.cos(th),y:Math.sin(th)},nor={x:-dir.y,y:dir.x};
+  const projs=foldedGold.map(p=>dot(sub(p,mu),dir));
+  const cenPoly=mul(poly.reduce((s,p)=>add(s,p),{x:0,y:0}),1/poly.length);
+  const cenFace=faces.findIndex(f=>pointInPoly(cenPoly,f.pts));
+  const interiorSign=Math.sign(dot(sub(applyT2(T[cenFace],cenPoly),mu),nor))||1;
+  const edgeIntervals=poly.map((_,j)=>{
+    const ps=goldSamples.filter(g=>g.edge===j)
+      .flatMap(g=>g.pts.map(p=>dot(sub(applyT2(T[g.face],p),mu),dir)));
+    return{min:Math.min(...ps),max:Math.max(...ps)};
+  });
+  // 全域轉正：剪刀線轉到 -18°、紙疊移到畫面中心附近
+  const targetAng=-18*D2R;
+  let rot=targetAng-Math.atan2(dir.y,dir.x);
+  while(rot>Math.PI)rot-=2*Math.PI;while(rot<-Math.PI)rot+=2*Math.PI;
+  if(Math.abs(rot)>Math.PI/2)rot+=rot>0?-Math.PI:Math.PI;
+  const bc={x:(bbox.x0+bbox.x1)/2,y:(bbox.y0+bbox.y1)/2};
+  const rc={x:bc.x*Math.cos(rot)-bc.y*Math.sin(rot),y:bc.x*Math.sin(rot)+bc.y*Math.cos(rot)};
+  const trans={x:-rc.x,y:0.12-rc.y};
+  // 鉸鏈折疊方向：子面先往紙正面（+z）抬起
+  const hingeSign=faces.map((f,i)=>{
+    if(!hinge[i])return 1;
+    const u=unit(sub(hinge[i].b,hinge[i].a)),w=sub(f.cen,hinge[i].a);
+    return cross(u,w)>=0?1:-1;
+  });
+  return{faces,verts,edges,adj,creaseEdges,segs,nodes,perps,T,parent,depth,hinge,hingeSign,
+         order,root,goldSamples,cut:{mu,dir,nor,interiorSign,
+         projMin:Math.min(...projs),projMax:Math.max(...projs)},
+         edgeIntervals,global:{rot,trans},maxDepth:Math.max(...depth)};
+}
+let patternCache={key:"",pat:null};
+function getPattern(){
+  const key=pent.map(p=>p.x.toFixed(5)+","+p.y.toFixed(5)).join(";");
+  if(patternCache.key!==key)patternCache={key,pat:buildPattern(pent)};
+  return patternCache.pat;
+}
+/* 3D 鉸鏈折疊：F_child = 繞鉸鏈軸旋轉 ∘ F_parent，全部折痕同時折（依深度微錯開） */
+function matMul3(A,B){
+  const C=new Array(9);
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++)
+    C[r*3+c]=A[r*3]*B[c]+A[r*3+1]*B[3+c]+A[r*3+2]*B[6+c];
+  return C;
+}
+function rotAxisMat(u,ang){
+  const c=Math.cos(ang),s=Math.sin(ang),C=1-c,{x,y,z}=u;
+  return[c+x*x*C,x*y*C-z*s,x*z*C+y*s,
+         y*x*C+z*s,c+y*y*C,y*z*C-x*s,
+         z*x*C-y*s,z*y*C+x*s,c+z*z*C];
+}
+function applyF3(F,p){
+  const R=F.R;
+  return{x:R[0]*p.x+R[1]*p.y+R[2]*(p.z||0)+F.t.x,
+         y:R[3]*p.x+R[4]*p.y+R[5]*(p.z||0)+F.t.y,
+         z:R[6]*p.x+R[7]*p.y+R[8]*(p.z||0)+F.t.z};
+}
+function faceTransforms3D(pat,t){
+  const F=new Array(pat.faces.length);
+  const span=pat.maxDepth+0.8;
+  for(const i of pat.order){
+    if(i===pat.root){F[i]={R:[1,0,0,0,1,0,0,0,1],t:{x:0,y:0,z:0}};continue}
+    const Fp=F[pat.parent[i]],h=pat.hinge[i];
+    const A=applyF3(Fp,h.a),B=applyF3(Fp,h.b);
+    const axisRaw={x:B.x-A.x,y:B.y-A.y,z:B.z-A.z},al=Math.hypot(axisRaw.x,axisRaw.y,axisRaw.z)||1;
+    const axis={x:axisRaw.x/al,y:axisRaw.y/al,z:axisRaw.z/al};
+    const local=smooth(clamp(t*span-pat.depth[i]*0.8,0,1));
+    const Rr=rotAxisMat(axis,pat.hingeSign[i]*Math.PI*local);
+    const RA={x:Rr[0]*A.x+Rr[1]*A.y+Rr[2]*A.z,
+              y:Rr[3]*A.x+Rr[4]*A.y+Rr[5]*A.z,
+              z:Rr[6]*A.x+Rr[7]*A.y+Rr[8]*A.z};
+    const tr={x:A.x-RA.x,y:A.y-RA.y,z:A.z-RA.z};
+    const R=matMul3(Rr,Fp.R);
+    const tt={x:Rr[0]*Fp.t.x+Rr[1]*Fp.t.y+Rr[2]*Fp.t.z+tr.x,
+              y:Rr[3]*Fp.t.x+Rr[4]*Fp.t.y+Rr[5]*Fp.t.z+tr.y,
+              z:Rr[6]*Fp.t.x+Rr[7]*Fp.t.y+Rr[8]*Fp.t.z+tr.z};
+    F[i]={R,t:tt};
+  }
+  // 全域轉正（聚攏後段才轉，紙像被手拿正）
+  const g=smooth(clamp((t-0.5)/0.5,0,1));
+  const rot=pat.global.rot*g,trans=mul(pat.global.trans,g);
+  const Rz=rotAxisMat({x:0,y:0,z:1},rot);
+  return F.map(f=>({R:matMul3(Rz,f.R),
+    t:{x:Rz[0]*f.t.x+Rz[1]*f.t.y+trans.x,
+       y:Rz[3]*f.t.x+Rz[4]*f.t.y+trans.y,
+       z:f.t.z}}));
+}
+function globalPoint(pat,p,t){ // 疊好座標（2D）-> 全域轉正後座標
+  const g=smooth(clamp((t-0.5)/0.5,0,1)),rot=pat.global.rot*g;
+  const c=Math.cos(rot),s=Math.sin(rot);
+  return{x:p.x*c-p.y*s+pat.global.trans.x*g,y:p.x*s+p.y*c+pat.global.trans.y*g};
 }
 
 /* ---------- 壓平條件（Kawasaki）與五角星剪線 ---------- */
@@ -528,7 +869,7 @@ function miniMap(title,drawFn){
 }
 
 /* ---------- 狀態與旁白 ---------- */
-const TABS=["1 正五邊形一刀","2 拖歪就失效","3 角平分線","4 直骨架","5 壓平條件","6 五角星斜剪","7 一刀剪定理"];
+const TABS=["1 正五邊形一刀","2 拖歪就失效","3 角平分線","4 直骨架","5 壓平條件","6 不規則五邊形一刀","7 五角星斜剪","8 一刀剪定理"];
 let tab=1;
 const m1={phase:0,foldP:0,cutP:0,unfoldP:0,finalP:0,playing:false};
 const m2={foldP:0,zoom:0,phase:0};        // phase 0 攤平拖曳 1 翻折中 2 疊好檢查
@@ -536,6 +877,7 @@ const m3={phi:26,s:0.72};
 const m4={d:0};
 const m5={theta:232};
 const m6={alpha:20,cutP:0,unfoldP:0,finalP:0,phase:0};
+const mI={phase:0,foldP:0,cutP:0,unfoldP:0,finalP:0,playing:false};
 const anims={};
 function animate(key,from,to,dur,apply,done){anims[key]={from,to,t0:performance.now(),dur,apply,done}}
 let narrCache="";
@@ -902,7 +1244,204 @@ function draw5(){
   if(document.activeElement!==$("sKawa"))$("sKawa").value=th;
 }
 
-/* ---------- 模組 6：五角星斜剪 ---------- */
+/* ---------- 模組 6：不規則五邊形一刀剪出來 ---------- */
+function drawIrreg(){
+  const pat=getPattern();
+  const finalT=smooth(mI.finalP);
+  const foldT=mI.phase>=5?1-smooth(mI.unfoldP):mI.foldP;
+  const zoomStack=smooth(clamp((foldT-0.55)/0.45,0,1))*(mI.phase>=5?0:1);
+  const v=makeView(lerp(0,0.05,finalT),lerp(lerp(0,0.12,zoomStack),0,finalT),
+                   lerp(lerp(3.05,2.7,zoomStack),4.35,finalT));
+  curView=v;
+  const F=faceTransforms3D(pat,foldT);
+  const faceScr=(i,pts,slide=[0,0])=>pts.map(p=>{
+    const q=proj(v,applyF3(F[i],p));return[q[0]+slide[0],q[1]+slide[1]];
+  });
+  const faceNormal=i=>{
+    const R=F[i].R;return{x:R[2],y:R[5],z:R[8]};
+  };
+  const drawFace=(i,pts,slide=[0,0],alpha=1)=>{
+    if(pts.length<3)return;
+    const n=faceNormal(i),front=dot3(n,VIEW_DIR)>=0;
+    const light=0.66+0.48*Math.abs(dot3(n,LIGHT_DIR));
+    const base=front?"#ffe9b8":BACK;
+    fillPts(faceScr(i,pts,slide),shade(base,light),alpha,shade(base,light),1.2);
+  };
+  const orderByDepth=(idxs,ptsOf)=>{
+    return idxs.slice().sort((a,b)=>{
+      const ca=ptsOf(a).reduce((s,p)=>{const q=applyF3(F[a],p);
+        return{x:s.x+q.x/ptsOf(a).length,y:s.y+q.y/ptsOf(a).length,z:s.z+q.z/ptsOf(a).length}},{x:0,y:0,z:0});
+      const cb=ptsOf(b).reduce((s,p)=>{const q=applyF3(F[b],p);
+        return{x:s.x+q.x/ptsOf(b).length,y:s.y+q.y/ptsOf(b).length,z:s.z+q.z/ptsOf(b).length}},{x:0,y:0,z:0});
+      return (dot3(ca,VIEW_DIR)+pat.depth[a]*0.004)-(dot3(cb,VIEW_DIR)+pat.depth[b]*0.004);
+    });
+  };
+  const allIdx=pat.faces.map((_,i)=>i);
+  const drawGold=(slide=[0,0],lw=6,alpha=1)=>{
+    ctx.globalAlpha=alpha;
+    for(const g of pat.goldSamples){
+      const scr=g.pts.map(p=>{const q=proj(v,applyF3(F[g.face],p));
+        return[q[0]+slide[0],q[1]+slide[1]]});
+      strokePts(scr,GOLD,lw);
+    }
+    ctx.globalAlpha=1;
+  };
+  const drawVertexHandles=()=>{
+    pent.forEach((p,i)=>{
+      const s=proj(v,p);discS(s,13,"#fffdf6",GOLD_D);
+      ctx.font=`800 13px "Noto Sans TC",sans-serif`;ctx.fillStyle=GOLD_D;
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),s[0],s[1]+0.5);
+    });
+  };
+  if(mI.phase===0){
+    drawPaperDisc(v);
+    drawPentagonGold(v,pent,{fill:"#ffd98a",fillAlpha:0.3});
+    drawVertexHandles();
+    labelS(proj(v,{x:0,y:-1.5}),"同一張紙，同一個拖歪的五邊形；頂點還可以拖","#5a6b7d",14);
+  }else if(mI.phase===1){
+    drawPaperDisc(v);
+    // 折痕延伸（紙外部分）先畫淡的
+    for(const pp of pat.perps)
+      lineS(proj(v,pp.foot),proj(v,pp.rim),"rgba(58,123,213,.45)",2.2,[6,5]);
+    for(const s of pat.segs)if(s.type==="bisext")
+      lineS(proj(v,s.a),proj(v,s.b),"rgba(42,157,111,.45)",2.2,[6,5]);
+    // 直骨架（綠）與垂線內段（藍）
+    for(const s of pat.segs)if(s.type==="skel")
+      lineS(proj(v,s.a),proj(v,s.b),GREEN,4);
+    for(const pp of pat.perps){
+      lineS(proj(v,pp.node),proj(v,pp.foot),BLUE,3.5);
+      // 垂足直角標記
+      const e=unit(sub(pent[(pp.edge+1)%5],pent[pp.edge]));
+      const nrm=unit(sub(pp.node,pp.foot)),sz=0.075;
+      strokePts([proj(v,add(pp.foot,mul(e,sz))),
+                 proj(v,add(pp.foot,add(mul(e,sz),mul(nrm,sz)))),
+                 proj(v,add(pp.foot,mul(nrm,sz)))],BLUE,2);
+    }
+    for(const nd of pat.nodes)discS(proj(v,nd.p),6,GREEN,"#fffdf6");
+    drawPentagonGold(v,pent,{lw:5});
+    drawVertexHandles();
+    // 標籤：骨架、垂線、延伸
+    const skelSeg=pat.segs.filter(s=>s.type==="skel")
+      .sort((a,b)=>len(sub(b.b,b.a))-len(sub(a.b,a.a)))[0];
+    if(skelSeg)labelS(proj(v,mul(add(skelSeg.a,skelSeg.b),0.5)),"直骨架",GREEN,14);
+    const perp0=pat.perps[0];
+    if(perp0)labelS(proj(v,mul(add(perp0.node,perp0.foot),0.5)),"垂線",BLUE,14);
+    labelS(proj(v,{x:0,y:-1.5}),"綠色直骨架＋藍色垂線，虛線延伸到紙邊","#5a6b7d",14);
+  }else{
+    // 展開完成時原紙（留洞）浮現
+    if(mI.phase===5&&mI.unfoldP>0.55){
+      const a=smooth((mI.unfoldP-0.55)/0.45);
+      const frameC={x:lerp(0,-0.95,finalT),y:lerp(0,0.06,finalT)};
+      const disc=[];for(let d=0;d<360;d+=4)disc.push(proj(v,add(frameC,pol(PAPER_R,d))));
+      const hole=pent.map(p=>proj(v,add(frameC,p)));
+      ctx.beginPath();pathPts(disc);pathPts(hole);
+      ctx.globalAlpha=a;ctx.fillStyle=FRONT;ctx.fill("evenodd");ctx.globalAlpha=1;
+      fillPts(hole,"#e7dfc6",a*finalT);
+      strokePts(disc,"rgba(90,75,40,.6)",1.6,null,true);
+      strokePts(hole,GOLD,4,null,true);
+      if(finalT>0.5){
+        labelS(proj(v,{x:frameC.x,y:-1.52}),"原紙：留下同形狀的洞",INK,14);
+        labelS(proj(v,{x:1.18,y:-1.52}),"剪下的不規則五邊形",GOLD_D,15);
+      }
+    }
+    const slidePiece=mI.phase===5?[lerp(0,1.18,finalT)*v.s,lerp(0,0.02,finalT)*v.s]:[0,0];
+    if(mI.phase===2||mI.phase===3){
+      // 整張紙折疊中／疊好：全部面一起畫，紙面連續
+      if(foldT>0.02)for(const i of allIdx)
+        fillPts(faceScr(i,pat.faces[i].pts).map(p=>[p[0]+9,p[1]+13]),"#4a3f22",0.08);
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].pts))drawFace(i,pat.faces[i].pts);
+      // 折痕與紙緣
+      for(const ce of pat.creaseEdges){
+        const a=proj(v,applyF3(F[ce.face],ce.a)),b=proj(v,applyF3(F[ce.face],ce.b));
+        if(ce.type==="rim")lineS(a,b,"rgba(90,75,40,.55)",1.6);
+        else lineS(a,b,ce.type==="perp"?"rgba(58,123,213,.55)":"rgba(42,157,111,.55)",1.8);
+      }
+      drawGold([0,0],foldT>0.97?4:6);
+      if(mI.phase===2&&foldT<1)
+        labelS([W/2,34],`整張紙折疊聚攏中 ${Math.round(foldT*100)}%`,INK,16);
+    }
+    if(mI.phase===3||mI.phase===4){
+      // 剪刀線（疊好座標 -> 全域轉正）
+      const cut=pat.cut;
+      const pA=globalPoint(pat,add(cut.mu,mul(cut.dir,cut.projMin-0.22)),1);
+      const pB=globalPoint(pat,add(cut.mu,mul(cut.dir,cut.projMax+0.22)),1);
+      const gA=add(cut.mu,mul(cut.dir,cut.projMin)),gB=add(cut.mu,mul(cut.dir,cut.projMax));
+      lineS(proj(v,globalPoint(pat,gA,1)),proj(v,globalPoint(pat,gB,1)),GOLD,7);
+      lineS(proj(v,pA),proj(v,pB),RED,3,[9,6]);
+      if(mI.phase===3){
+        labelS(proj(v,{x:-0.1,y:0.95}),"五條金邊全部疊在紅線上",RED,15);
+        // 逐邊標示（沿剪刀線區間中點，上下交錯）
+        pat.edgeIntervals.forEach((iv,j)=>{
+          const mid=globalPoint(pat,add(cut.mu,mul(cut.dir,(iv.min+iv.max)/2)),1);
+          const off=(j%2?0.34:-0.34)*cut.interiorSign;
+          const norG=globalPoint(pat,add(cut.mu,cut.nor),1);
+          const nor0=globalPoint(pat,cut.mu,1);
+          const nDir=unit(sub(norG,nor0));
+          labelS(proj(v,add(mid,mul(nDir,off))),"邊"+(j+1),GOLD_D,13);
+        });
+      }
+    }
+    if(mI.phase===4){
+      const slideW=[smooth(clamp((mI.cutP-0.8)/0.2,0,1))*95,
+                    smooth(clamp((mI.cutP-0.8)/0.2,0,1))*34];
+      const cut=pat.cut;
+      // 廢紙：疊好後落在剪刀線廢紙側的面片，剪開後滑開
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].pts)){
+        const folded=pat.faces[i].pts.map(p=>applyT2(pat.T[i],p));
+        const waste=clipHalfPlane(folded,
+          p=>-cut.interiorSign*dot(sub(p,cut.mu),cut.nor));
+        if(waste.length<3)continue;
+        const scr=waste.map(p=>{const q=proj(v,globalPoint(pat,p,1));
+          return[q[0]+slideW[0],q[1]+slideW[1]]});
+        const n=faceNormal(i),front=dot3(n,VIEW_DIR)>=0;
+        fillPts(scr,shade(front?"#ffe9b8":BACK,0.92),1,shade(front?"#ffe9b8":BACK,0.92),1.2);
+      }
+      if(mI.cutP>0.9)labelS(proj(v,{x:0.75,y:1.05}),"線外的廢紙","#5a6b7d",13);
+      // 內側紙片（五邊形部分）
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts))
+        drawFace(i,pat.faces[i].innerPts);
+      drawGold([0,0],4);
+      // 剪刀沿紅線移動
+      const tt=smooth(mI.cutP);
+      const start=globalPoint(pat,add(cut.mu,mul(cut.dir,cut.projMin-0.3)),1);
+      const end=globalPoint(pat,add(cut.mu,mul(cut.dir,cut.projMax+0.3)),1);
+      const pos=add(start,mul(sub(end,start),tt));
+      const sp=proj(v,pos),ep=proj(v,end);
+      drawScissors(sp,Math.atan2(ep[1]-sp[1],ep[0]-sp[0]),
+        0.16+0.3*Math.abs(Math.sin(mI.cutP*22)),1.05);
+    }
+    if(mI.phase===5){
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts))
+        drawFace(i,pat.faces[i].innerPts,slidePiece);
+      drawGold(slidePiece,5);
+      if(mI.unfoldP<1)labelS([W/2,34],"整張紙同時攤開中……",INK,16);
+    }
+  }
+  const btn=$("bMainI");
+  if(mI.phase===0){
+    narr("回到拖歪的形狀","拖歪的也要能剪","這就是第 2 頁拖歪的那個五邊形，舊折痕剪不了它。<br>但把第 3–5 頁的工具拼起來——<b>角平分線、直骨架、分叉點垂線</b>——就能算出一組新折痕。你也可以再拖頂點換形狀，折痕會即時重算。");
+    btn.textContent="畫上新折痕";
+  }else if(mI.phase===1){
+    narr("新折痕","直骨架＋垂線","<b>綠色是直骨架</b>（第 4 頁長出來的），<b>藍色是垂線</b>：每個骨架分叉點向各邊作垂線（直角標記處），壓平就靠它（第 5 頁）。<br>虛線是折痕延伸到紙邊的部分。整張紙沿這些折痕折，五條金邊會疊成一條線。");
+    btn.textContent="整張紙折起來";
+  }else if(mI.phase===2){
+    narr("折疊","整張紙同時折","<b>紙沒有剪開</b>：每個面繞著折痕轉動，紙面在折痕處永遠連著，整張紙聚攏成疊。<br>折疊進度 <b>"+Math.round(foldT*100)+"%</b>，可以拖進度條慢慢看。");
+    btn.textContent=mI.playing?"暫停":"繼續折疊";
+  }else if(mI.phase===3){
+    narr("疊好了","五邊疊成一條線","看紅線：<b>五條金邊全部疊在同一條線上</b>（邊 1–5 的區間沿線排開、互相重疊）。<br>這正是舊折痕做不到、新折痕做到的事。沿紅線剪一刀。");
+    btn.textContent="拿剪刀剪一刀";
+  }else if(mI.phase===4){
+    narr("剪！","沿紅線一刀剪開","剪刀沿紅線剪過去，線外廢紙分開。展開剩下的紙疊看看。");
+    btn.textContent="展開看看";btn.disabled=mI.cutP<0.98;
+  }else{
+    narr("展開","拖歪的也剪得出來","展開就是剛才拖歪的那個不規則五邊形，原紙留下同形狀的洞，<b>只剪了一刀、沒有多餘切口</b>。<br>換個形狀再拖拖看：只要保持凸形，這組折痕算法都剪得出來。下一頁回到正五邊形，玩剪刀角度。");
+    btn.textContent="下一頁：五角星斜剪";btn.disabled=false;
+  }
+  if(mI.phase!==4)btn.disabled=false;
+  if(document.activeElement!==$("sFoldI"))$("sFoldI").value=Math.round(foldT*1000);
+}
+
+/* ---------- 模組 7：五角星斜剪 ---------- */
 function draw6(){
   const finalT=smooth(m6.finalP);
   const v=makeView(lerp(-0.2,0.05,finalT),lerp(0.42,0,finalT),lerp(2.5,4.35,finalT));
@@ -976,13 +1515,13 @@ function draw6(){
   if(document.activeElement!==$("sStar"))$("sStar").value=m6.alpha;
 }
 
-/* ---------- 模組 7：結論 ---------- */
+/* ---------- 模組 8：結論 ---------- */
 function draw7(){
   const v=makeView(0,0.1,3.4);curView=v;
   const shapes=[
     {pts:regularPent(),t:"正五邊形",c:{x:-1.15,y:0.55}},
     {pts:starPolygon(ALPHA_CLASSIC),t:"五角星",c:{x:0.05,y:0.55}},
-    {pts:[{x:-0.8,y:0.5},{x:-0.2,y:0.95},{x:0.55,y:0.7},{x:0.9,y:0.05},{x:0.45,y:-0.75},{x:-0.35,y:-0.9},{x:-0.9,y:-0.3}],t:"不規則多邊形",c:{x:1.2,y:0.55}}];
+    {pts:pent,t:"拖歪的五邊形",c:{x:1.2,y:0.55}}];
   for(const sh of shapes){
     const disc=[];for(let d=0;d<360;d+=5)disc.push(proj(v,add(sh.c,pol(0.52,d))));
     const hole=sh.pts.map(p=>proj(v,add(sh.c,mul(p,0.38))));
@@ -995,9 +1534,9 @@ function draw7(){
     fillPts(piece,"#ffe9b8",1,GOLD,3);
     labelS(proj(v,{x:sh.c.x,y:-1.18}),sh.t,INK,14);
   }
-  narr("結論","一刀剪定理","只要圖案的邊界由<b>有限條直線段</b>組成，在理想紙張（無厚度、折得夠精確）下，就存在一種折法，把所有邊疊到同一條線上，再一刀直線剪出。這由 Erik Demaine 等人證明。<br><b>折法從哪來</b>：直骨架給主要折痕，分叉點補垂線壓平，角平分線讓相鄰邊重合。<br><b>本頁範圍</b>：原理示範，幾何都是即時真實計算；任意圖形的完整折法需要直骨架加垂線系統求解，這裡沒有宣稱拖出任何形狀都能立刻算出折法。示範用圓紙，方紙同理。");
+  narr("結論","一刀剪定理","只要圖案的邊界由<b>有限條直線段</b>組成，在理想紙張（無厚度、折得夠精確）下，就存在一種折法，把所有邊疊到同一條線上，再一刀直線剪出。這由 Erik Demaine 等人證明。<br><b>折法從哪來</b>：直骨架給主要折痕，分叉點補垂線壓平，角平分線讓相鄰邊重合——第 6 頁你剛才拖歪的五邊形，就是這樣即時算出折痕、真的剪出來的。<br><b>本頁範圍</b>：凸五邊形可以拖曳即時求解；任意圖形（凹形、多邊形邊數更多）的完整折法需要更一般的直骨架加垂線系統，這裡沒有宣稱拖出任何形狀都能立刻算出。示範用圓紙，方紙同理。");
 }
-const DRAW={1:draw1,2:draw2,3:draw3,4:draw4,5:draw5,6:draw6,7:draw7};
+const DRAW={1:draw1,2:draw2,3:draw3,4:draw4,5:draw5,6:drawIrreg,7:draw6,8:draw7};
 function frame(now){
   for(const k in anims){const a=anims[k],t=clamp((now-a.t0)/a.dur,0,1);
     a.apply(lerp(a.from,a.to,smooth(t)));
@@ -1085,7 +1624,48 @@ $("bNext4").onclick=()=>setTab(5);
 $("sKawa").oninput=e=>{delete anims.kawa;m5.theta=+e.target.value};
 $("bMain5").onclick=()=>animate("kawa",m5.theta,270,800,v=>m5.theta=v);
 $("bNext5").onclick=()=>setTab(6);
-/* 模組 6 */
+/* 模組 6：不規則五邊形一刀 */
+function mIGo(phase){
+  mI.phase=phase;
+  if(phase===2){mI.playing=true;
+    animate("foldI",mI.foldP,1,Math.max(600,(1-mI.foldP)*5600),v=>mI.foldP=v,
+      ()=>{mI.playing=false;if(mI.phase===2)mI.phase=3});
+  }
+  if(phase===4)animate("cutI",0,1,1500,v=>mI.cutP=v);
+  if(phase===5){animate("unfI",0,1,3400,v=>mI.unfoldP=v,
+    ()=>animate("finI",0,1,1100,v=>mI.finalP=v));}
+}
+$("bMainI").onclick=()=>{
+  if(mI.phase===0)mI.phase=1;
+  else if(mI.phase===1)mIGo(2);
+  else if(mI.phase===2){
+    if(mI.playing){delete anims.foldI;mI.playing=false}
+    else mIGo(2);
+  }
+  else if(mI.phase===3)mIGo(4);
+  else if(mI.phase===4){if(mI.cutP>=0.98)mIGo(5)}
+  else setTab(7);
+};
+$("bBackI").onclick=()=>{
+  delete anims.foldI;delete anims.cutI;delete anims.unfI;delete anims.finI;mI.playing=false;
+  if(mI.phase===5){mI.phase=4;mI.unfoldP=0;mI.finalP=0;mI.cutP=1}
+  else if(mI.phase===4){mI.phase=3;mI.cutP=0}
+  else if(mI.phase===3){mI.phase=2;mI.foldP=0.92}
+  else if(mI.phase===2){mI.phase=1;mI.foldP=0}
+  else if(mI.phase===1)mI.phase=0;
+};
+$("bResetI").onclick=()=>{
+  delete anims.foldI;delete anims.cutI;delete anims.unfI;delete anims.finI;
+  Object.assign(mI,{phase:0,foldP:0,cutP:0,unfoldP:0,finalP:0,playing:false});
+};
+$("sFoldI").oninput=e=>{
+  delete anims.foldI;mI.playing=false;
+  mI.foldP=e.target.value/1000;
+  if(mI.phase<2)mI.phase=2;
+  if(mI.phase===2&&mI.foldP>=1)mI.phase=3;
+  if(mI.phase===3&&mI.foldP<1)mI.phase=2;
+};
+/* 模組 7 */
 $("sStar").oninput=e=>{if(m6.phase===0)m6.alpha=+e.target.value};
 $("bStar0").onclick=()=>{if(m6.phase===0)animate("star",m6.alpha,0,700,v=>m6.alpha=v)};
 $("bStarClassic").onclick=()=>{if(m6.phase===0)animate("star",m6.alpha,ALPHA_CLASSIC,700,v=>m6.alpha=v)};
@@ -1094,7 +1674,7 @@ $("bMain6").onclick=()=>{
   if(m6.phase===0){m6.phase=1;animate("cut6",0,1,1500,v=>m6.cutP=v)}
   else if(m6.phase===1){if(m6.cutP>=0.98){m6.phase=2;
     animate("unf6",0,1,3400,v=>m6.unfoldP=v,()=>animate("fin6",0,1,1100,v=>m6.finalP=v))}}
-  else setTab(7);
+  else setTab(8);
 };
 $("bRestart").onclick=()=>{$("bReset1").onclick();setTab(1)};
 
@@ -1102,7 +1682,7 @@ $("bRestart").onclick=()=>{$("bReset1").onclick();setTab(1)};
 let drag=null;
 cv.addEventListener("pointerdown",e=>{
   const p=toMath(e,curView);
-  if((tab===2&&m2.phase===0)||tab===4){
+  if((tab===2&&m2.phase===0)||tab===4||(tab===6&&mI.phase<=1)){
     const i=pent.findIndex(q=>len(sub(p,q))<0.24);if(i>=0)drag={kind:"vertex",i};
   }else if(tab===3){
     const V=regularPent()[0],dirF=pol(1,-90+m3.phi);
@@ -1196,6 +1776,71 @@ function selfTest(){
   const k1=kawaSectors(270),k2=kawaSectors(232);
   chk("kawasaki-270",Math.abs(k1.sum1-180)<1e-9&&Math.abs(k1.sum2-180)<1e-9,`sums=${k1.sum1},${k1.sum2}`);
   chk("kawasaki-232",Math.abs(k2.sum1-180)>10,`sums=${k2.sum1},${k2.sum2}`);
+  // 不規則五邊形：50 個隨機凸五邊形，新折痕疊好後金邊全在剪刀線上、內外分側
+  {
+    let seed=987654321;
+    const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+    let tested=0,worstAlign=0,sideBad=0,tries=0;
+    while(tested<50&&tries<2000){
+      tries++;
+      const angs=[0,1,2,3,4].map(i=>90+72*i+(rnd()-0.5)*52).sort((a,b)=>a-b);
+      const poly=angs.map(a=>{const r=0.6+rnd()*0.55;
+        return{x:r*Math.cos(a*D2R),y:r*Math.sin(a*D2R)}});
+      if(!isConvexCCW(poly)||!originInside(poly))continue;
+      if(!poly.every((p,i)=>len(sub(poly[(i+1)%5],p))>0.28&&len(p)<1.18))continue;
+      const pat=buildPattern(poly);
+      for(const g of pat.goldSamples)for(const p of g.pts){
+        const q=applyT2(pat.T[g.face],p);
+        worstAlign=Math.max(worstAlign,Math.abs(dot(sub(q,pat.cut.mu),pat.cut.nor)));
+      }
+      // 面頂點分側：五邊形內的點在內側、外的點在廢紙側（邊界上容許零）
+      pat.faces.forEach((f,i)=>{for(const p of f.pts){
+        const sd=pat.cut.interiorSign*dot(sub(applyT2(pat.T[i],p),pat.cut.mu),pat.cut.nor);
+        const inside=pointInPoly(p,poly);
+        const onB=poly.some((a,j)=>distPtSeg(p,a,poly[(j+1)%5])<1e-7);
+        if(!onB&&inside&&sd<-1e-7)sideBad++;
+        if(!onB&&!inside&&sd>1e-7)sideBad++;
+      }});
+      tested++;
+    }
+    chk("irreg-cut-align-50",tested===50&&worstAlign<1e-9,
+      `tested=${tested} worst=${worstAlign.toExponential(2)}`);
+    chk("irreg-cut-sides-50",sideBad===0,`sideBad=${sideBad}`);
+    // 折疊中途紙面連續＋面剛性（預設不規則形）
+    const pat=getPattern();
+    let contErr=0,rigErr=0;
+    for(const t of[0.3,0.55,0.8]){
+      const F=faceTransforms3D(pat,t);
+      const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+      pat.faces.forEach((f,i)=>{
+        if(pat.parent[i]>=0&&pat.hinge[i]){
+          for(const hp of[pat.hinge[i].a,pat.hinge[i].b])
+            contErr=Math.max(contErr,dist3(applyF3(F[i],hp),applyF3(F[pat.parent[i]],hp)));
+        }
+        if(f.pts.length>=3){
+          const d0=len(sub(f.pts[0],f.pts[2]));
+          rigErr=Math.max(rigErr,Math.abs(dist3(applyF3(F[i],f.pts[0]),applyF3(F[i],f.pts[2]))-d0));
+        }
+      });
+    }
+    chk("irreg-paper-continuous",contErr<1e-9,`err=${contErr.toExponential(2)}`);
+    chk("irreg-face-rigid",rigErr<1e-9,`err=${rigErr.toExponential(2)}`);
+    // 剪口預像取樣：五邊形內部不落在剪刀線段上（除邊界）、外部在廢紙側
+    let cutBad=0;
+    for(let x=-1.2;x<=1.2;x+=0.04)for(let y=-1.2;y<=1.2;y+=0.04){
+      const p={x,y};if(len(p)>PAPER_R)continue;
+      const fi=pat.faces.findIndex(f=>pointInPoly(p,f.pts));if(fi<0)continue;
+      const q=applyT2(pat.T[fi],p);
+      const sd=pat.cut.interiorSign*dot(sub(q,pat.cut.mu),pat.cut.nor);
+      const proj=dot(sub(q,pat.cut.mu),pat.cut.dir);
+      const onSeg=Math.abs(sd)<1e-7&&proj>=pat.cut.projMin-1e-9&&proj<=pat.cut.projMax+1e-9;
+      const inside=pointInPoly(p,pent);
+      const onB=pent.some((a,j)=>distPtSeg(p,a,pent[(j+1)%5])<0.02);
+      if(inside&&!onB&&(sd<-1e-7||onSeg))cutBad++;
+      if(!inside&&!onB&&sd>1e-7)cutBad++;
+    }
+    chk("irreg-cut-preimage",cutBad===0,`bad=${cutBad}`);
+  }
   const sc=starCut(ALPHA_CLASSIC);
   chk("star-classic",Math.abs(sc.r2-1/(PHI*PHI))<1e-9,`alpha=${ALPHA_CLASSIC.toFixed(3)} r2=${sc.r2.toFixed(6)}`);
   chk("star-pentagon",Math.abs(starCut(0).r2-APO)<1e-9,`r2(0)=${starCut(0).r2.toFixed(6)}`);
@@ -1219,11 +1864,19 @@ if(q.has("phi"))m3.phi=+q.get("phi");
 if(q.has("d"))m4.d=+q.get("d");
 if(q.has("theta"))m5.theta=+q.get("theta");
 if(q.has("alpha"))m6.alpha=+q.get("alpha");
+if(q.get("shape")==="alt")setPent([{x:-0.15,y:1.05},{x:-1.1,y:-0.05},{x:-0.25,y:-1.05},{x:0.95,y:-0.55},{x:0.75,y:0.8}]);
+if(q.has("iphase")){const ph=+q.get("iphase");
+  if(ph===2){mI.phase=2;mI.foldP=q.has("ifoldP")?+q.get("ifoldP"):0.5}
+  else if(ph===3){mI.phase=3;mI.foldP=1}
+  else if(ph===4){mI.phase=4;mI.foldP=1;mI.cutP=q.has("icutP")?+q.get("icutP"):0.5}
+  else if(ph===5){mI.phase=5;mI.foldP=1;mI.cutP=1;mI.unfoldP=1;mI.finalP=1}
+  else mI.phase=ph;
+}
 if(q.has("starphase")){const ph=+q.get("starphase");
   if(ph===1){m6.phase=1;m6.cutP=q.has("cutP")?+q.get("cutP"):0.5}
   else if(ph===2){m6.phase=2;m6.cutP=1;m6.unfoldP=1;m6.finalP=1}
 }
-resize();setTab(clamp(+q.get("tab")||1,1,7));
+resize();setTab(clamp(+q.get("tab")||1,1,8));
 if(q.has("selftest"))selfTest();
 requestAnimationFrame(frame);
 </script>
