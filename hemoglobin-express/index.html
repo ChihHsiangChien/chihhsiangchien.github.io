@@ -525,7 +525,8 @@ scene.add(heartGlow);
 const cellLight = new THREE.PointLight(0xffc9b8, 16, 10, 1.55);
 scene.add(cellLight);
 
-// 背景微粒（血漿感）
+// 背景微粒（血漿感，腔內模式隱藏：血管內看不到血管外）
+let bgPoints = null;
 {
   const n = 170, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -535,7 +536,8 @@ scene.add(cellLight);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xd98aa8, size:0.05, transparent:true, opacity:0.26 })));
+  bgPoints = new THREE.Points(g, new THREE.PointsMaterial({ color:0xd98aa8, size:0.05, transparent:true, opacity:0.26 }));
+  scene.add(bgPoints);
 }
 
 /* 血管管路：雙層壁（內壁內皮 + 外壁層次）+ 流向箭頭 */
@@ -569,7 +571,7 @@ const vesselMats = [];
 const flowArrows = [];
 {
   const coneGeo = new THREE.ConeGeometry(0.09, 0.28, 10);
-  const innerCol = { oxy:0x9e1028, deoxy:0x2c3f96, mix:0x8e3a56 };
+  const innerCol = { oxy:0x8e1224, deoxy:0x3d4479, mix:0x7e3550 };
   for (const d of SEG_DEFS) {
     const color = d.oxy === true ? COL.oxy : d.oxy === false ? COL.deoxy : COL.exchange;
     const iCol = d.oxy === true ? innerCol.oxy : d.oxy === false ? innerCol.deoxy : innerCol.mix;
@@ -578,14 +580,18 @@ const flowArrows = [];
     const innerMat = new THREE.MeshStandardMaterial({
       color:iCol, transparent:true, opacity:d.exchange ? 0.27 : 0.38,
       roughness:0.24, metalness:0.02, side:THREE.BackSide,
-      map:wallTex, bumpMap:wallTex, bumpScale:0.45,
+      map:wallTex, bumpMap:wallTex, bumpScale:0.18,
       emissive:iCol, emissiveIntensity:0.17, depthWrite:false
     });
-    if (!isHeart) {
-      const inner = new THREE.Mesh(new THREE.TubeGeometry(d.curve, 80, d.radius, 16, false), innerMat);
-      inner.renderOrder = 3;
-      scene.add(inner);
-    }
+    // 心腔段也加內壁管：腔內不透明時封住心腔路徑，看不到心腔外
+    // 管路兩端沿切線延長 0.32 與鄰段重疊，交界不漏視血管外（不用封口球，球遠壁會擋主角）
+    const extPts = d.curve.getPoints(24);
+    extPts.unshift(extPts[0].clone().addScaledVector(d.curve.getTangentAt(0), -0.32));
+    extPts.push(extPts[extPts.length - 1].clone().addScaledVector(d.curve.getTangentAt(1), 0.32));
+    const extCurve = new THREE.CatmullRomCurve3(extPts, false, 'centripetal');
+    const inner = new THREE.Mesh(new THREE.TubeGeometry(extCurve, 88, d.radius, 16, false), innerMat);
+    inner.renderOrder = 3;
+    scene.add(inner);
     // 外壁：動脈壁厚（×1.20）、靜脈壁薄（×1.08）、微血管最薄（×1.05）、心腔段不另加
     if (!isHeart) {
       const wallK = d.exchange ? 1.05 : (d.id.includes('return') || d.id === 'pv_la' ? 1.08 : 1.20);
@@ -596,9 +602,9 @@ const flowArrows = [];
       const outer = new THREE.Mesh(new THREE.TubeGeometry(d.curve, 64, d.radius * wallK, 14, false), outerMat);
       outer.renderOrder = 2;
       scene.add(outer);
-      vesselMats.push({ mat:outerMat, oxy:d.oxy, inner:false });
+      vesselMats.push({ mat:outerMat, oxy:d.oxy, inner:false, mesh:outer });
     }
-    vesselMats.push({ mat:innerMat, oxy:d.oxy, inner:true, exchange:!!d.exchange });
+    vesselMats.push({ mat:innerMat, oxy:d.oxy, inner:true, exchange:!!d.exchange, heart:isHeart, mesh:inner });
     const arrowMat = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.16 });
     for (let k = 0; k < 2; k++) {
       const cone = new THREE.Mesh(coneGeo, arrowMat);
@@ -765,27 +771,30 @@ function buildFallbackOrgan(key) {
   g.name = 'Organ_' + key[0].toUpperCase() + key.slice(1);
   return { group:g, meshes };
 }
+let fallbackShellParts = []; // {obj, kind:'shell'|'chamber'} 供腔內/導覽可見性切換
 function buildFallbackHeart() {
   const g = new THREE.Group();
+  const parts = [];
   g.position.copy(V3(P.heartShell));
   const shellMat = stdMat(0xc94f5e, { transparent:true, opacity:0.35, depthWrite:false, roughness:0.3, emissive:0x5c1220, emissiveIntensity:0.45 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(2.05, 36, 28), shellMat);
   body.scale.set(1.12, 1.22, 0.92);
   body.renderOrder = 6;
-  g.add(body);
+  g.add(body); parts.push({ obj:body, kind:'shell' });
   const apex = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.1, 28), shellMat);
   apex.position.set(0.55, -2.35, 0.1);
   apex.rotation.z = Math.PI + 0.35;
   apex.renderOrder = 6;
-  g.add(apex);
+  g.add(apex); parts.push({ obj:apex, kind:'shell' });
   // 四個心腔微光球（透視內部位置）
   const chamberMat = stdMat(0xff8f9d, { transparent:true, opacity:0.16, depthWrite:false, emissive:0x8e1f34, emissiveIntensity:0.6 });
   for (const key of ['RA', 'RV', 'LA', 'LV']) {
     const c = new THREE.Mesh(new THREE.SphereGeometry(0.72, 20, 14), chamberMat);
     c.position.copy(V3(P[key])).sub(V3(P.heartShell));
     c.renderOrder = 5;
-    g.add(c);
+    g.add(c); parts.push({ obj:c, kind:'chamber' });
   }
+  fallbackShellParts = parts;
   g.name = 'Heart_Shell';
   return g;
 }
@@ -897,16 +906,19 @@ new GLTFLoader().load('circulation.glb',
           valves.push(registerLeaflets(def, v.objs));
         }
       }
+      applyViewMode();
       S.modelStatus = 'partial-fallback';
       console.warn('[HemoglobinExpress] circulation.glb 缺少物件，已程序化補齊：', got.missing.join(', '));
       setStatus('3D 模型已載入（部分器官為程序化備援：' + got.missing.join('、') + '）');
     } else {
+      applyViewMode();
       S.modelStatus = 'glb';
       setStatus('3D 模型 circulation.glb 已載入');
     }
   },
   undefined,
   err => {
+    applyViewMode();
     S.modelStatus = 'fallback';
     console.warn('[HemoglobinExpress] circulation.glb 載入失敗，使用程序化 fallback 器官/瓣膜/心殼。', err);
     setStatus('circulation.glb 載入失敗，改用程序化備援模型（遊戲照常進行）');
@@ -1024,7 +1036,8 @@ function updateAmbientCells(dt) {
     _q2.setFromEuler(c.rot);
     const sq = c.seg.exchange ? 0.68 : 1; // 微血管內擠壓變形
     c.squeeze += (sq - c.squeeze) * Math.min(1, dt * 6);
-    _s3.set(c.squeeze, c.squeeze, 2 - c.squeeze);
+    const nearK = THREE.MathUtils.clamp((_p3.distanceTo(camera.position) - 0.5) / 0.55, 0, 1);
+    _s3.set(c.squeeze * nearK, c.squeeze * nearK, (2 - c.squeeze) * nearK);
     _m4.compose(_p3, _q2, _s3);
     (c.kind === 'rbc' ? ambientRbc : c.kind === 'wbc' ? ambientWbc : ambientPlt).setMatrixAt(c.i, _m4);
   }
@@ -1057,13 +1070,18 @@ for (const d of LABEL_DEFS) {
   labelsRoot.appendChild(el);
   d.el = el; d.vec = V3(d.pos);
 }
+const SEG_AHEAD_LABEL = { ra_rv:'三尖瓣', rv_pv:'肺動脈瓣', la_lv:'二尖瓣', lv_av:'主動脈瓣' };
 function updateLabels() {
-  // 畫面減法：挑戰模式只顯示最近的 2 個標籤（當前區域在 HUD 已有），導覽模式才全顯示
+  // 腔內看不到血管外：挑戰/放置模式標籤只留前方瓣膜（腔內可見），器官/血管名靠 HUD+minimap
+  // 導覽模式才全顯示
+  const interior = S.started && S.mode === 'challenge';
   const maxDist = S.mode === 'tour' ? 30 : 6.5;
   const cands = [];
   for (const d of LABEL_DEFS) {
     d.el.style.display = 'none';
     if (!S.labelsOn) continue;
+    if (interior && d.text !== SEG_AHEAD_LABEL[S.segment]) continue;
+    if (!S.started && S.mode !== 'tour') continue;
     _v1.copy(d.vec).project(camera);
     if (_v1.z > 1 || _v1.z < -1) continue;
     const dist = camera.position.distanceTo(d.vec);
@@ -1071,7 +1089,7 @@ function updateLabels() {
     cands.push({ d, dist, x:(_v1.x * 0.5 + 0.5) * innerWidth, y:(-_v1.y * 0.5 + 0.5) * innerHeight });
   }
   cands.sort((a, b) => a.dist - b.dist);
-  const show = S.mode === 'tour' ? cands : cands.slice(0, 2);
+  const show = S.mode === 'tour' ? cands : cands.slice(0, 1);
   for (const c of show) {
     c.d.el.style.display = '';
     c.d.el.style.left = c.x.toFixed(1) + 'px';
@@ -1353,8 +1371,8 @@ function jumpTo(segmentId) {
   seg.curve.getPointAt(0, rbcPos);
   seg.curve.getTangentAt(0, rbcTangent);
   smoothTangent.copy(rbcTangent);
-  camera.position.copy(rbcPos).addScaledVector(rbcTangent, -2.45);
-  camera.position.y += 0.2;
+  camera.position.copy(rbcPos).addScaledVector(rbcTangent, -1.7);
+  camera.position.y += 0.1;
   camTarget.copy(rbcPos).addScaledVector(rbcTangent, 1.5);
   return true;
 }
@@ -1442,6 +1460,7 @@ function setAutoplay(on) {
     $('startOverlay').classList.add('hide');
     $('settleModal').classList.add('hide');
     if (!S.started) { S.started = true; resetGame(); }
+    applyViewMode();
     AUTO.prevSound = S.soundOn;
     S.soundOn = false; // 課堂放置預設靜音，可手動開
     $('btnSound').classList.remove('on');
@@ -1592,25 +1611,25 @@ function updateCamera(dt, time) {
   // 腔內追尾：相機沿紅血球走過的軌跡取後方點（在管腔中心線上），轉彎不穿壁
   updateTrail();
   const segNow = SEGMENTS[S.segment];
-  const backDist = segNow.exchange ? 1.75 : (['ra_rv','rv_pv','la_lv','lv_av'].includes(S.segment) ? 2.05 : 2.25);
-  trailPointAt(backDist, _v1);
-  // 略抬高視角看見紅血球盤面與前方瓣膜，但不超出管徑
-  _v1.y += Math.min(0.14, segNow.radius * 0.26);
-  const k = 1 - Math.exp(-dt * 9);
-  camera.position.lerp(_v1, k);
-  _v2.copy(rbcPos).addScaledVector(smoothTangent, 0.75);
-  camTarget.lerp(_v2, 1 - Math.exp(-dt * 10));
+  let backDist = segNow.exchange ? 1.15 : (['ra_rv','rv_pv','la_lv','lv_av'].includes(S.segment) ? 1.45 : 1.35);
   if (S.autoplay) {
-    // 每 28 秒緩慢拉遠看心臟全貌約 6 秒，再平滑切回腔內追尾
+    // 放置播放每 28 秒在腔內緩慢拉開追尾距離約 6 秒再切回（不穿出血管外）
     AUTO.camTimer = (AUTO.camTimer + dt) % 28;
     const t = AUTO.camTimer;
     const wideK = t < 19 ? 0 : t < 21.5 ? (t - 19) / 2.5 : t < 25.5 ? 1 : Math.max(0, 1 - (t - 25.5) / 2.5);
-    const smoothK = wideK * wideK * (3 - 2 * wideK);
-    if (smoothK > 0.001) {
-      camera.position.lerp(new THREE.Vector3(Math.sin(time * 0.12) * 6, 4.6, 16.5), smoothK * Math.min(1, dt * 2.2));
-      camTarget.lerp(new THREE.Vector3(0, 1.9, 0), smoothK * Math.min(1, dt * 2.2));
-    }
+    backDist += (wideK * wideK * (3 - 2 * wideK)) * 0.7;
   }
+  backDist = Math.min(backDist, Math.max(0.85, trailTotal)); // 軌跡不足（剛開始/跳段）先貼近，隨路程拉開
+  trailPointAt(backDist, _v1);
+  _v1.lerp(_v2.copy(rbcPos).addScaledVector(smoothTangent, -backDist), 0.25); // 切彎靠攏，主角不被彎道壁擋
+  // 略抬高視角看見紅血球盤面與前方瓣膜，但不超出管徑
+  _v1.y += Math.min(0.05, segNow.radius * 0.1);
+  const k = 1 - Math.exp(-dt * 14);
+  if (camera.position.distanceTo(_v1) > 1.2) camera.position.copy(_v1); // 落後太多直接貼回軌跡，不穿牆
+  else camera.position.lerp(_v1, k);
+  _v2.copy(rbcPos).addScaledVector(smoothTangent, 0.25);
+  if (camTarget.distanceTo(_v2) > 1.2) camTarget.copy(_v2);
+  else camTarget.lerp(_v2, 1 - Math.exp(-dt * 14));
   camera.lookAt(camTarget);
 }
 
@@ -1824,8 +1843,76 @@ function resetGame() {
   plaqueGroup.visible = false;
   smoothTangent.set(0, -1, 0);
   resetTrail();
-  camera.position.set(-2.2, 2.6, 3.2);
+  camera.position.set(-2.2, 2.35, 0); // 腔內：上腔靜脈回流管內看向右心房
   camTarget.copy(V3(P.RA));
+}
+/* 腔內/導覽視角材質切換（核心原則：在血管與心腔內，看不到血管外）
+   腔內（挑戰/放置且已開始）：內壁不透明 BackSide、外壁/器官/心殼/背景微粒隱藏
+   導覽/開場全景：半透明透視，器官與外殼可見 */
+function applyViewMode() {
+  const interior = S.started && S.mode === 'challenge';
+  scene.fog.density = interior ? 0.019 : 0.011;
+  sun.intensity = interior ? 0.45 : 1.35;
+  if (bgPoints) bgPoints.visible = !interior;
+  for (const v of vesselMats) {
+    if (v.inner) {
+      v.mat.transparent = !interior;
+      v.mat.opacity = interior ? 1 : (v.exchange ? 0.27 : v.heart ? 0.15 : 0.38);
+      v.mat.depthWrite = interior;
+      v.mat.side = THREE.BackSide;
+      v.mat.needsUpdate = true;
+      if (v.mesh) v.mesh.renderOrder = interior ? 0 : 3;
+    } else if (v.mesh) {
+      v.mesh.visible = !interior; // 外壁腔內直接隱藏，不留透視殘影
+    }
+  }
+  for (const key of Object.keys(organMeshes))
+    for (const m of organMeshes[key]) m.visible = !interior;
+  for (const sm of shellMats) {
+    const n = sm.name;
+    if (/Trabeculae|ModeratorBand/.test(n)) {
+      if (sm.obj) sm.obj.visible = !interior; // 索狀肉柱橫切管腔擋主角，腔內隱藏、導覽看
+      continue;
+    }
+    if (/Papillary|Chordae/.test(n)) {
+      if (sm.obj) sm.obj.visible = !interior; // 乳頭肌/腱索幾何粗大橫切管腔，腔內隱藏、導覽看
+      continue;
+    }
+    if (/VenousValve/.test(n)) {
+      if (sm.obj) sm.obj.visible = true; // 靜脈瓣在回流管腔內，保留
+      continue;
+    }
+    if (n.includes('Endocardium')) { // 心腔內壁橢球：腔內隱藏（遠壁會成膜擋主角），導覽半透明
+      if (sm.obj) sm.obj.visible = !interior;
+      sm.mat.transparent = !interior;
+      sm.mat.opacity = interior ? 1 : 0.16;
+      sm.mat.depthWrite = interior;
+      sm.mat.side = interior ? THREE.BackSide : THREE.DoubleSide;
+      sm.mat.emissive.setHex(0x5c1220);
+      sm.mat.emissiveIntensity = interior ? 0.30 : 0.25;
+      sm.mat.needsUpdate = true;
+      if (sm.obj) sm.obj.renderOrder = interior ? 0 : 4;
+    } else { // 心肌層/心臟外殼/冠狀血管/大血管殘段：腔內隱藏，導覽半透明
+      if (sm.obj) sm.obj.visible = !interior;
+      sm.mat.transparent = true;
+      sm.mat.depthWrite = false;
+      sm.mat.opacity = n.includes('Myocardium') ? 0.14 : 0.38;
+      sm.mat.needsUpdate = true;
+    }
+  }
+  for (const part of fallbackShellParts) {
+    if (part.kind === 'shell') part.obj.visible = !interior;
+    else { // fallback 心腔球：腔內隱藏（同心內膜橢球理由），導覽半透明
+      part.obj.visible = !interior;
+      const m = part.obj.material;
+      m.transparent = !interior;
+      m.opacity = interior ? 1 : 0.16;
+      m.depthWrite = interior;
+      m.side = interior ? THREE.BackSide : THREE.FrontSide;
+      m.needsUpdate = true;
+      part.obj.renderOrder = interior ? 0 : 5;
+    }
+  }
 }
 function setMode(mode) {
   S.mode = mode;
@@ -1836,19 +1923,17 @@ function setMode(mode) {
   if (!tour) ui.infoCard.classList.remove('show');
   $('btnMode').textContent = tour ? '挑戰模式' : '導覽模式';
   $('btnMode').classList.toggle('on', tour);
-  scene.fog.density = tour ? 0.011 : 0.019;
-  for (const sm of shellMats) {
-    if (/Coronary|Heart_Shell_Aorta|PulmonaryTrunk|Heart_Shell_SVC|Heart_Shell_IVC|PulmonaryVein|Arch_|Sinus/.test(sm.name)) { if (sm.obj) sm.obj.visible = tour; continue; }
-    if (/Trabeculae|Papillary|Chordae|ModeratorBand|Sinus|Arch_|VenousValve/.test(sm.name)) continue;
-    sm.mat.opacity = sm.name.includes('Endocardium') ? (tour ? 0.16 : 0.13)
-      : sm.name.includes('Myocardium') ? (tour ? 0.14 : 0.09)
-      : (tour ? 0.38 : 0.12);
-  }
+  applyViewMode();
   if (tour) {
     orbit.target.set(0, 1.2, 0); orbit.theta = 0.15; orbit.phi = 1.18; orbit.radius = 18;
     orbitFly = null;
     showToast('導覽模式<small>移動已暫停，拖曳旋轉、雙指或滾輪縮放</small>', '', 2000);
   } else {
+    if (S.started) { // 相機直接回到腔內軌跡點，不從導覽全景穿牆飛入
+      updateTrail();
+      trailPointAt(Math.min(1.35, Math.max(0.85, trailTotal)), camera.position);
+      camTarget.copy(rbcPos).addScaledVector(smoothTangent, 0.45);
+    }
     showToast('挑戰模式<small>繼續配送！</small>', 'good', 1300);
   }
 }
@@ -1860,6 +1945,7 @@ $('btnStart').addEventListener('click', () => {
   if (!S.started) {
     S.started = true;
     resetGame();
+    applyViewMode();
     showToast('任務一・晨間專注<small>先去肺泡裝氧，再把 O₂ 送到大腦 2 次</small>', '', 2600);
   }
 });
@@ -1944,10 +2030,11 @@ function heartPulse() {
   return S.phase < 0.35 ? Math.sin(Math.PI * S.phase / 0.35) : 0;
 }
 function updateVisuals(dt, time) {
+  const interiorView = S.started && S.mode === 'challenge';
   const seg = SEGMENTS[S.segment];
   seg.curve.getPointAt(THREE.MathUtils.clamp(S.u, 0, 1), rbcPos);
   seg.curve.getTangentAt(THREE.MathUtils.clamp(S.u, 0, 1), rbcTangent);
-  smoothTangent.lerp(rbcTangent, Math.min(1, dt * 4)).normalize(); // tangent blending
+  smoothTangent.lerp(rbcTangent, Math.min(1, dt * 8)).normalize(); // tangent blending
   rbcGroup.position.copy(rbcPos);
   _v1.copy(rbcPos).add(smoothTangent);
   rbcGroup.lookAt(_v1);
@@ -1960,8 +2047,8 @@ function updateVisuals(dt, time) {
   const sqz = rbcGroup.userData.squeeze;
   rbcGroup.scale.set(bob * sqz, bob * sqz, bob * (2 - sqz));
   // 腔內前方微光跟隨
-  cellLight.position.copy(rbcPos).addScaledVector(smoothTangent, 0.9);
-  cellLight.intensity = 11 + heartPulse() * 7;
+  cellLight.position.copy(rbcPos).addScaledVector(smoothTangent, 0.55);
+  cellLight.intensity = 1.2 + heartPulse() * 0.8;
   // 顏色依含氧量 lerp
   rbcMat.color.copy(COL.rbcDeoxy).lerp(COL.rbcOxy, S.o2 / 4);
   rbcMat.emissive.copy(rbcMat.color).multiplyScalar(0.58); // 主角比環境血球亮一階，第一眼找得到
@@ -1989,11 +2076,13 @@ function updateVisuals(dt, time) {
   // 心殼脈動 + 血管脈動
   const pulse = heartPulse();
   for (const shell of shellObjects) shell.scale.setScalar(1 + pulse * 0.045);
-  heartGlow.intensity = 20 + pulse * 22;
+  heartGlow.intensity = interiorView ? 6 + pulse * 6 : 20 + pulse * 22;
   for (const v of vesselMats) {
-    if (v.inner) { // 內壁：收縮期血壓推擠，壁面微亮
-      v.mat.emissiveIntensity = 0.17 + pulse * (v.oxy === true ? 0.26 : 0.15);
-      v.mat.opacity = (v.exchange ? 0.27 : 0.38) + pulse * 0.05;
+    if (v.inner) { // 內壁：收縮期血壓推擠，壁面微亮；腔內不透明靠 emissive+微光讀通道
+      v.mat.emissiveIntensity = interiorView
+        ? (v.exchange ? 0.42 : 0.30) + pulse * (v.oxy === true ? 0.30 : 0.18)
+        : 0.17 + pulse * (v.oxy === true ? 0.26 : 0.15);
+      if (!interiorView) v.mat.opacity = (v.exchange ? 0.27 : v.heart ? 0.15 : 0.38) + pulse * 0.05;
     } else {
       v.mat.emissiveIntensity = 0.12 + pulse * (v.oxy === true ? 0.28 : 0.14);
       v.mat.opacity = 0.12 + pulse * 0.05;
@@ -2007,6 +2096,7 @@ function updateVisuals(dt, time) {
     fa.seg.curve.getPointAt(u, fa.cone.position);
     fa.seg.curve.getTangentAt(u, _v1);
     fa.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _v1);
+    fa.cone.scale.setScalar(THREE.MathUtils.clamp((fa.cone.position.distanceTo(camera.position) - 0.5) / 0.55, 0, 1));
   }
   // 器官缺氧警示發光
   for (const key of ['brain', 'muscle', 'villi']) {
@@ -2073,6 +2163,8 @@ Object.defineProperties(gameState, {
   urgent:{ enumerable:true, get:() => S.urgent ? { organ:S.urgent.organ, timeLeft:S.urgent.timeLeft } : null },
   deliveries:{ enumerable:true, get:() => ({ ...S.deliveries }) },
   elapsed:{ enumerable:true, get:() => S.elapsed },
+  cam:{ enumerable:true, get:() => camera.position.toArray().map(v=>+v.toFixed(2)) },
+  rbc:{ enumerable:true, get:() => rbcPos.toArray().map(v=>+v.toFixed(2)) },
   auto:{ enumerable:true, get:() => ({ loops:AUTO.loops, routes:{ ...AUTO.routes },
     perfects:AUTO.perfects, goods:AUTO.goods }) }
 });
