@@ -401,10 +401,10 @@ function buildPattern(poly){
     if(fl.length===2){
       adj[fl[0]].push({to:fl[1],edge:e});
       adj[fl[1]].push({to:fl[0],edge:e});
-      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],
+      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],faces:fl.slice(),
         type:e.types.has("perp")?"perp":e.types.has("skel")?"skel":"bisext"});
     }else if(e.types.has("rim")){
-      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],type:"rim"});
+      creaseEdges.push({a:verts[e.i],b:verts[e.j],face:fl[0],faces:fl.slice(),type:"rim"});
     }
   }
   function bfs(root){
@@ -797,17 +797,18 @@ function drawPaperShadow(v,t,shape="full",r2=null){
     fillPts(scr.map(p=>[p[0]+9,p[1]+13]),"#4a3f22",0.10);
   }
 }
-function drawCreases(v,t,alpha=0.85){ // 山折藍虛線、谷折紫點劃線，畫在紙面上
-  for(let k=0;k<10;k++){
-    const off=layerOffset(k,t);
-    const a=proj(v,{x:0,y:0,z:0});
-    const rim=sectorPoint(k,pol(PAPER_R,rayAng(k)),t);
-    const b=proj(v,rim);
-    const mountain=k%2===1;
-    lineS([a[0]+off[0],a[1]+off[1]],[b[0]+off[0],b[1]+off[1]],
-      mountain?"rgba(58,123,213,"+alpha+")":"rgba(142,68,173,"+alpha+")",
-      2.2,mountain?[8,5]:[2.5,4.5]);
-  }
+function drawCrease(v,k,t,alpha=0.85){ // 單道折痕：山折藍虛線、谷折紫點劃線
+  const off=layerOffset(k,t);
+  const a=proj(v,{x:0,y:0,z:0});
+  const rim=sectorPoint(k,pol(PAPER_R,rayAng(k)),t);
+  const b=proj(v,rim);
+  const mountain=k%2===1;
+  lineS([a[0]+off[0],a[1]+off[1]],[b[0]+off[0],b[1]+off[1]],
+    mountain?"rgba(58,123,213,"+alpha+")":"rgba(142,68,173,"+alpha+")",
+    2.2,mountain?[8,5]:[2.5,4.5]);
+}
+function drawCreases(v,t,alpha=0.85){ // 全部折痕（攤平時用；折疊中改逐扇形交錯繪製避免穿透）
+  for(let k=0;k<10;k++)drawCrease(v,k,t,alpha);
   discS(proj(v,{x:0,y:0,z:0}),4.5,INK,"#fffdf6");
 }
 function drawGoldSeg(v,k,a,b,t,opts={}){ // 扇形 k 上的一段金邊（a,b 為原座標）
@@ -925,14 +926,21 @@ function draw1(){
   }
   const shape=cutDone?"inner":"full";
   const slidePiece=(cutDone&&m1.phase===5)?[lerp(0,1.18,finalT)*v.s,lerp(0,0.02,finalT)*v.s]:[0,0];
-  for(const k of sectorOrder(v,t,shape)){
+  const order1=sectorOrder(v,t,shape),rank1=new Map(order1.map((k,i)=>[k,i]));
+  for(const k of order1){
     const{front}=drawSector(v,k,t,{shape,slide:slidePiece,
       color:cutDone&&frontColor(k,t)?"#ffe9b8":undefined});
-    // 金邊畫在紙面上；背面朝上時淡淡透出，疊好後最上層正面金邊清楚可見
+    // 金邊與折痕跟著扇形逐片畫：被上層紙蓋住的線不穿透（背面金邊只留很淡的提示）
     drawGoldSeg(v,k,boundaryPt(k),boundaryPt(k+1),t,
-      {slide:slidePiece,lw:t>0.97?4:6,alpha:front||t>0.97?1:0.55});
+      {slide:slidePiece,lw:t>0.97?4:6,alpha:front||t>0.97?1:0.22});
+    if(m1.phase===1||m1.phase===2){
+      // 折痕 k 是扇形 k 與 k-1 的共用邊，等兩邊中較近的那片畫完再畫
+      for(const kk of[k,(k+1)%10])
+        if(rank1.get(k)>rank1.get(kk===k?(kk+9)%10:kk))
+          drawCrease(v,kk,t,m1.phase===1?0.95:0.75);
+    }
   }
-  if(m1.phase===1||m1.phase===2)drawCreases(v,t,m1.phase===1?0.95:0.75);
+  if(m1.phase===1||m1.phase===2)discS(proj(v,{x:0,y:0,z:0}),4.5,INK,"#fffdf6");
   if(m1.phase===0){ // 邊編號
     const rp=regularPent();
     for(let i=0;i<5;i++){
@@ -1013,7 +1021,24 @@ function draw2(){
   curView=v;
   const t=m2.foldP;
   if(m2.phase>0)drawPaperShadow(v,t);
-  for(const k of sectorOrder(v,t))drawSector(v,k,t);
+  const order2=sectorOrder(v,t),rank2=new Map(order2.map((k,i)=>[k,i]));
+  const goldGroups2=m2.phase>0?foldedGoldGroups(t):[];
+  for(const k of order2){
+    drawSector(v,k,t);
+    if(m2.phase===1){ // 折疊中：金邊與折痕逐片畫，被上層紙蓋住的不穿透
+      const devs0=pent.map((p,i)=>edgeDeviation(p,pent[(i+1)%5]));
+      for(const g of goldGroups2)if(g.k===k){
+        const off=layerOffset(g.k,t);
+        const scr=g.pts.map(p=>{const q=proj(v,p);return[q[0]+off[0],q[1]+off[1]]});
+        ctx.globalAlpha=frontColor(g.k,t)?1:0.22;
+        strokePts(scr,devs0[g.edge]>0.02?RED:GOLD,5.5);
+        ctx.globalAlpha=1;
+      }
+      for(const kk of[k,(k+1)%10])
+        if(rank2.get(k)>rank2.get(kk===k?(kk+9)%10:kk))drawCrease(v,kk,t,0.7);
+    }
+  }
+  if(m2.phase===1)discS(proj(v,{x:0,y:0,z:0}),4.5,INK,"#fffdf6");
   if(m2.phase===0){
     drawCreases(v,0,0.8);
     drawPentagonGold(v,pent,{fill:"#ffd98a",fillAlpha:0.3});
@@ -1023,25 +1048,21 @@ function draw2(){
       ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),s[0],s[1]+0.5);
     });
     labelS(proj(v,{x:0,y:-1.5}),"同一張紙，頂點可以拖；藍紫虛線是舊折痕","#5a6b7d",14);
-  }else{
-    if(m2.phase===1)drawCreases(v,t,0.7);
+  }else if(m2.phase===2){
+    // 疊好放大檢查：五條金邊全部畫出（檢視散開程度），折疊中途已逐片遮擋
     const devs=pent.map((p,i)=>edgeDeviation(p,pent[(i+1)%5]));
-    for(const g of foldedGoldGroups(t)){
+    for(const g of goldGroups2){
       const off=layerOffset(g.k,t);
       const scr=g.pts.map(p=>{const q=proj(v,p);return[q[0]+off[0],q[1]+off[1]]});
-      ctx.globalAlpha=m2.phase===2||frontColor(g.k,t)?1:0.55;
       strokePts(scr,devs[g.edge]>0.02?RED:GOLD,5.5);
-      ctx.globalAlpha=1;
     }
-    if(m2.phase===2){
-      const a=proj(v,add(STACK_A,mul(unit(sub(STACK_A,STACK_B)),0.14)));
-      const b=proj(v,add(STACK_B,mul(unit(sub(STACK_B,STACK_A)),0.18)));
-      lineS(a,b,INK,3,[9,6]);
-      labelS(proj(v,{x:-0.92,y:0.62}),"剪刀線（黑虛線）",INK,14);
-      labelS(proj(v,{x:-0.92,y:0.4}),"紅色金邊散開，沒疊上",RED,14);
-    }
-    if(m2.phase===1&&t<1)labelS([W/2,34],`整張紙聚攏中 ${Math.round(t*100)}%`,INK,16);
+    const a=proj(v,add(STACK_A,mul(unit(sub(STACK_A,STACK_B)),0.14)));
+    const b=proj(v,add(STACK_B,mul(unit(sub(STACK_B,STACK_A)),0.18)));
+    lineS(a,b,INK,3,[9,6]);
+    labelS(proj(v,{x:-0.92,y:0.62}),"剪刀線（黑虛線）",INK,14);
+    labelS(proj(v,{x:-0.92,y:0.4}),"紅色金邊散開，沒疊上",RED,14);
   }
+  if(m2.phase===1&&t<1)labelS([W/2,34],`整張紙聚攏中 ${Math.round(t*100)}%`,INK,16);
   const devs=pent.map((p,i)=>edgeDeviation(p,pent[(i+1)%5]));
   const maxDev=Math.max(...devs);
   const btn=$("bMain2");
@@ -1277,14 +1298,27 @@ function drawIrreg(){
     });
   };
   const allIdx=pat.faces.map((_,i)=>i);
-  const drawGold=(slide=[0,0],lw=6,alpha=1)=>{
-    ctx.globalAlpha=alpha;
-    for(const g of pat.goldSamples){
+  // 逐面交錯繪製：面畫完立刻畫它身上的折痕與金邊，之後較近的面會蓋住遠處的線，
+  // 紙面不透明、上下層次可讀，不再像線框圖穿透。
+  const faceOrder=orderByDepth(allIdx,i=>pat.faces[i].pts);
+  const faceRank=new Map(faceOrder.map((i,r)=>[i,r]));
+  const drawFaceLines=(i,slide=[0,0],goldLw=6,creases=true)=>{
+    if(creases)for(const ce of pat.creaseEdges){
+      // 折痕等共用它的面中較近的那面畫完才畫，避免被相鄰上層紙蓋掉或穿透遠層
+      const nearest=ce.faces.reduce((m,f)=>faceRank.get(f)>faceRank.get(m)?f:m,ce.faces[0]);
+      if(nearest!==i)continue;
+      const a=proj(v,applyF3(F[ce.face],ce.a)),b=proj(v,applyF3(F[ce.face],ce.b));
+      const a2=[a[0]+slide[0],a[1]+slide[1]],b2=[b[0]+slide[0],b[1]+slide[1]];
+      if(ce.type==="rim")lineS(a2,b2,"rgba(90,75,40,.55)",1.6);
+      else lineS(a2,b2,ce.type==="perp"?"rgba(58,123,213,.55)":"rgba(42,157,111,.55)",1.8);
+    }
+    // 金邊印在紙正面：背面朝上時不顯示（紙不透明），正面才畫
+    if(dot3(faceNormal(i),VIEW_DIR)<0)return;
+    for(const g of pat.goldSamples)if(g.face===i){
       const scr=g.pts.map(p=>{const q=proj(v,applyF3(F[g.face],p));
         return[q[0]+slide[0],q[1]+slide[1]]});
-      strokePts(scr,GOLD,lw);
+      strokePts(scr,GOLD,goldLw);
     }
-    ctx.globalAlpha=1;
   };
   const drawVertexHandles=()=>{
     pent.forEach((p,i)=>{
@@ -1349,14 +1383,10 @@ function drawIrreg(){
       // 整張紙折疊中／疊好：全部面一起畫，紙面連續
       if(foldT>0.02)for(const i of allIdx)
         fillPts(faceScr(i,pat.faces[i].pts).map(p=>[p[0]+9,p[1]+13]),"#4a3f22",0.08);
-      for(const i of orderByDepth(allIdx,i=>pat.faces[i].pts))drawFace(i,pat.faces[i].pts);
-      // 折痕與紙緣
-      for(const ce of pat.creaseEdges){
-        const a=proj(v,applyF3(F[ce.face],ce.a)),b=proj(v,applyF3(F[ce.face],ce.b));
-        if(ce.type==="rim")lineS(a,b,"rgba(90,75,40,.55)",1.6);
-        else lineS(a,b,ce.type==="perp"?"rgba(58,123,213,.55)":"rgba(42,157,111,.55)",1.8);
+      for(const i of faceOrder){
+        drawFace(i,pat.faces[i].pts);
+        drawFaceLines(i,[0,0],foldT>0.97?4:6);
       }
-      drawGold([0,0],foldT>0.97?4:6);
       if(mI.phase===2&&foldT<1)
         labelS([W/2,34],`整張紙折疊聚攏中 ${Math.round(foldT*100)}%`,INK,16);
     }
@@ -1370,14 +1400,27 @@ function drawIrreg(){
       lineS(proj(v,pA),proj(v,pB),RED,3,[9,6]);
       if(mI.phase===3){
         labelS(proj(v,{x:-0.1,y:0.95}),"五條金邊全部疊在紅線上",RED,15);
-        // 逐邊標示（沿剪刀線區間中點，上下交錯）
-        pat.edgeIntervals.forEach((iv,j)=>{
-          const mid=globalPoint(pat,add(cut.mu,mul(cut.dir,(iv.min+iv.max)/2)),1);
-          const off=(j%2?0.34:-0.34)*cut.interiorSign;
-          const norG=globalPoint(pat,add(cut.mu,cut.nor),1);
-          const nor0=globalPoint(pat,cut.mu,1);
-          const nDir=unit(sub(norG,nor0));
-          labelS(proj(v,add(mid,mul(nDir,off))),"邊"+(j+1),GOLD_D,13);
+        // 逐邊區間括號：沿紅線排開、上下交錯分層，括號兩端刻度對齊該邊在紅線上的區間
+        const sA=proj(v,globalPoint(pat,gA,1)),sB=proj(v,globalPoint(pat,gB,1));
+        const uS=unit({x:sB[0]-sA[0],y:sB[1]-sA[1]}),nS={x:-uS.y,y:uS.x};
+        const lanes=[30,-30,56,-56,82];
+        const byMid=pat.edgeIntervals.map((iv,j)=>({iv,j,mid:(iv.min+iv.max)/2}))
+          .sort((a,b)=>a.mid-b.mid);
+        byMid.forEach(({iv,j},rank)=>{
+          const lane=lanes[rank],sgn=Math.sign(lane);
+          const pMin=proj(v,globalPoint(pat,add(cut.mu,mul(cut.dir,iv.min)),1));
+          const pMax=proj(v,globalPoint(pat,add(cut.mu,mul(cut.dir,iv.max)),1));
+          const bMin=[pMin[0]+nS.x*lane,pMin[1]+nS.y*lane];
+          const bMax=[pMax[0]+nS.x*lane,pMax[1]+nS.y*lane];
+          // 括號本體＋兩端朝紅線的刻度＋中點引線
+          lineS(bMin,bMax,"rgba(156,95,4,.85)",2.2);
+          lineS(bMin,[bMin[0]-nS.x*sgn*9,bMin[1]-nS.y*sgn*9],"rgba(156,95,4,.85)",2.2);
+          lineS(bMax,[bMax[0]-nS.x*sgn*9,bMax[1]-nS.y*sgn*9],"rgba(156,95,4,.85)",2.2);
+          const bMid=[(bMin[0]+bMax[0])/2,(bMin[1]+bMax[1])/2];
+          const lMid=[(pMin[0]+pMax[0])/2,(pMin[1]+pMax[1])/2];
+          lineS([bMid[0]-nS.x*sgn*4,bMid[1]-nS.y*sgn*4],
+                [lMid[0]+nS.x*sgn*7,lMid[1]+nS.y*sgn*7],"rgba(156,95,4,.45)",1.4,[3,3]);
+          labelS([bMid[0]+nS.x*sgn*17,bMid[1]+nS.y*sgn*17],"邊"+(j+1),GOLD_D,13);
         });
       }
     }
@@ -1397,10 +1440,11 @@ function drawIrreg(){
         fillPts(scr,shade(front?"#ffe9b8":BACK,0.92),1,shade(front?"#ffe9b8":BACK,0.92),1.2);
       }
       if(mI.cutP>0.9)labelS(proj(v,{x:0.75,y:1.05}),"線外的廢紙","#5a6b7d",13);
-      // 內側紙片（五邊形部分）
-      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts))
+      // 內側紙片（五邊形部分）：金邊逐面畫，不穿透上層紙
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts)){
         drawFace(i,pat.faces[i].innerPts);
-      drawGold([0,0],4);
+        drawFaceLines(i,[0,0],4,false);
+      }
       // 剪刀沿紅線移動
       const tt=smooth(mI.cutP);
       const start=globalPoint(pat,add(cut.mu,mul(cut.dir,cut.projMin-0.3)),1);
@@ -1411,9 +1455,10 @@ function drawIrreg(){
         0.16+0.3*Math.abs(Math.sin(mI.cutP*22)),1.05);
     }
     if(mI.phase===5){
-      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts))
+      for(const i of orderByDepth(allIdx,i=>pat.faces[i].innerPts.length?pat.faces[i].innerPts:pat.faces[i].pts)){
         drawFace(i,pat.faces[i].innerPts,slidePiece);
-      drawGold(slidePiece,5);
+        drawFaceLines(i,slidePiece,5,false);
+      }
       if(mI.unfoldP<1)labelS([W/2,34],"整張紙同時攤開中……",INK,16);
     }
   }
@@ -1480,7 +1525,7 @@ function draw6(){
         color:frontColor(k,t)?"#ffe9b8":undefined});
       const vtxPt=k%2===0?boundaryPt(k):boundaryPt(k+1);
       const qLocal=k%2===0?pol(r2,rayAng(k+1)):pol(r2,rayAng(k));
-      drawGoldSeg(v,k,vtxPt,qLocal,t,{slide:slidePiece,alpha:front||t>0.97?1:0.55});
+      drawGoldSeg(v,k,vtxPt,qLocal,t,{slide:slidePiece,alpha:front||t>0.97?1:0.22});
     }
   }
   if(m6.phase===0){
