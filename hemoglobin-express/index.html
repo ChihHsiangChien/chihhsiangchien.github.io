@@ -573,7 +573,7 @@ const S = {
   urgent:null, nextUrgentIn:6,
   plaqueActive:false, plaquePassed:true,
   exchangeFrom:null, exchangeDone:false,
-  labelsOn:true, soundOn:true, lumenStatus:'loading', tourStatus:'loading', autoplay:false
+  labelsOn:true, soundOn:true, lumenStatus:'loading', tourStatus:'idle', autoplay:false
 };
 const isSystole = () => S.phase < 0.35;
 const comboMult = () => Math.min(2.0, 1.2 + Math.max(0, S.combo - 1) * 0.2);
@@ -1632,7 +1632,14 @@ function updateTourValves(dt) {
     }
   }
 }
-new GLTFLoader().load('circulation.glb',
+/* 導覽模型延遲載入：第一次切進導覽模式才下載 circulation.glb，
+   挑戰/放置模式開頁不載這 2.32MB；之後不重複下載。 */
+let tourModelRequested = false;
+function loadTourModel() {
+  if (tourModelRequested) return;
+  tourModelRequested = true;
+  S.tourStatus = 'loading';
+  new GLTFLoader().load('circulation.glb',
   gltf => {
     const root = gltf.scene;
     tourScene.add(root);
@@ -1675,11 +1682,13 @@ new GLTFLoader().load('circulation.glb',
       if (leaflets.length) tourValves.push(registerTourLeaflets(def, leaflets));
     }
     S.tourStatus = 'glb';
+    if (S.mode === 'tour') setStatus('導覽模型已載入', 2600);
   },
   undefined,
   err => {
     S.tourStatus = 'fallback';
     console.warn('[HemoglobinExpress] circulation.glb 載入失敗，導覽改用示意管路。', err);
+    setStatus('導覽模型載入失敗，改用示意管路（可切回挑戰模式）');
     // 備援：新路線掃掠管半透明 + 器官位置標記球（示意，非解剖模型）
     const mat = new THREE.MeshStandardMaterial({ color:0xc94f5e, transparent:true, opacity:0.35,
       roughness:0.4, emissive:0x5c1220, emissiveIntensity:0.4, side:THREE.DoubleSide });
@@ -1699,6 +1708,7 @@ new GLTFLoader().load('circulation.glb',
       tourOrganMeshes[key] = [s];
     }
   });
+}
 
 
 /* 導覽血管示意管（舊版路線座標，半透明透視；器官/心臟來自 circulation.glb） */
@@ -2308,9 +2318,12 @@ function setMode(mode) {
   $('btnMode').classList.toggle('on', tour);
   applyViewParams(); // 導覽 55°；挑戰依 aspect 還原響應式 FOV
   if (tour) {
+    loadTourModel(); // 第一次進導覽才下載 circulation.glb
     orbit.target.set(0, 1.2, 0); orbit.theta = 0.15; orbit.phi = 1.18; orbit.radius = 18;
     orbitFly = null;
-    showToast('導覽模式<small>移動已暫停，拖曳旋轉、雙指或滾輪縮放</small>', '', 2000);
+    showToast(S.tourStatus === 'loading'
+      ? '導覽模式<small>導覽模型載入中，示意管路與標籤先顯示…</small>'
+      : '導覽模式<small>移動已暫停，拖曳旋轉、雙指或滾輪縮放</small>', '', 2000);
   } else {
     snapCamera(); // 相機直接回到中心線，不穿牆飛入
     showToast('挑戰模式<small>繼續配送！</small>', 'good', 1300);
