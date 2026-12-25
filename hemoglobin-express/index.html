@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>紅血球快遞員 Hemoglobin Express</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden}
+  body{
+    font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
+    background:radial-gradient(120% 90% at 50% 20%,#3a1226 0%,#1d0b1e 45%,#0d0716 100%);
+    color:#f5eef2;-webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #app{position:fixed;inset:0;height:100dvh;touch-action:none}
+  #scene{position:absolute;inset:0}
+  #scene canvas{display:block;touch-action:none}
+  #labels{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3}
+  .lbl{
+    position:absolute;transform:translate(-50%,-130%);white-space:nowrap;
+    font-size:11px;line-height:1.25;padding:2px 7px;border-radius:999px;
+    background:rgba(16,8,20,.62);border:1px solid rgba(255,255,255,.22);
+    color:#f3e9ee;letter-spacing:.02em;
+  }
+  .lbl::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:7px;background:rgba(255,255,255,.45)}
+  .lbl.oxy{border-color:rgba(255,107,107,.75);color:#ffd9d9}
+  .lbl.deoxy{border-color:rgba(138,155,255,.8);color:#dbe1ff}
+  .lbl.valve{font-size:10px;padding:1px 6px;background:rgba(60,30,10,.6);border-color:rgba(255,196,110,.55);color:#ffe3bb}
+  .lbl.organ{font-weight:700;font-size:12px}
+
+  .panel{
+    background:rgba(20,10,26,.66);border:1px solid rgba(255,255,255,.16);
+    border-radius:14px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    box-shadow:0 6px 24px rgba(0,0,0,.35);
+  }
+  button{
+    font-family:inherit;color:#f5eef2;background:rgba(52,26,52,.78);
+    border:1px solid rgba(255,255,255,.24);border-radius:12px;
+    min-height:44px;min-width:44px;padding:8px 12px;font-size:13px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    transition:background .15s,border-color .15s,transform .1s;touch-action:manipulation;
+  }
+  button:active{transform:scale(.96)}
+  button.on{background:#8e1f34;border-color:#ff8f9d}
+  button svg{width:16px;height:16px;flex:none}
+
+  /* 左上狀態 */
+  #hudStats{
+    position:absolute;z-index:5;
+    top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));
+    padding:9px 12px;max-width:46vw;
+  }
+  #hudStats .title{font-size:15px;font-weight:800;letter-spacing:.04em;display:flex;align-items:center;gap:7px}
+  #hudStats .title svg{width:18px;height:18px}
+  #hudStats .title small{font-size:10px;font-weight:500;color:#cdb9c6;letter-spacing:.08em}
+  #hudStats .row{display:flex;gap:12px;margin-top:5px;font-size:12px;color:#e8d7e0;flex-wrap:wrap}
+  #hudStats .row b{font-size:16px;color:#fff;font-variant-numeric:tabular-nums}
+  #hudStats .row .unit{font-size:10px;color:#c4a9ba}
+  #zoneVal{color:#ffd9a8;font-weight:700}
+  #comboVal{color:#8ef0b3;font-weight:700}
+
+  /* 左中任務卡 */
+  #missionCard{
+    position:absolute;z-index:5;left:calc(10px + env(safe-area-inset-left));
+    top:calc(118px + env(safe-area-inset-top));width:min(264px,52vw);padding:9px 12px;
+  }
+  #missionCard .mHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  #missionTitle{font-size:13px;font-weight:800;color:#ffd9a8}
+  #missionTimer{font-size:12px;font-variant-numeric:tabular-nums;color:#ffb3ba;font-weight:700}
+  #missionText{font-size:12px;line-height:1.45;margin-top:3px;color:#efe2ea}
+  #missionBar{height:7px;border-radius:99px;background:rgba(255,255,255,.14);margin-top:7px;overflow:hidden}
+  #missionBarFill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#ff5d73,#ffb35c);transition:width .3s}
+
+  /* 右上 minimap + 工具列 */
+  #rightCol{
+    position:absolute;z-index:5;display:flex;flex-direction:column;align-items:flex-end;gap:8px;
+    top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
+  }
+  #minimapWrap{padding:6px;border-radius:14px}
+  #minimap{display:block;width:168px;height:168px}
+  #toolbar{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:230px}
+  #toolbar button{padding:8px 10px;font-size:12px}
+
+  /* 岔路預告 */
+  #forecast{
+    position:absolute;z-index:6;left:50%;transform:translate(-50%,-8px);
+    top:calc(10px + env(safe-area-inset-top));
+    display:flex;gap:8px;padding:8px 10px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+  }
+  #forecast.show{opacity:1;transform:translate(-50%,0)}
+  #forecast .fc{text-align:center;min-width:74px;padding:5px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.14)}
+  #forecast .fc.sel{border-color:#ffd166;background:rgba(120,80,10,.35)}
+  #forecast .fc .nm{font-size:13px;font-weight:800}
+  #forecast .fc .key{font-size:10px;color:#cdb9c6;margin-top:1px}
+  #forecast .fc .ox{font-size:12px;font-variant-numeric:tabular-nums;margin-top:2px}
+  .lamp{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:4px}
+  .lamp.g{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+  .lamp.y{background:#ffd166;box-shadow:0 0 8px #ffd166}
+  .lamp.r{background:#ff4757;box-shadow:0 0 10px #ff4757;animation:blink .6s infinite alternate}
+  @keyframes blink{from{opacity:.45}to{opacity:1}}
+
+  #urgentBanner{
+    position:absolute;z-index:7;left:50%;transform:translateX(-50%);
+    top:calc(96px + env(safe-area-inset-top));
+    padding:8px 16px;border-radius:999px;font-size:14px;font-weight:800;letter-spacing:.03em;
+    background:rgba(140,16,32,.88);border:1px solid #ff8f9d;color:#ffe3e6;display:none;
+    box-shadow:0 0 22px rgba(255,60,80,.45);white-space:nowrap;
+  }
+  #urgentBanner.show{display:block;animation:blink .5s infinite alternate}
+
+  #toast{
+    position:absolute;z-index:8;left:50%;top:34%;transform:translate(-50%,-50%) scale(.92);
+    padding:12px 22px;border-radius:16px;font-size:20px;font-weight:900;letter-spacing:.05em;
+    background:rgba(18,8,24,.72);border:1px solid rgba(255,255,255,.28);color:#fff;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;text-align:center;max-width:88vw;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  #toast.good{border-color:#3ddc84;color:#b8ffd4}
+  #toast.bad{border-color:#ff4757;color:#ffc2c9}
+  #toast small{display:block;font-size:13px;font-weight:600;color:#e8d7e0;margin-top:3px;letter-spacing:.02em}
+
+  /* 底部控制 */
+  #bottomBar{
+    position:absolute;z-index:6;left:50%;transform:translateX(-50%);
+    bottom:calc(10px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;align-items:center;gap:8px;
+    width:min(640px,calc(100vw - 16px));
+  }
+  #cargoRow{display:flex;align-items:center;gap:10px;padding:7px 14px}
+  #cargoRow .cap{font-size:11px;color:#cdb9c6;letter-spacing:.06em}
+  #slots{display:flex;gap:6px}
+  .slot{
+    width:40px;height:40px;border-radius:50%;border:2px dashed rgba(255,255,255,.3);
+    display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#9d8a97;
+    background:rgba(255,255,255,.05);transition:all .25s;
+  }
+  .slot.o2{border:2px solid #ff8f9d;background:radial-gradient(circle at 35% 30%,#ff7b8a,#c40f2a);color:#fff}
+  .slot.co2{border:2px solid #8a9bff;background:radial-gradient(circle at 35% 30%,#7d8fb8,#3c4a72);color:#e6ebff}
+  #glucoseBadge{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:800;color:#ffe08a}
+  #glucoseBadge svg{width:20px;height:20px}
+  #controlRow{display:flex;align-items:stretch;gap:8px;width:100%;justify-content:center}
+  .branchBtn{flex:1;max-width:150px;flex-direction:column;gap:1px;padding:7px 6px;font-size:14px;font-weight:800}
+  .branchBtn small{font-size:10px;font-weight:500;color:#cdb9c6}
+  .branchBtn.sel{background:#8e1f34;border-color:#ffd166;box-shadow:0 0 14px rgba(255,209,102,.35)}
+  .branchBtn .lamp{margin-right:0}
+  #btnBoost{
+    position:relative;width:84px;height:84px;flex:none;border-radius:50%;padding:0;
+    background:radial-gradient(circle at 38% 32%,#ff6b7d,#a30f28 72%);
+    border:2px solid rgba(255,255,255,.4);font-size:15px;font-weight:900;letter-spacing:.06em;
+    box-shadow:0 6px 22px rgba(200,20,50,.5);flex-direction:column;gap:0;
+  }
+  #btnBoost small{font-size:9px;font-weight:600;color:#ffd9de;letter-spacing:.1em}
+  #rhythm{position:absolute;inset:-7px;width:98px;height:98px;pointer-events:none}
+  #btnBoost.systole{box-shadow:0 0 26px rgba(61,220,132,.85);border-color:#3ddc84}
+
+  #autoBadge{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    z-index:30;display:none;padding:7px 16px;border-radius:999px;background:rgba(20,8,16,.72);
+    border:1px solid rgba(255,209,102,.65);color:#ffd166;font-size:14px;font-weight:800;letter-spacing:.06em;
+    pointer-events:none;white-space:nowrap}
+  #autoBadge.show{display:block}
+  #autoCaption{position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(174px + env(safe-area-inset-bottom));z-index:29;display:none;max-width:min(680px,92vw);
+    padding:10px 18px;border-radius:14px;background:rgba(16,6,14,.78);border:1px solid rgba(255,255,255,.22);
+    color:#fff5f7;font-size:17px;font-weight:700;line-height:1.45;text-align:center;pointer-events:none}
+  #autoCaption.show{display:block}
+  #autoCaption small{display:block;font-size:13px;font-weight:500;color:#e8c9d4;margin-top:2px}
+  body.autoplay #hud,body.autoplay #missionCard,body.autoplay #rightCol,body.autoplay #bottomBar{opacity:.55}
+  #btnAutoStart{margin-top:10px;background:rgba(255,255,255,.10);border:1px solid rgba(255,209,102,.7);color:#ffd166}
+  #statusLine{
+    position:absolute;z-index:5;left:calc(10px + env(safe-area-inset-left));
+    bottom:calc(10px + env(safe-area-inset-bottom));
+    font-size:10px;color:rgba(230,214,224,.62);max-width:34vw;line-height:1.4;pointer-events:none;
+  }
+
+  /* 導覽模式 */
+  #tourPanel{
+    position:absolute;z-index:6;left:50%;transform:translateX(-50%);
+    bottom:calc(10px + env(safe-area-inset-bottom));
+    display:none;gap:8px;flex-wrap:wrap;justify-content:center;width:min(680px,calc(100vw - 16px));
+    padding:9px;
+  }
+  #tourPanel.show{display:flex}
+  #tourPanel .cap{width:100%;text-align:center;font-size:11px;color:#cdb9c6}
+  #infoCard{
+    position:absolute;z-index:7;right:calc(10px + env(safe-area-inset-right));
+    top:calc(196px + env(safe-area-inset-top));width:min(320px,calc(100vw - 20px));
+    padding:14px 16px;display:none;max-height:52dvh;overflow-y:auto;touch-action:pan-y;
+  }
+  #infoCard.show{display:block}
+  #infoCard h3{font-size:16px;color:#ffd9a8;margin-bottom:6px}
+  #infoCard p{font-size:13px;line-height:1.65;color:#f0e3ec;margin-bottom:7px}
+  #infoCard .simplify{font-size:12px;color:#bcd0ff;border-top:1px dashed rgba(255,255,255,.22);padding-top:7px}
+  #btnCloseInfo{width:100%;margin-top:4px}
+
+  /* 覆蓋層 */
+  .overlay{
+    position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+    background:rgba(10,4,16,.62);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+    padding:16px;
+  }
+  .overlay.hide{display:none}
+  .card{
+    width:min(560px,94vw);max-height:88dvh;overflow-y:auto;touch-action:pan-y;
+    padding:26px 28px;border-radius:20px;text-align:left;
+    background:linear-gradient(160deg,rgba(58,18,40,.94),rgba(24,10,34,.96));
+    border:1px solid rgba(255,143,157,.4);box-shadow:0 18px 60px rgba(0,0,0,.55);
+  }
+  .card h1{font-size:30px;font-weight:900;letter-spacing:.05em;display:flex;align-items:center;gap:12px}
+  .card h1 svg{width:40px;height:40px;flex:none}
+  .card h1 small{display:block;font-size:12px;font-weight:600;color:#e5b8c4;letter-spacing:.22em;margin-top:2px}
+  .card h2{font-size:22px;font-weight:900;color:#ffd9a8;margin-bottom:10px}
+  .card p,.card li{font-size:14px;line-height:1.7;color:#f3e6ee}
+  .card ul{margin:8px 0 8px 20px}
+  .card .keyHint{display:inline-block;padding:1px 8px;border-radius:6px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);font-size:12px;font-weight:700}
+  .card .bigBtn{
+    width:100%;margin-top:16px;padding:14px;font-size:17px;font-weight:900;letter-spacing:.1em;
+    background:linear-gradient(180deg,#e62238,#a30f28);border-color:#ff8f9d;border-radius:14px;
+  }
+  .card .ghostBtn{width:100%;margin-top:9px;padding:12px;font-size:15px;font-weight:700}
+  .settleRow{display:flex;justify-content:space-between;padding:7px 2px;border-bottom:1px dashed rgba(255,255,255,.16);font-size:14px}
+  .settleRow b{font-variant-numeric:tabular-nums}
+  #cdnError{z-index:30}
+  #cdnError .card{text-align:center}
+
+  @media (max-width:640px){
+    #minimap{width:104px;height:104px}
+    #autoBadge{top:auto;bottom:calc(252px + env(safe-area-inset-bottom));font-size:12px;padding:5px 12px}
+    #autoCaption{bottom:calc(196px + env(safe-area-inset-bottom));font-size:15px;padding:8px 14px}
+    #toolbar{max-width:168px}
+    #toolbar button{font-size:11px;padding:7px 8px}
+    #hudStats{max-width:52vw;padding:7px 10px}
+    #hudStats .title{font-size:13px}
+    #hudStats .title small{display:none}
+    #hudStats .row{gap:8px;font-size:11px}
+    #hudStats .row b{font-size:14px}
+    #missionCard{top:calc(104px + env(safe-area-inset-top));width:min(220px,56vw);padding:7px 10px}
+    #forecast{top:auto;bottom:calc(196px + env(safe-area-inset-bottom))}
+    #forecast .fc{min-width:62px}
+    #urgentBanner{top:calc(210px + env(safe-area-inset-top));font-size:12px}
+    #statusLine{display:none}
+    .slot{width:34px;height:34px;font-size:10px}
+    #btnBoost{width:74px;height:74px}
+    #rhythm{width:88px;height:88px}
+    .branchBtn{font-size:13px}
+    #infoCard{top:auto;bottom:calc(120px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%)}
+    .card{padding:20px}
+    .card h1{font-size:24px}
+    #toast{font-size:16px;top:30%}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="scene"></div>
+  <div id="labels"></div>
+
+  <div id="hudStats" class="panel">
+    <div class="title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ff6b7d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5C7 16.5 3.5 13.2 3.5 9.3 3.5 6.4 5.7 4.5 8.2 4.5c1.6 0 3 .8 3.8 2 .8-1.2 2.2-2 3.8-2 2.5 0 4.7 1.9 4.7 4.8 0 3.9-3.5 7.2-8.5 11.2z"/><path d="M6 12h3l1.5-2.5L13 13l1-1.5h4" stroke="#ffd166"/></svg>
+      紅血球快遞員<small>HEMOGLOBIN EXPRESS</small>
+    </div>
+    <div class="row">
+      <span>心率 <b id="bpmVal">70</b> <span class="unit">BPM</span></span>
+      <span>血氧 <b id="spo2Val">84</b> <span class="unit">%</span></span>
+      <span>ATP <b id="scoreVal">0</b></span>
+    </div>
+    <div class="row">
+      <span>位置 <span id="zoneVal">右心房</span></span>
+      <span id="comboVal"></span>
+    </div>
+  </div>
+
+  <div id="missionCard" class="panel">
+    <div class="mHead"><span id="missionTitle">任務一</span><span id="missionTimer"></span></div>
+    <div id="missionText">準備出發</div>
+    <div id="missionBar"><div id="missionBarFill"></div></div>
+  </div>
+
+  <div id="rightCol">
+    <div id="minimapWrap" class="panel"><canvas id="minimap" width="336" height="336"></canvas></div>
+    <div id="toolbar">
+      <button id="btnMode" type="button">導覽模式</button>
+      <button id="btnAutoplay" type="button">放置播放</button>
+      <button id="btnLabels" type="button" class="on">標籤</button>
+      <button id="btnSound" type="button" class="on">音效</button>
+      <button id="btnExercise" type="button">運動 160</button>
+      <button id="btnResetView" type="button">重置視角</button>
+      <button id="btnSettle" type="button">結算</button>
+      <button id="btnHelp" type="button">玩法</button>
+    </div>
+  </div>
+
+  <div id="forecast" class="panel" aria-live="polite"></div>
+  <div id="urgentBanner"></div>
+  <div id="toast"></div>
+
+  <div id="bottomBar">
+    <div id="cargoRow" class="panel">
+      <span class="cap">血紅素攜帶</span>
+      <div id="slots">
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div>
+      <span id="glucoseBadge">
+        <svg viewBox="0 0 24 24"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="rgba(255,209,102,.25)" stroke="#ffd166" stroke-width="2"/><circle cx="12" cy="12" r="2.4" fill="#ffd166"/></svg>
+        葡萄糖 ×<span id="glucoseVal">0</span>
+      </span>
+    </div>
+    <div id="controlRow">
+      <button class="branchBtn" type="button" data-branch="brain"><span><span class="lamp g" id="lamp-brain"></span>大腦</span><small>← / A</small></button>
+      <button class="branchBtn" type="button" data-branch="muscle"><span><span class="lamp g" id="lamp-muscle"></span>骨骼肌</span><small>↑ / W</small></button>
+      <button class="branchBtn" type="button" data-branch="villi"><span><span class="lamp g" id="lamp-villi"></span>小腸絨毛</span><small>→ / D</small></button>
+      <button id="btnBoost" type="button"><canvas id="rhythm" width="196" height="196"></canvas>衝刺<small>SPACE</small></button>
+    </div>
+  </div>
+
+  <div id="tourPanel" class="panel">
+    <div class="cap">導覽模式：拖曳旋轉、滾輪或雙指縮放；點選景點飛過去看解剖說明</div>
+    <button type="button" data-spot="heart">心臟與瓣膜</button>
+    <button type="button" data-spot="alveoli">肺泡</button>
+    <button type="button" data-spot="brain">大腦</button>
+    <button type="button" data-spot="muscle">骨骼肌</button>
+    <button type="button" data-spot="villi">小腸絨毛</button>
+  </div>
+  <div id="infoCard" class="panel">
+    <h3 id="infoTitle"></h3>
+    <div id="infoBody"></div>
+    <button id="btnCloseInfo" type="button">關閉說明</button>
+  </div>
+
+  <div id="autoBadge">放置播放中・點畫面或按任意鍵接手</div>
+  <div id="autoCaption"></div>
+  <div id="statusLine">模型載入中…</div>
+
+  <div id="startOverlay" class="overlay">
+    <div class="card">
+      <h1>
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="7.5" fill="#c40f2a"/><ellipse cx="12" cy="12" rx="5" ry="3.4" fill="#8e0a20"/><ellipse cx="12" cy="11" rx="5" ry="3" fill="#e62238" opacity=".55"/></svg>
+        <span>紅血球快遞員<small>HEMOGLOBIN EXPRESS</small></span>
+      </h1>
+      <p style="margin-top:12px">你是一顆紅血球，在人體的<b>雙循環</b>裡跑快遞：到肺泡裝氧氣、卸下二氧化碳，再把氧氣送到大腦、骨骼肌與小腸絨毛。記住教學重點——<b>肺動脈流的是減氧血（藍紫色），肺靜脈流的才是充氧血（紅色）</b>，動脈不一定是紅的！</p>
+      <ul>
+        <li><b>衝刺時機</b>：心臟收縮期（節奏環綠區）按 <span class="keyHint">Space</span> 或點「衝刺」得到 Perfect 加速與連擊；舒張期在瓣膜閘門前誤按會回彈、連擊歸零。</li>
+        <li><b>岔路選擇</b>：主動脈弓前用 <span class="keyHint">←</span><span class="keyHint">↑</span><span class="keyHint">→</span>（或 A / W / D、觸控按鈕）鎖定要配送的器官；不選就自動去最缺氧的那個。</li>
+        <li><b>器官氧量</b>會隨時間下降，紅燈就是在喊救命；缺氧急件及時送達有雙倍分。</li>
+        <li>依序完成三個任務，或切換<b>導覽模式</b>慢慢看解剖構造與說明。</li>
+      </ul>
+      <button id="btnStart" class="bigBtn" type="button">開始配送</button>
+      <button id="btnAutoStart" class="bigBtn" type="button">放置播放（自動示範）</button>
+    </div>
+  </div>
+
+  <div id="settleModal" class="overlay hide">
+    <div class="card">
+      <h2>配送結算報告</h2>
+      <div id="settleBody"></div>
+      <button id="btnContinue" class="bigBtn" type="button">繼續遊玩</button>
+      <button id="btnRestart" class="ghostBtn" type="button">重新開始</button>
+    </div>
+  </div>
+
+  <div id="cdnError" class="overlay hide">
+    <div class="card">
+      <h2>3D 引擎載入失敗</h2>
+      <p>無法從 CDN 載入 Three.js，可能是網路連線問題。請檢查網路後重新整理頁面再試一次。</p>
+      <button class="bigBtn" type="button" onclick="location.reload()">重新整理</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // CDN 防呆：模組若未在時限內完成初始化，顯示錯誤訊息而非白屏
+  window.__gameWatchdog = setTimeout(function () {
+    if (!window.__gameReady) document.getElementById('cdnError').classList.remove('hide');
+  }, 9000);
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ============ 共享世界座標（與 circulation.glb 資產一致，勿位移 glb 根節點） ============ */
+const P = {
+  RA:[-2.2,0.9,0], tricuspid:[-1.7,-0.1,0.25], RV:[-1.25,-1.35,0.45], PV:[-0.65,0.25,0.65],
+  alveoli:[-7.6,3.6,-0.9], LA:[0.75,1.05,-0.55], mitral:[1.15,0.05,-0.15], LV:[1.55,-1.5,0.05], AV:[0.75,0.35,0.15],
+  junction:[0.4,4.15,0], brain:[0,8.9,-0.4], muscle:[-8.2,-4.6,0.8], villi:[8.1,-4.3,0.5],
+  heartShell:[-0.1,-0.25,0]
+};
+const V3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+const COL = { oxy:0xe63946, deoxy:0x5b6ee1, exchange:0xb565a7, rbcDeoxy:new THREE.Color(0x6a1b2e), rbcOxy:new THREE.Color(0xe62238) };
+const ORGANS = {
+  brain:{ name:'大腦', center:P.brain, decay:0.50, deliver:2, gain:18 },
+  muscle:{ name:'骨骼肌', center:P.muscle, decay:0.28, deliver:4, gain:14 },
+  villi:{ name:'小腸絨毛', center:P.villi, decay:0.22, deliver:2, gain:18 }
+};
+
+/* ============ Spline Graph：有向段定義 ============ */
+// kind: heart / vessel / exchange / gate / aorta；oxy: true 充氧紅、false 減氧藍紫、'mix' 交換段
+const SEG_DEFS = [
+  { id:'ra_rv', zone:'右心房 → 右心室', oxy:false, speed:1.7, radius:0.58, next:'rv_pv',
+    pts:[P.RA,[-2.0,0.4,0.12],P.tricuspid,[-1.5,-0.75,0.38],P.RV] },
+  { id:'rv_pv', zone:'右心室 → 肺動脈瓣', oxy:false, speed:1.5, radius:0.58, next:'pa_alv', gate:'pulmonary',
+    pts:[P.RV,[-1.05,-0.55,0.58],P.PV] },
+  // 肺動脈：減氧血（藍紫）——教學重點
+  { id:'pa_alv', zone:'肺動脈（減氧血）', oxy:false, speed:3.0, radius:0.52, next:'alv_exchange',
+    pts:[P.PV,[-0.55,1.8,0.35],[-2.6,2.9,0],[-5.2,3.4,-0.6],[-6.4,3.5,-0.8]] },
+  { id:'alv_exchange', zone:'肺泡氣體交換', oxy:'mix', speed:1.7, radius:0.30, next:'pv_la', exchange:'alveoli',
+    pts:[[-6.4,3.5,-0.8],[-6.9,4.5,-0.9],[-7.6,4.78,-0.9],[-8.5,4.32,-0.9],[-8.78,3.6,-0.9],[-8.42,2.82,-0.9],[-7.6,2.44,-0.9],[-6.4,2.7,-0.9]] },
+  // 肺靜脈：充氧血（紅）——教學重點
+  { id:'pv_la', zone:'肺靜脈（充氧血）', oxy:true, speed:3.0, radius:0.52, next:'la_lv',
+    pts:[[-6.4,2.7,-0.9],[-4,2.2,-0.7],[-1.5,1.9,-0.6],P.LA] },
+  { id:'la_lv', zone:'左心房 → 左心室', oxy:true, speed:1.7, radius:0.58, next:'lv_av',
+    pts:[P.LA,[0.95,0.55,-0.35],P.mitral,[1.38,-0.72,-0.02],P.LV] },
+  { id:'lv_av', zone:'左心室 → 主動脈瓣', oxy:true, speed:1.5, radius:0.58, next:'aorta', gate:'aortic',
+    pts:[P.LV,[1.28,-0.55,0.12],P.AV] },
+  { id:'aorta', zone:'主動脈弓岔路口', oxy:true, speed:1.45, radius:0.64, next:null, // next 由分支決定
+    pts:[P.AV,[0.8,1.9,0],[0.65,3.1,-0.1],P.junction] },
+  { id:'brain_out', zone:'頸動脈 → 大腦', oxy:true, speed:2.8, radius:0.46, next:'brain_exchange', branch:'brain',
+    pts:[P.junction,[0.1,5.6,0],[-0.1,6.9,-0.2],[0,7.7,-0.3]] },
+  { id:'brain_exchange', zone:'大腦微血管（卸氧）', oxy:'mix', speed:1.7, radius:0.30, next:'brain_return', exchange:'brain',
+    pts:[[0,7.7,-0.3],[0.95,8.2,-0.38],[0.78,9.52,-0.4],[0,10.02,-0.4],[-0.82,9.52,-0.4],[-1.02,8.5,-0.36],[-0.9,7.8,-0.3]] },
+  { id:'brain_return', zone:'上腔靜脈', oxy:false, speed:3.0, radius:0.54, next:'ra_rv',
+    pts:[[-0.9,7.8,-0.3],[-1.9,6.2,-0.2],[-2.2,4.6,0],[-2.2,2.2,0],P.RA] },
+  { id:'muscle_out', zone:'動脈 → 骨骼肌', oxy:true, speed:2.8, radius:0.46, next:'muscle_exchange', branch:'muscle',
+    pts:[P.junction,[-1.8,3.6,0.4],[-4.2,1.2,0.7],[-6.2,-1.8,0.8],[-7.3,-3.6,0.8]] },
+  { id:'muscle_exchange', zone:'骨骼肌微血管（大量卸氧）', oxy:'mix', speed:1.7, radius:0.30, next:'muscle_return', exchange:'muscle',
+    pts:[[-7.3,-3.6,0.8],[-8.0,-3.38,0.8],[-9.02,-3.9,0.8],[-9.5,-4.8,0.8],[-9.0,-5.72,0.7],[-8.0,-6.02,0.55],[-6.8,-5.6,0.4]] },
+  { id:'muscle_return', zone:'下腔靜脈', oxy:false, speed:3.0, radius:0.54, next:'ra_rv',
+    pts:[[-6.8,-5.6,0.4],[-4.5,-5.2,0.1],[-2.7,-4.2,0],[-2.25,-2.6,0],[-2.35,-0.8,0],P.RA] },
+  { id:'villi_out', zone:'動脈 → 小腸絨毛', oxy:true, speed:2.8, radius:0.46, next:'villi_exchange', branch:'villi',
+    pts:[P.junction,[2.4,3.5,0.3],[4.6,1.0,0.5],[6.4,-1.6,0.5],[7.2,-3.2,0.5]] },
+  { id:'villi_exchange', zone:'小腸絨毛（卸氧＋吸收葡萄糖）', oxy:'mix', speed:1.7, radius:0.30, next:'villi_return', exchange:'villi',
+    pts:[[7.2,-3.2,0.5],[8.1,-3.08,0.5],[9.12,-3.7,0.5],[9.42,-4.6,0.5],[8.82,-5.42,0.42],[7.7,-5.62,0.3],[6.6,-5.7,0.2]] },
+  { id:'villi_return', zone:'靜脈回流 → 右心房', oxy:false, speed:3.0, radius:0.54, next:'ra_rv',
+    pts:[[6.6,-5.7,0.2],[4.2,-5.4,0],[1.5,-5.0,-0.1],[-1.2,-4.4,0],[-2.25,-2.6,0],[-2.35,-0.8,0],P.RA] }
+];
+const SEGMENTS = {};
+for (const d of SEG_DEFS) {
+  d.curve = new THREE.CatmullRomCurve3(d.pts.map(V3), false, 'centripetal');
+  d.length = d.curve.getLength();
+  SEGMENTS[d.id] = d;
+}
+const BRANCH_SEG = { brain:'brain_out', muscle:'muscle_out', villi:'villi_out' };
+
+/* ============ 遊戲狀態 ============ */
+const S = {
+  started:false, mode:'challenge', timeScale:1, elapsed:0,
+  segment:'ra_rv', u:0, prevU:0, waitingGate:false,
+  o2:0, co2:4, glucose:0, score:0, combo:0, bestCombo:0,
+  bpm:70, exercise:false, heartTime:0, phase:0, lastCycle:-1, lastDubCycle:-1, perfectCycle:-1,
+  boostTimer:0, slowTimer:0,
+  branch:null, // 已鎖定的岔路選擇
+  organs:{ brain:72, muscle:68, villi:75 },
+  organAvg:{ brain:0, muscle:0, villi:0 }, organAvgTime:0,
+  deliveries:{ brain:0, muscle:0, villi:0 },
+  mission:1, missionTimer:60, missionCount:0, missionGlucose:0,
+  m3Stage:'muscle', m3Rounds:0, allMissionsDone:false,
+  urgent:null, nextUrgentIn:32,
+  plaqueActive:false, plaquePassed:true,
+  exchangeFrom:null, exchangeDone:false,
+  labelsOn:true, soundOn:true, modelStatus:'loading', autoplay:false
+};
+const isSystole = () => S.phase < 0.35;
+/* 放置播放統計與決策狀態 */
+const AUTO = { routeIdx:0, decidedLoop:-1, boostCycle:-1, camTimer:0, loops:0,
+  routes:{ brain:0, muscle:0, villi:0 }, perfects:0, goods:0, prevSound:true, captionSeg:'' };
+const AUTO_CAPTIONS = {
+  ra_rv:['右心房 → 右心室','減氧血經三尖瓣進入右心室，房室瓣在舒張期打開'],
+  rv_pv:['右心室收縮','肺動脈瓣在收縮期打開，把減氧血射入肺動脈'],
+  pa_alv:['肺動脈（減氧血）','注意：肺動脈流的是減氧血，血管名稱看血流方向'],
+  alv_exchange:['肺泡氣體交換','紅血球擠過微血管，裝滿氧氣、排出二氧化碳'],
+  pv_la:['肺靜脈（充氧血）','充氧血經肺靜脈回左心房——肺靜脈是紅的'],
+  la_lv:['左心房 → 左心室','充氧血經二尖瓣進入左心室，左心室壁最厚'],
+  lv_av:['左心室收縮','主動脈瓣打開，充氧血射入主動脈，準備分岔配送'],
+  aorta:['主動脈弓岔路口','依器官缺氧警報與輪替，選擇這趟配送路線'],
+  brain_out:['頸動脈 → 大腦','大腦耗氧最快，缺氧警報時優先救援'],
+  brain_exchange:['大腦微血管','卸下氧氣，維持大腦清醒運作'],
+  brain_return:['上腔靜脈','減氧血回右心房，開啟下一輪循環'],
+  muscle_out:['動脈 → 骨骼肌','運動時肌肉需要大量氧氣製造 ATP'],
+  muscle_exchange:['骨骼肌微血管','卸下全部氧氣，回收大量二氧化碳'],
+  muscle_return:['下腔靜脈','減氧血回右心房，靜脈瓣防止逆流'],
+  villi_out:['動脈 → 小腸絨毛','飯後血流優先分配到消化道'],
+  villi_exchange:['小腸絨毛微血管','卸氧的同時吸收葡萄糖等養分'],
+  villi_return:['靜脈回流 → 右心房','養分血液實際先經肝門靜脈到肝臟，遊戲省略這一站']
+};
+const comboMult = () => Math.min(2.0, 1.2 + Math.max(0, S.combo - 1) * 0.2);
+
+/* ============ Three.js 場景 ============ */
+const container = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1c050d);
+// 血漿介質感：挑戰模式濃霧（腔內散射）、導覽模式淡霧（看清全景）
+scene.fog = new THREE.FogExp2(0x2a0a14, 0.030);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 120);
+camera.position.set(0, 3.5, 19);
+
+scene.add(new THREE.HemisphereLight(0xffd9e2, 0x3a0d18, 0.85));
+const sun = new THREE.DirectionalLight(0xfff1e6, 1.35);
+sun.position.set(6, 12, 9);
+scene.add(sun);
+const heartGlow = new THREE.PointLight(0xff5d73, 26, 15, 1.8);
+heartGlow.position.set(-0.1, 0.2, 2.2);
+scene.add(heartGlow);
+// 腔內前方微光：跟著紅血球走，照亮內壁與瓣膜（柔和散射，非手術燈平光）
+const cellLight = new THREE.PointLight(0xffc9b8, 16, 10, 1.55);
+scene.add(cellLight);
+
+// 背景微粒（血漿感）
+{
+  const n = 420, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    pos[i*3] = (Math.random() - 0.5) * 34;
+    pos[i*3+1] = (Math.random() - 0.5) * 26 + 2;
+    pos[i*3+2] = -4 - Math.random() * 12;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xd98aa8, size:0.07, transparent:true, opacity:0.55 })));
+}
+
+/* 血管管路：雙層壁（內壁內皮 + 外壁層次）+ 流向箭頭 */
+// 內壁程序化紋理：沿血流方向的濕潤條紋與斑駁（canvas 生成，兼作 bump）
+function makeWallTexture() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#b8b8b8'; c.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 900; i++) { // 斑駁
+    const g = 140 + Math.random() * 100;
+    c.fillStyle = `rgba(${g},${g},${g},${0.10 + Math.random() * 0.16})`;
+    c.beginPath();
+    c.ellipse(Math.random() * 512, Math.random() * 256, 6 + Math.random() * 34, 3 + Math.random() * 10, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+  for (let i = 0; i < 130; i++) { // 沿流向條紋（u 方向）
+    const y = Math.random() * 256, g = 120 + Math.random() * 120;
+    c.strokeStyle = `rgba(${g},${g},${g},${0.12 + Math.random() * 0.2})`;
+    c.lineWidth = 0.8 + Math.random() * 2.2;
+    c.beginPath(); c.moveTo(-10, y);
+    c.bezierCurveTo(150, y + (Math.random() - 0.5) * 22, 360, y + (Math.random() - 0.5) * 22, 522, y + (Math.random() - 0.5) * 14);
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 2);
+  return tex;
+}
+const wallTex = makeWallTexture();
+const vesselMats = [];
+const flowArrows = [];
+{
+  const coneGeo = new THREE.ConeGeometry(0.09, 0.28, 10);
+  const innerCol = { oxy:0x9e1028, deoxy:0x2c3f96, mix:0x8e3a56 };
+  for (const d of SEG_DEFS) {
+    const color = d.oxy === true ? COL.oxy : d.oxy === false ? COL.deoxy : COL.exchange;
+    const iCol = d.oxy === true ? innerCol.oxy : d.oxy === false ? innerCol.deoxy : innerCol.mix;
+    const isHeart = ['ra_rv', 'rv_pv', 'la_lv', 'lv_av'].includes(d.id);
+    // 內壁：從腔內看的濕潤內皮（交換段更薄透，透出組織光感）
+    const innerMat = new THREE.MeshStandardMaterial({
+      color:iCol, transparent:true, opacity:d.exchange ? 0.36 : 0.50,
+      roughness:0.24, metalness:0.02, side:THREE.BackSide,
+      map:wallTex, bumpMap:wallTex, bumpScale:0.9,
+      emissive:iCol, emissiveIntensity:0.30, depthWrite:false
+    });
+    if (!isHeart) {
+      const inner = new THREE.Mesh(new THREE.TubeGeometry(d.curve, 80, d.radius, 16, false), innerMat);
+      inner.renderOrder = 3;
+      scene.add(inner);
+    }
+    // 外壁：動脈壁厚（×1.20）、靜脈壁薄（×1.08）、微血管最薄（×1.05）、心腔段不另加
+    if (!isHeart) {
+      const wallK = d.exchange ? 1.05 : (d.id.includes('return') || d.id === 'pv_la' ? 1.08 : 1.20);
+      const outerMat = new THREE.MeshStandardMaterial({
+        color, transparent:true, opacity:0.20, roughness:0.42, metalness:0.03,
+        emissive:color, emissiveIntensity:0.22, depthWrite:false, side:THREE.FrontSide
+      });
+      const outer = new THREE.Mesh(new THREE.TubeGeometry(d.curve, 64, d.radius * wallK, 14, false), outerMat);
+      outer.renderOrder = 2;
+      scene.add(outer);
+      vesselMats.push({ mat:outerMat, oxy:d.oxy, inner:false });
+    }
+    vesselMats.push({ mat:innerMat, oxy:d.oxy, inner:true, exchange:!!d.exchange });
+    const arrowMat = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.32 });
+    for (let k = 0; k < 2; k++) {
+      const cone = new THREE.Mesh(coneGeo, arrowMat);
+      cone.renderOrder = 4;
+      scene.add(cone);
+      flowArrows.push({ cone, seg:d, offset:k * 0.5 + Math.random() * 0.2 });
+    }
+  }
+}
+
+/* 斑塊（主動脈窄管） */
+const plaqueGroup = new THREE.Group();
+{
+  const m = new THREE.MeshStandardMaterial({ color:0xe8b93a, roughness:0.95, flatShading:true, emissive:0x5c4300, emissiveIntensity:0.45, bumpMap:wallTex, bumpScale:1.4 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.23, 12, 24), m);
+  plaqueGroup.add(ring);
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2;
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16 + Math.random() * 0.10, 1), m);
+    blob.position.set(Math.cos(a) * 0.47, Math.sin(a) * 0.47, (Math.random() - 0.5) * 0.22);
+    blob.scale.set(1, 1, 0.75); blob.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    plaqueGroup.add(blob);
+  }
+  const seg = SEGMENTS.aorta;
+  plaqueGroup.position.copy(seg.curve.getPointAt(0.55));
+  const tan = seg.curve.getTangentAt(0.55);
+  plaqueGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tan);
+  plaqueGroup.visible = false;
+  scene.add(plaqueGroup);
+}
+
+/* ============ 瓣膜（glb 葉片與 fallback 共用開合邏輯） ============ */
+const VALVE_DEFS = [
+  { key:'tricuspid', node:'Valve_Tricuspid', center:P.tricuspid, flow:[0,-1,0], leaflets:3, radius:0.36, av:true },
+  { key:'pulmonary', node:'Valve_Pulmonary', center:P.PV, flow:[0,1,0], leaflets:3, radius:0.34, av:false },
+  { key:'mitral', node:'Valve_Mitral', center:P.mitral, flow:[0,-1,0], leaflets:2, radius:0.36, av:true },
+  { key:'aortic', node:'Valve_Aortic', center:P.AV, flow:[0,1,0], leaflets:3, radius:0.34, av:false }
+];
+let valves = [];        // {def, open, leaflets:[{obj, initQuat, localAxis}]}
+let shellObjects = [];  // Heart_Shell（脈動縮放）
+let shellMats = [];     // 心殼各層材質（挑戰/導覽透明度切換）
+let organMeshes = { brain:[], muscle:[], villi:[], alveoli:[] };
+const _q1 = new THREE.Quaternion(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
+
+function registerLeaflets(def, leafletObjs) {
+  const center = V3(def.center), flow = V3(def.flow).normalize();
+  const items = [];
+  for (const obj of leafletObjs) {
+    obj.updateWorldMatrix(true, false);
+    const worldPos = new THREE.Vector3().setFromMatrixPosition(obj.matrixWorld);
+    const r = worldPos.clone().sub(center);
+    r.addScaledVector(flow, -r.dot(flow)); // 投影到瓣環平面
+    if (r.lengthSq() < 1e-6) r.set(1, 0, 0);
+    r.normalize();
+    // 鉸鏈軸 = normalize(cross(flow, r))；正角度使葉片尖端往下游（flow 方向）張開
+    const axisWorld = new THREE.Vector3().crossVectors(flow, r).normalize();
+    const parentQuat = new THREE.Quaternion();
+    if (obj.parent) obj.parent.getWorldQuaternion(parentQuat);
+    const localAxis = axisWorld.applyQuaternion(parentQuat.invert()).normalize();
+    items.push({ obj, initQuat:obj.quaternion.clone(), localAxis });
+  }
+  return { def, open:def.av ? 1 : 0, leaflets:items };
+}
+function updateValves(dt) {
+  const sys = isSystole();
+  for (const v of valves) {
+    const target = v.def.av ? (sys ? 0 : 1) : (sys ? 1 : 0); // 房室瓣舒張開、半月瓣收縮開
+    v.open += (target - v.open) * Math.min(1, dt * 14);
+    const angle = v.open * 0.95;
+    for (const lf of v.leaflets) {
+      _q1.setFromAxisAngle(lf.localAxis, angle);
+      lf.obj.quaternion.copy(_q1).multiply(lf.initQuat);
+    }
+  }
+}
+
+/* ============ 程序化 fallback 器官 / 瓣膜 / 心殼 ============ */
+function stdMat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial(Object.assign({ color, roughness:0.55, metalness:0.04 }, opts));
+}
+function buildFallbackValve(def) {
+  const group = new THREE.Group();
+  group.name = def.node;
+  group.position.copy(V3(def.center));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(def.radius, 0.05, 10, 28),
+    stdMat(0xf3d9b8, { emissive:0x5c3d12, emissiveIntensity:0.35 }));
+  ring.rotation.x = Math.PI / 2;
+  group.add(ring);
+  const leafletGeo = new THREE.SphereGeometry(1, 20, 12);
+  const leafletMat = stdMat(0xffe9d2, { side:THREE.DoubleSide, emissive:0x7a4a1e, emissiveIntensity:0.30 });
+  const objs = [];
+  for (let i = 0; i < def.leaflets; i++) {
+    const a = i / def.leaflets * Math.PI * 2 + 0.5;
+    const rDir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const hinge = new THREE.Group();
+    hinge.name = def.node + '_Leaflet' + i;
+    hinge.position.copy(rDir).multiplyScalar(def.radius); // 原點在鉸鏈（瓣環邊緣）
+    const leaf = new THREE.Mesh(leafletGeo, leafletMat);
+    leaf.scale.set(def.radius * 0.92, 0.045, def.radius * 0.62);
+    leaf.position.copy(rDir).multiplyScalar(-def.radius * 0.52); // 葉片朝瓣膜中心延伸
+    leaf.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), rDir);
+    hinge.add(leaf);
+    group.add(hinge);
+    objs.push(hinge);
+  }
+  return { group, objs };
+}
+function buildFallbackOrgan(key) {
+  const g = new THREE.Group();
+  const meshes = [];
+  const add = (mesh) => { g.add(mesh); meshes.push(mesh); return mesh; };
+  if (key === 'alveoli') {
+    g.position.copy(V3(P.alveoli));
+    const mat = stdMat(0xf2a7bb, { transparent:true, opacity:0.92, emissive:0x6e2438, emissiveIntensity:0.35 });
+    const core = add(new THREE.Mesh(new THREE.SphereGeometry(0.78, 24, 18), mat));
+    core.scale.set(1.05, 0.95, 0.9);
+    for (let i = 0; i < 26; i++) {
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+      const s = add(new THREE.Mesh(new THREE.SphereGeometry(0.20 + Math.random() * 0.14, 14, 10), mat));
+      s.position.set(Math.sin(ph) * Math.cos(th) * 0.92, Math.cos(ph) * 0.85, Math.sin(ph) * Math.sin(th) * 0.82);
+    }
+    const bronchus = add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 1.5, 12), stdMat(0xd98aa8)));
+    bronchus.position.set(0.55, 0.95, 0); bronchus.rotation.z = -0.7;
+  } else if (key === 'brain') {
+    g.position.copy(V3(P.brain));
+    const mat = stdMat(0xf0b8c8, { emissive:0x5e2436, emissiveIntensity:0.32 });
+    for (const sx of [-1, 1]) {
+      const hemi = add(new THREE.Mesh(new THREE.SphereGeometry(0.82, 26, 20), mat));
+      hemi.position.set(sx * 0.42, 0.05, 0);
+      hemi.scale.set(0.78, 0.88, 1.12);
+    }
+    for (let i = 0; i < 22; i++) { // 腦迴皺褶小球
+      const th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.85;
+      const s = add(new THREE.Mesh(new THREE.SphereGeometry(0.16 + Math.random() * 0.08, 10, 8), mat));
+      s.position.set(Math.sin(ph) * Math.cos(th) * 0.95, Math.cos(ph) * 0.72 + 0.08, Math.sin(ph) * Math.sin(th) * 1.0);
+    }
+    const stem = add(new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.9, 12), stdMat(0xe39db4)));
+    stem.position.set(0, -0.95, -0.1);
+  } else if (key === 'muscle') {
+    g.position.copy(V3(P.muscle));
+    const mat = stdMat(0xb03040, { emissive:0x4d0d16, emissiveIntensity:0.4 });
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2;
+      const fiber = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.30, 1.7, 6, 12), mat));
+      fiber.position.set(Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38);
+      fiber.rotation.z = 0.22;
+    }
+    const tendon = add(new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.42, 0.8, 12), stdMat(0xf0e2cc)));
+    tendon.position.set(-0.35, 1.45, 0); tendon.rotation.z = 0.22;
+  } else if (key === 'villi') {
+    g.position.copy(V3(P.villi));
+    const base = add(new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.55, 24),
+      stdMat(0xe88ca0, { emissive:0x5e2436, emissiveIntensity:0.3 })));
+    base.position.y = -0.55;
+    const mat = stdMat(0xf6b8c8, { emissive:0x6e2c40, emissiveIntensity:0.35 });
+    for (let i = 0; i < 34; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * 1.05;
+      const h = 0.75 + Math.random() * 0.65;
+      const v = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.13, h, 5, 10), mat));
+      v.position.set(Math.cos(a) * rr, -0.25 + h / 2, Math.sin(a) * rr);
+      v.rotation.set((Math.random() - 0.5) * 0.35, 0, (Math.random() - 0.5) * 0.35);
+    }
+  }
+  g.name = 'Organ_' + key[0].toUpperCase() + key.slice(1);
+  return { group:g, meshes };
+}
+function buildFallbackHeart() {
+  const g = new THREE.Group();
+  g.position.copy(V3(P.heartShell));
+  const shellMat = stdMat(0xc94f5e, { transparent:true, opacity:0.35, depthWrite:false, roughness:0.3, emissive:0x5c1220, emissiveIntensity:0.45 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(2.05, 36, 28), shellMat);
+  body.scale.set(1.12, 1.22, 0.92);
+  body.renderOrder = 6;
+  g.add(body);
+  const apex = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.1, 28), shellMat);
+  apex.position.set(0.55, -2.35, 0.1);
+  apex.rotation.z = Math.PI + 0.35;
+  apex.renderOrder = 6;
+  g.add(apex);
+  // 四個心腔微光球（透視內部位置）
+  const chamberMat = stdMat(0xff8f9d, { transparent:true, opacity:0.16, depthWrite:false, emissive:0x8e1f34, emissiveIntensity:0.6 });
+  for (const key of ['RA', 'RV', 'LA', 'LV']) {
+    const c = new THREE.Mesh(new THREE.SphereGeometry(0.72, 20, 14), chamberMat);
+    c.position.copy(V3(P[key])).sub(V3(P.heartShell));
+    c.renderOrder = 5;
+    g.add(c);
+  }
+  g.name = 'Heart_Shell';
+  return g;
+}
+
+let fallbackGroup = null;
+function buildAllFallback() {
+  fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'ProceduralFallback';
+  valves = [];
+  organMeshes = { brain:[], muscle:[], villi:[], alveoli:[] };
+  for (const key of ['alveoli', 'brain', 'muscle', 'villi']) {
+    const o = buildFallbackOrgan(key);
+    fallbackGroup.add(o.group);
+    organMeshes[key] = o.meshes;
+  }
+  const shell = buildFallbackHeart();
+  fallbackGroup.add(shell);
+  shellObjects = [shell];
+  scene.add(fallbackGroup);
+  fallbackGroup.updateMatrixWorld(true);
+  for (const def of VALVE_DEFS) {
+    const v = buildFallbackValve(def);
+    fallbackGroup.add(v.group);
+    fallbackGroup.updateMatrixWorld(true);
+    valves.push(registerLeaflets(def, v.objs));
+  }
+}
+buildAllFallback();
+
+/* ============ 載入 circulation.glb（失敗保留程序化 fallback） ============ */
+const statusLine = document.getElementById('statusLine');
+function setStatus(t) { statusLine.textContent = t; }
+function collectFromGlb(root) {
+  const missing = [];
+  const foundValves = [], foundShells = [];
+  const foundOrgans = { brain:[], muscle:[], villi:[], alveoli:[] };
+  const organNode = { Organ_Alveoli:'alveoli', Organ_Brain:'brain', Organ_Muscle:'muscle', Organ_Villi:'villi' };
+  root.traverse(obj => {
+    if (obj.isMesh && obj.material) {
+      obj.material = obj.material.clone(); // 避免共用材質互相影響
+    }
+    if (obj.name === 'Heart_Shell') foundShells.push(obj);
+    if (organNode[obj.name]) {
+      const key = organNode[obj.name];
+      obj.traverse(m => { if (m.isMesh) foundOrgans[key].push(m); });
+    }
+  });
+  for (const shell of foundShells) {
+    shell.traverse(m => {
+      if (!m.isMesh || !m.material) return;
+      const n = m.name;
+      if (n.includes('Endocardium')) {          // 心內膜：腔內濕潤壁面
+        m.material.transparent = true; m.material.opacity = 0.14;
+        m.material.side = THREE.DoubleSide; m.material.depthWrite = false;
+        m.material.roughness = 0.22; m.renderOrder = 4;
+      } else if (n.includes('Myocardium')) {    // 心肌層（左心室最厚）
+        m.material.transparent = true; m.material.opacity = 0.18;
+        m.material.depthWrite = false; m.renderOrder = 5;
+      } else if (/Trabeculae|Papillary|Chordae|ModeratorBand|Coronary|Sinus|Arch_|VenousValve/.test(n)) {
+        m.material.transparent = false; m.material.opacity = 1; // 腔內結構實體
+        m.material.roughness = Math.min(m.material.roughness ?? 0.5, 0.45);
+        m.renderOrder = 1;
+      } else {                                   // 心臟外殼與大血管殘段：半透明定位用
+        m.material.transparent = true; m.material.opacity = 0.22;
+        m.material.depthWrite = false; m.renderOrder = 6;
+      }
+      shellMats.push({ mat:m.material, name:n, obj:m });
+      if (/Coronary|Heart_Shell_Aorta|PulmonaryTrunk|Heart_Shell_SVC|Heart_Shell_IVC|PulmonaryVein|Arch_|Sinus/.test(n)) m.visible = false;
+    });
+  }
+  for (const def of VALVE_DEFS) {
+    const node = root.getObjectByName(def.node);
+    const leaflets = [];
+    if (node) node.traverse(o => { if (o !== node && o.name.startsWith(def.node + '_Leaflet')) leaflets.push(o); });
+    if (leaflets.length) foundValves.push(registerLeaflets(def, leaflets));
+    else missing.push(def.node);
+  }
+  for (const key of Object.keys(foundOrgans)) if (!foundOrgans[key].length) missing.push('Organ_' + key);
+  if (!foundShells.length) missing.push('Heart_Shell');
+  return { foundValves, foundShells, foundOrgans, missing };
+}
+new GLTFLoader().load('circulation.glb',
+  gltf => {
+    const root = gltf.scene; // 不位移 glb 根節點（資產已依共享座標擺位）
+    scene.add(root);
+    root.updateMatrixWorld(true);
+    const got = collectFromGlb(root);
+    if (fallbackGroup) { scene.remove(fallbackGroup); fallbackGroup = null; }
+    valves = got.foundValves;
+    shellObjects = got.foundShells;
+    organMeshes = got.foundOrgans;
+    // 缺件逐項補 fallback，遊戲不中斷
+    if (got.missing.length) {
+      const patchGroup = new THREE.Group();
+      patchGroup.name = 'PartialFallback';
+      for (const key of ['alveoli', 'brain', 'muscle', 'villi']) {
+        if (!organMeshes[key].length) {
+          const o = buildFallbackOrgan(key);
+          patchGroup.add(o.group); organMeshes[key] = o.meshes;
+        }
+      }
+      if (!shellObjects.length) { const sh = buildFallbackHeart(); patchGroup.add(sh); shellObjects = [sh]; }
+      scene.add(patchGroup);
+      patchGroup.updateMatrixWorld(true);
+      for (const def of VALVE_DEFS) {
+        if (!valves.some(v => v.def.key === def.key)) {
+          const v = buildFallbackValve(def);
+          patchGroup.add(v.group); patchGroup.updateMatrixWorld(true);
+          valves.push(registerLeaflets(def, v.objs));
+        }
+      }
+      S.modelStatus = 'partial-fallback';
+      console.warn('[HemoglobinExpress] circulation.glb 缺少物件，已程序化補齊：', got.missing.join(', '));
+      setStatus('3D 模型已載入（部分器官為程序化備援：' + got.missing.join('、') + '）');
+    } else {
+      S.modelStatus = 'glb';
+      setStatus('3D 模型 circulation.glb 已載入');
+    }
+  },
+  undefined,
+  err => {
+    S.modelStatus = 'fallback';
+    console.warn('[HemoglobinExpress] circulation.glb 載入失敗，使用程序化 fallback 器官/瓣膜/心殼。', err);
+    setStatus('circulation.glb 載入失敗，改用程序化備援模型（遊戲照常進行）');
+  });
+
+/* ============ 紅血球（雙凹圓盤）+ 攜帶分子 ============ */
+const rbcGroup = new THREE.Group();
+const rbcMat = stdMat(0x6a1b2e, { roughness:0.38, emissive:0x3d0a16, emissiveIntensity:0.5 });
+let rbcMesh;
+{
+  const pts = [];
+  const R = 0.335;
+  const halfThick = r => 0.035 + 0.135 * Math.sin(Math.PI * Math.min(r / R, 1) * 0.82);
+  for (let i = 0; i <= 14; i++) { const r = R * i / 14; pts.push(new THREE.Vector2(Math.max(r, 0.001), halfThick(r))); }
+  for (let i = 14; i >= 0; i--) { const r = R * i / 14; pts.push(new THREE.Vector2(Math.max(r, 0.001), -halfThick(r))); }
+  rbcMesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), rbcMat);
+  rbcMesh.rotation.x = Math.PI / 2; // 盤面朝向行進方向的側面，方便翻滾
+  rbcGroup.add(rbcMesh);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 0.99, 0.035, 10, 40),
+    stdMat(0xff8f9d, { emissive:0x8e1f34, emissiveIntensity:0.7, transparent:true, opacity:0.85 }));
+  rbcGroup.add(rim);
+}
+scene.add(rbcGroup);
+
+const moleculeGroup = new THREE.Group();
+scene.add(moleculeGroup);
+const o2Balls = [], co2Balls = [], glucoseHexes = [];
+{
+  const o2Mat = stdMat(0xff3348, { emissive:0xa30f28, emissiveIntensity:0.9 });
+  const co2Mat = stdMat(0x8a9bff, { emissive:0x33427a, emissiveIntensity:0.8 });
+  const gluMat = stdMat(0xffd166, { emissive:0x8a5f00, emissiveIntensity:0.8 });
+  for (let i = 0; i < 4; i++) {
+    const a = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), o2Mat);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), o2Mat);
+    b.position.x = 0.13;
+    const pair = new THREE.Group(); pair.add(a, b);
+    moleculeGroup.add(pair); o2Balls.push(pair);
+    const c = new THREE.Mesh(new THREE.SphereGeometry(0.10, 14, 10), co2Mat);
+    moleculeGroup.add(c); co2Balls.push(c);
+  }
+  for (let i = 0; i < 6; i++) {
+    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 6), gluMat);
+    moleculeGroup.add(hex); glucoseHexes.push(hex);
+  }
+}
+const rbcPos = SEGMENTS.ra_rv.curve.getPointAt(0);
+const rbcTangent = new THREE.Vector3(0, -1, 0);
+const smoothTangent = new THREE.Vector3(0, -1, 0);
+
+
+/* ============ 血流環境：其他血球從身邊流過 ============ */
+const ambientCells = [];
+let ambientRbc, ambientWbc, ambientPlt;
+{
+  // 雙凹圓盤幾何（與主角同型、較小）
+  const pts = [], R = 0.13;
+  const ht = r => 0.014 + 0.052 * Math.sin(Math.PI * Math.min(r / R, 1) * 0.82);
+  for (let i = 0; i <= 10; i++) { const r = R * i / 10; pts.push(new THREE.Vector2(Math.max(r, 0.001), ht(r))); }
+  for (let i = 10; i >= 0; i--) { const r = R * i / 10; pts.push(new THREE.Vector2(Math.max(r, 0.001), -ht(r))); }
+  const rbcGeo = new THREE.LatheGeometry(pts, 20);
+  const rbcAmbientMat = new THREE.MeshStandardMaterial({ roughness:0.36, emissive:0x2c060e, emissiveIntensity:0.55 });
+  const N_RBC = 240, N_WBC = 12, N_PLT = 46;
+  ambientRbc = new THREE.InstancedMesh(rbcGeo, rbcAmbientMat, N_RBC);
+  ambientWbc = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.155, 18, 14),
+    new THREE.MeshStandardMaterial({ color:0xe9e2d8, roughness:0.75, emissive:0x4a4238, emissiveIntensity:0.35 }), N_WBC);
+  ambientPlt = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.075, 0.075, 0.03, 10),
+    new THREE.MeshStandardMaterial({ color:0xd9b8c9, roughness:0.6, emissive:0x4d2436, emissiveIntensity:0.4 }), N_PLT);
+  for (const im of [ambientRbc, ambientWbc, ambientPlt]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(im); }
+  const segIds = SEG_DEFS.map(d => d.id);
+  const mk = (kind, i) => {
+    const seg = SEGMENTS[segIds[Math.floor(Math.random() * segIds.length)]];
+    const ang = Math.random() * Math.PI * 2, rr = Math.random() * 0.55;
+    return { kind, i, seg, u:Math.random(), speed:0.75 + Math.random() * 0.5,
+             offA:ang, offR:rr, rot:new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
+             rotV:(Math.random() - 0.5) * 2.4, squeeze:1 };
+  };
+  for (let i = 0; i < N_RBC; i++) ambientCells.push(mk('rbc', i));
+  for (let i = 0; i < N_WBC; i++) ambientCells.push(mk('wbc', i));
+  for (let i = 0; i < N_PLT; i++) ambientCells.push(mk('plt', i));
+  // 依所在段含氧狀態上色（肺動脈藍紫、肺靜脈紅，與主角一致）
+  const cOxy = new THREE.Color(0xd81f36), cDeoxy = new THREE.Color(0x5e1a30), cMix = new THREE.Color(0xa02338);
+  for (const c of ambientCells) {
+    if (c.kind !== 'rbc') continue;
+    ambientRbc.setColorAt(c.i, c.seg.oxy === true ? cOxy : c.seg.oxy === false ? cDeoxy : cMix);
+  }
+  if (ambientRbc.instanceColor) ambientRbc.instanceColor.needsUpdate = true;
+}
+const _m4 = new THREE.Matrix4(), _q2 = new THREE.Quaternion(), _s3 = new THREE.Vector3(),
+      _p3 = new THREE.Vector3(), _t3 = new THREE.Vector3(), _n3 = new THREE.Vector3(), _b3 = new THREE.Vector3();
+function updateAmbientCells(dt) {
+  for (const c of ambientCells) {
+    c.u += (c.seg.speed * c.speed * dt) / c.seg.length;
+    if (c.u >= 1) { // 匯入下一段（岔路隨機選，維持全圖血流）
+      c.u = 0;
+      let next = c.seg.next;
+      if (!next) next = BRANCH_SEG[['brain', 'muscle', 'villi'][Math.floor(Math.random() * 3)]];
+      c.seg = SEGMENTS[next];
+      if (c.kind === 'rbc') {
+        ambientRbc.setColorAt(c.i, c.seg.oxy === true ? new THREE.Color(0xd81f36)
+          : c.seg.oxy === false ? new THREE.Color(0x5e1a30) : new THREE.Color(0xa02338));
+        if (ambientRbc.instanceColor) ambientRbc.instanceColor.needsUpdate = true;
+      }
+    }
+    const uu = THREE.MathUtils.clamp(c.u, 0, 0.999);
+    c.seg.curve.getPointAt(uu, _p3);
+    c.seg.curve.getTangentAt(uu, _t3);
+    _n3.set(0, 1, 0); if (Math.abs(_t3.y) > 0.9) _n3.set(1, 0, 0);
+    _b3.crossVectors(_t3, _n3).normalize();
+    _n3.crossVectors(_b3, _t3).normalize();
+    const off = c.offR * c.seg.radius * 0.8;
+    _p3.addScaledVector(_n3, Math.cos(c.offA) * off).addScaledVector(_b3, Math.sin(c.offA) * off);
+    c.rot.x += c.rotV * dt; c.rot.y += c.rotV * 0.7 * dt;
+    _q2.setFromEuler(c.rot);
+    const sq = c.seg.exchange ? 0.68 : 1; // 微血管內擠壓變形
+    c.squeeze += (sq - c.squeeze) * Math.min(1, dt * 6);
+    _s3.set(c.squeeze, c.squeeze, 2 - c.squeeze);
+    _m4.compose(_p3, _q2, _s3);
+    (c.kind === 'rbc' ? ambientRbc : c.kind === 'wbc' ? ambientWbc : ambientPlt).setMatrixAt(c.i, _m4);
+  }
+  ambientRbc.instanceMatrix.needsUpdate = true;
+  ambientWbc.instanceMatrix.needsUpdate = true;
+  ambientPlt.instanceMatrix.needsUpdate = true;
+}
+
+/* ============ 3D HTML 標籤 ============ */
+const LABEL_DEFS = [
+  { pos:P.brain, text:'大腦', cls:'organ' },
+  { pos:P.muscle, text:'骨骼肌', cls:'organ' },
+  { pos:P.villi, text:'小腸絨毛', cls:'organ' },
+  { pos:P.alveoli, text:'肺泡', cls:'organ' },
+  { pos:[-3.9,3.3,-0.3], text:'肺動脈（減氧血）', cls:'deoxy' },
+  { pos:[-3.9,1.95,-0.65], text:'肺靜脈（充氧血）', cls:'oxy' },
+  { pos:[0.75,2.55,0], text:'主動脈', cls:'oxy' },
+  { pos:[-2.2,3.55,0], text:'上腔靜脈（減氧血）', cls:'deoxy' },
+  { pos:[-2.35,-1.75,0], text:'下腔靜脈（減氧血）', cls:'deoxy' },
+  { pos:P.RA, text:'右心房', cls:'' }, { pos:P.RV, text:'右心室', cls:'' },
+  { pos:P.LA, text:'左心房', cls:'' }, { pos:P.LV, text:'左心室', cls:'' },
+  { pos:P.tricuspid, text:'三尖瓣', cls:'valve' }, { pos:P.PV, text:'肺動脈瓣', cls:'valve' },
+  { pos:P.mitral, text:'二尖瓣', cls:'valve' }, { pos:P.AV, text:'主動脈瓣', cls:'valve' }
+];
+const labelsRoot = document.getElementById('labels');
+for (const d of LABEL_DEFS) {
+  const el = document.createElement('div');
+  el.className = 'lbl ' + d.cls;
+  el.textContent = d.text;
+  labelsRoot.appendChild(el);
+  d.el = el; d.vec = V3(d.pos);
+}
+function updateLabels() {
+  for (const d of LABEL_DEFS) {
+    if (!S.labelsOn) { d.el.style.display = 'none'; continue; }
+    _v1.copy(d.vec).project(camera);
+    const behind = _v1.z > 1 || _v1.z < -1;
+    if (behind) { d.el.style.display = 'none'; continue; }
+    const x = (_v1.x * 0.5 + 0.5) * innerWidth;
+    const y = (-_v1.y * 0.5 + 0.5) * innerHeight;
+    const dist = camera.position.distanceTo(d.vec);
+    d.el.style.display = '';
+    d.el.style.left = x.toFixed(1) + 'px';
+    d.el.style.top = y.toFixed(1) + 'px';
+    const maxDist = S.mode === 'tour' ? 30 : 6.5;
+    if (dist > maxDist) { d.el.style.display = 'none'; continue; }
+    d.el.style.opacity = THREE.MathUtils.clamp(1.25 - dist / (S.mode === 'tour' ? 30 : 13), 0.2, 1).toFixed(2);
+  }
+}
+
+/* ============ WebAudio 合成音效（首次互動解鎖） ============ */
+let audioCtx = null, masterGain = null;
+function unlockAudio() {
+  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.5;
+    masterGain.connect(audioCtx.destination);
+  } catch (e) { audioCtx = null; }
+}
+function tone(freq, dur, type = 'sine', gain = 0.2, slideTo = null, delay = 0) {
+  if (!audioCtx || !S.soundOn) return;
+  const t0 = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(slideTo, 1), t0 + dur);
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(gain, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g).connect(masterGain);
+  osc.start(t0); osc.stop(t0 + dur + 0.05);
+}
+const sfx = {
+  lub: () => tone(58, 0.16, 'sine', 0.55, 40),
+  dub: () => tone(46, 0.13, 'sine', 0.38, 34),
+  perfect: () => { tone(880, 0.16, 'sine', 0.22); tone(1318, 0.24, 'sine', 0.22, null, 0.07); },
+  rebound: () => tone(150, 0.32, 'sawtooth', 0.16, 68),
+  exchange: () => { tone(523, 0.16, 'triangle', 0.16); tone(659, 0.16, 'triangle', 0.16, null, 0.09); tone(784, 0.22, 'triangle', 0.16, null, 0.18); },
+  mission: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, 'triangle', 0.2, null, i * 0.11)); },
+  urgent: () => { tone(988, 0.14, 'square', 0.10); tone(988, 0.14, 'square', 0.10, null, 0.2); },
+  click: () => tone(660, 0.07, 'triangle', 0.12)
+};
+addEventListener('pointerdown', unlockAudio, { passive:true });
+addEventListener('keydown', unlockAudio);
+
+/* ============ UI 參照與小工具 ============ */
+const $ = id => document.getElementById(id);
+const ui = {
+  bpm:$('bpmVal'), spo2:$('spo2Val'), score:$('scoreVal'), zone:$('zoneVal'), combo:$('comboVal'),
+  missionTitle:$('missionTitle'), missionText:$('missionText'), missionTimer:$('missionTimer'),
+  missionBar:$('missionBarFill'), forecast:$('forecast'), urgent:$('urgentBanner'), toast:$('toast'),
+  slots:[...document.querySelectorAll('#slots .slot')], glucose:$('glucoseVal'),
+  branchBtns:[...document.querySelectorAll('.branchBtn')], boost:$('btnBoost'),
+  bottomBar:$('bottomBar'), tourPanel:$('tourPanel'), infoCard:$('infoCard'),
+  infoTitle:$('infoTitle'), infoBody:$('infoBody')
+};
+let toastTimer = 0;
+function showToast(html, cls = '', ms = 1900) {
+  ui.toast.innerHTML = html;
+  ui.toast.className = 'show ' + cls;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { ui.toast.className = ''; }, ms);
+}
+const lampClass = v => v < 35 ? 'r' : v < 65 ? 'y' : 'g';
+// 岔路預告牌（依 DOM 順序：大腦 / 骨骼肌 / 小腸絨毛，對應 ← ↑ →）
+const FC_ORDER = ['brain', 'muscle', 'villi'];
+const FC_KEY = { brain:'← / A', muscle:'↑ / W', villi:'→ / D' };
+for (const key of FC_ORDER) {
+  const div = document.createElement('div');
+  div.className = 'fc'; div.id = 'fc-' + key;
+  div.innerHTML = '<div class="nm"><span class="lamp g"></span>' + ORGANS[key].name + '</div>' +
+    '<div class="ox">氧量 <b>0</b>%</div><div class="key">' + FC_KEY[key] + '</div>';
+  ui.forecast.appendChild(div);
+}
+function addScore(n, why) {
+  S.score += n;
+  if (why) showToast('+' + n + ' ATP<small>' + why + '</small>', 'good', 1500);
+}
+
+/* ============ 任務系統 ============ */
+const MISSIONS = {
+  1:{ title:'任務一・晨間專注', desc:'60 秒內把氧氣送到大腦 2 次，且大腦氧量不低於 40%' },
+  2:{ title:'任務二・飯後吸收', desc:'到小腸絨毛收集滿 3 顆葡萄糖' },
+  3:{ title:'任務三・全力衝刺', desc:'心率升至 150，連續 2 輪到骨骼肌卸氧再回肺泡排碳' }
+};
+function startMission(n) {
+  S.mission = n;
+  S.missionCount = 0;
+  S.missionGlucose = 0;
+  S.m3Stage = 'muscle'; S.m3Rounds = 0;
+  if (n === 1) S.missionTimer = 60;
+  if (n === 3) setTimeout(() => showToast('任務三：全力衝刺<small>心率升至 150 BPM，血流加速！</small>', '', 2400), 2500);
+}
+function completeMission() {
+  const reward = S.mission === 3 ? 500 : 300;
+  sfx.mission();
+  addScore(reward);
+  if (S.mission >= 3) {
+    S.allMissionsDone = true;
+    showToast('三個任務全部完成！<small>獎勵 +' + reward + ' ATP</small>', 'good', 2600);
+    if (!S.autoplay) setTimeout(showSettlement, 1400); // 放置播放不彈結算，繼續循環
+    startMission(1); // 繼續遊玩時任務循環重來
+  } else {
+    showToast(MISSIONS[S.mission].title + ' 完成！<small>獎勵 +' + reward + ' ATP，進入下一任務</small>', 'good', 2400);
+    startMission(S.mission + 1);
+  }
+}
+function failMission1(reason) {
+  showToast('任務一失敗：' + reason + '<small>重新挑戰晨間專注</small>', 'bad', 2400);
+  sfx.rebound();
+  S.organs.brain = Math.max(S.organs.brain, 66);
+  S.missionCount = 0;
+  S.missionTimer = 60;
+}
+
+/* ============ 分支選擇 / 衝刺（鍵盤、觸控、測試掛鉤共用） ============ */
+function chooseBranch(name) {
+  const key = { brain:'brain', muscle:'muscle', villi:'villi',
+    brain_out:'brain', muscle_out:'muscle', villi_out:'villi' }[name];
+  if (!key) return false;
+  S.branch = key;
+  sfx.click();
+  return true;
+}
+function inGateZone() {
+  const seg = SEGMENTS[S.segment];
+  return !!seg.gate && S.u > 0.45;
+}
+function boost() {
+  if (!S.started || S.mode !== 'challenge') return false;
+  unlockAudio();
+  const inBoostZone = inGateZone() || S.segment === 'aorta';
+  if (isSystole() && !inBoostZone) {
+    showToast('時機對了，但還沒到衝刺區<small>在瓣膜閘門或主動脈段收縮期衝刺</small>', '', 1100);
+    return false;
+  }
+  if (isSystole()) {
+    const cycle = Math.floor(S.heartTime * S.bpm / 60);
+    if (cycle === S.perfectCycle) return false; // 每個心跳週期只判定一次
+    S.perfectCycle = cycle;
+    S.combo += 1;
+    S.bestCombo = Math.max(S.bestCombo, S.combo);
+    S.boostTimer = 1.25;
+    const pts = Math.round(50 * comboMult());
+    S.score += pts;
+    sfx.perfect();
+    showToast('PERFECT 衝刺！<small>連擊 ×' + S.combo + '，倍率 ×' + comboMult().toFixed(1) + '，+' + pts + ' ATP</small>', 'good', 1300);
+    return true;
+  }
+  if (inGateZone()) {
+    S.combo = 0;
+    S.slowTimer = 1.1;
+    sfx.rebound();
+    showToast('舒張期誤衝！<small>瓣膜還沒開，被血流回彈，連擊歸零</small>', 'bad', 1700);
+    return false;
+  }
+  showToast('等待收縮期<small>節奏環進入綠區時再按衝刺</small>', '', 1100);
+  return false;
+}
+
+/* ============ 段落進入 / 交換結算 ============ */
+function onEnterSegment(id) {
+  const seg = SEGMENTS[id];
+  S.exchangeDone = false;
+  S.exchangeFrom = { o2:S.o2, co2:S.co2 };
+  if (id === 'aorta') {
+    S.plaqueActive = Math.random() < 0.45;
+    S.plaquePassed = false;
+    plaqueGroup.visible = S.plaqueActive;
+    if (S.plaqueActive) showToast('前方主動脈有斑塊窄管<small>衝刺通過可避開減速</small>', 'bad', 1800);
+  } else if (id !== 'aorta') {
+    plaqueGroup.visible = false;
+  }
+}
+function exchangeTargets(kind) {
+  // 回傳交換段結束時 o2/co2 目標值
+  const from = S.exchangeFrom || { o2:S.o2, co2:S.co2 };
+  if (kind === 'alveoli') return { o2:4, co2:0 };
+  if (kind === 'brain') return { o2:Math.max(0, from.o2 - 2), co2:from.co2 };
+  if (kind === 'muscle') return { o2:Math.max(0, from.o2 - 4), co2:4 };
+  if (kind === 'villi') return { o2:Math.max(0, from.o2 - 2), co2:from.co2 };
+  return { o2:S.o2, co2:S.co2 };
+}
+function completeExchange(kind) {
+  if (S.exchangeDone) return;
+  S.exchangeDone = true;
+  const from = S.exchangeFrom || { o2:S.o2, co2:S.co2 };
+  const target = exchangeTargets(kind);
+  S.o2 = target.o2; S.co2 = target.co2;
+  sfx.exchange();
+  if (kind === 'alveoli') {
+    if (from.co2 > 0) addScore(80, '在肺泡排出 CO₂、裝滿 O₂');
+    else showToast('肺泡裝氧完成<small>O₂ 已裝滿 4 顆</small>', 'good', 1300);
+    if (S.mission === 3 && S.m3Stage === 'alveoli') {
+      S.m3Rounds += 1;
+      S.m3Stage = 'muscle';
+      if (S.m3Rounds >= 2) { completeMission(); return; }
+      showToast('衝刺第 1 輪完成<small>再跑一輪肌肉卸氧 → 肺泡排碳</small>', 'good', 2000);
+    }
+    return;
+  }
+  // 器官配送
+  const organ = ORGANS[kind];
+  const delivered = from.o2 - target.o2;
+  if (delivered > 0) {
+    S.deliveries[kind] += 1;
+    S.organs[kind] = Math.min(100, S.organs[kind] + delivered * organ.gain);
+    let pts = 100;
+    let note = '配送 O₂ 到' + organ.name + '（卸下 ' + delivered + ' 顆）';
+    if (S.urgent && S.urgent.organ === kind) {
+      pts *= 2;
+      note = '缺氧急件及時送達' + organ.name + '，雙倍分！';
+      S.urgent = null;
+      S.nextUrgentIn = 26 + Math.random() * 20;
+    }
+    addScore(pts, note);
+  } else {
+    showToast(organ.name + '沒收到氧氣<small>先回肺泡裝滿 O₂ 再來配送</small>', 'bad', 1800);
+  }
+  if (kind === 'brain' && S.mission === 1 && delivered > 0) {
+    S.missionCount += 1;
+    if (S.missionCount >= 2) { completeMission(); return; }
+  }
+  if (kind === 'muscle' && S.mission === 3 && delivered > 0 && S.m3Stage === 'muscle') {
+    S.m3Stage = 'alveoli';
+    showToast('肌肉卸氧完成<small>回肺泡排出 CO₂ 完成這一輪</small>', 'good', 1700);
+  }
+  if (kind === 'villi') {
+    const gain = 1 + Math.floor(Math.random() * 3); // 1~3 顆
+    S.glucose = Math.min(9, S.glucose + gain);
+    addScore(gain * 50, '小腸絨毛配送完成，吸收葡萄糖 ×' + gain);
+    if (S.mission === 2) {
+      S.missionGlucose += gain;
+      if (S.missionGlucose >= 3) { completeMission(); return; }
+    }
+  }
+}
+function nextSegmentId() {
+  const seg = SEGMENTS[S.segment];
+  if (S.segment === 'aorta') {
+    let key = S.branch;
+    if (!key) { // 逾時未選：自動去警報最高（缺氧最嚴重）的器官
+      key = FC_ORDER.reduce((a, b) => S.organs[a] <= S.organs[b] ? a : b);
+      showToast('未鎖定岔路<small>自動前往最缺氧的' + ORGANS[key].name + '</small>', '', 1600);
+    }
+    if (S.mission === 3 && key !== 'muscle' && (S.m3Rounds > 0 || S.m3Stage === 'alveoli')) {
+      S.m3Rounds = 0; S.m3Stage = 'muscle';
+      showToast('衝刺連續紀錄中斷<small>任務三需要連續跑肌肉路線</small>', 'bad', 1800);
+    }
+    S.branch = null;
+    return BRANCH_SEG[key];
+  }
+  return seg.next;
+}
+function advanceSegment() {
+  const seg = SEGMENTS[S.segment];
+  if (seg.exchange) completeExchange(seg.exchange);
+  const nextId = nextSegmentId();
+  if (nextId === 'brain_out') AUTO.routes.brain += 1;
+  else if (nextId === 'muscle_out') AUTO.routes.muscle += 1;
+  else if (nextId === 'villi_out') AUTO.routes.villi += 1;
+  else if (nextId === 'ra_rv') AUTO.loops += 1;
+  S.segment = nextId;
+  S.u = 0; S.prevU = 0;
+  onEnterSegment(S.segment);
+}
+function jumpTo(segmentId) {
+  if (!SEGMENTS[segmentId]) return false;
+  S.segment = segmentId;
+  S.u = 0; S.prevU = 0;
+  S.waitingGate = false;
+  onEnterSegment(segmentId);
+  if (typeof resetTrail === 'function') resetTrail();
+  const seg = SEGMENTS[segmentId];
+  seg.curve.getPointAt(0, rbcPos);
+  seg.curve.getTangentAt(0, rbcTangent);
+  smoothTangent.copy(rbcTangent);
+  camera.position.copy(rbcPos).addScaledVector(rbcTangent, -2.45);
+  camera.position.y += 0.2;
+  camTarget.copy(rbcPos).addScaledVector(rbcTangent, 1.5);
+  return true;
+}
+
+/* ============ 突發事件：缺氧急件 ============ */
+function updateUrgent(dt) {
+  if (S.urgent) {
+    S.urgent.timeLeft -= dt;
+    if (S.urgent.timeLeft <= 0) {
+      showToast('缺氧急件逾時<small>' + ORGANS[S.urgent.organ].name + '還在缺氧，快去配送</small>', 'bad', 2000);
+      S.urgent = null;
+      S.nextUrgentIn = 26 + Math.random() * 20;
+    }
+    return;
+  }
+  S.nextUrgentIn -= dt;
+  if (S.nextUrgentIn <= 0) {
+    let keys = Object.keys(ORGANS);
+    if (S.mission === 1) keys = keys.filter(k => k !== 'brain');
+    const organ = keys[Math.floor(Math.random() * keys.length)];
+    S.organs[organ] = Math.min(S.organs[organ], 30); // 紅燈
+    S.urgent = { organ, timeLeft:15 };
+    sfx.urgent();
+    showToast('缺氧急件：' + ORGANS[organ].name + '紅燈！<small>15 秒內轉進該分支配送，雙倍分</small>', 'bad', 2400);
+  }
+}
+
+
+/* ============ 放置播放（自動示範，無限循環） ============ */
+function autoDecideBranch() {
+  // 警報優先救援 > 任務需求 > 三路線輪替，確保每條路線都會走到
+  if (S.urgent) return S.urgent.organ;
+  const lowest = FC_ORDER.reduce((a, b) => S.organs[a] <= S.organs[b] ? a : b);
+  if (S.organs[lowest] < 38) return lowest;
+  const missionTarget = S.mission === 1 ? 'brain' : S.mission === 2 ? 'villi' : 'muscle';
+  const rotation = FC_ORDER[AUTO.routeIdx % 3];
+  // 每三輪至少一輪走輪替路線，避免只跑任務路線
+  const pick = (AUTO.loops % 3 === 2) ? rotation : missionTarget;
+  AUTO.routeIdx = (FC_ORDER.indexOf(pick) + 1) % 3;
+  return pick;
+}
+function updateAutoplay() {
+  if (!S.autoplay || !S.started || S.mode !== 'challenge') return;
+  // 岔路決策：在左心室→主動脈段就鎖定（預告區內）
+  if ((S.segment === 'lv_av' || S.segment === 'aorta') && AUTO.decidedLoop !== AUTO.loops) {
+    AUTO.decidedLoop = AUTO.loops;
+    chooseBranch(autoDecideBranch());
+  }
+  // 節奏衝刺：閘門/斑塊前抓收縮期，大多 Perfect、偶爾放過（Good）
+  const wantBoost = inGateZone() || (S.segment === 'aorta' && S.plaqueActive && !S.plaquePassed && S.u > 0.22);
+  if (wantBoost && S.phase > 0.03 && S.phase < 0.26) {
+    const cycle = Math.floor(S.heartTime * S.bpm / 60);
+    if (cycle !== AUTO.boostCycle) {
+      AUTO.boostCycle = cycle;
+      if (Math.random() < 0.85) { if (boost()) AUTO.perfects += 1; }
+      else AUTO.goods += 1; // 偶爾不衝刺，平順通過
+    }
+  }
+  // 教學字幕隨段落更新
+  if (AUTO.captionSeg !== S.segment) {
+    AUTO.captionSeg = S.segment;
+    const cap = AUTO_CAPTIONS[S.segment];
+    if (cap) $('autoCaption').innerHTML = cap[0] + '<small>' + cap[1] + '</small>';
+  }
+}
+function setAutoplay(on) {
+  if (on === S.autoplay) return;
+  S.autoplay = on;
+  document.body.classList.toggle('autoplay', on);
+  $('autoBadge').classList.toggle('show', on);
+  $('autoCaption').classList.toggle('show', on);
+  $('btnAutoplay').textContent = on ? '接手操作' : '放置播放';
+  $('btnAutoplay').classList.toggle('on', on);
+  if (on) {
+    if (S.mode === 'tour') setMode('challenge');
+    $('startOverlay').classList.add('hide');
+    $('settleModal').classList.add('hide');
+    if (!S.started) { S.started = true; resetGame(); }
+    AUTO.prevSound = S.soundOn;
+    S.soundOn = false; // 課堂放置預設靜音，可手動開
+    $('btnSound').classList.remove('on');
+    AUTO.captionSeg = '';
+    showToast('放置播放中<small>自動跑雙循環，點畫面或按任意鍵接手</small>', '', 2200);
+  } else {
+    S.soundOn = AUTO.prevSound;
+    $('btnSound').classList.toggle('on', S.soundOn);
+    showToast('已接手操作<small>狀態連續，繼續配送</small>', 'good', 1400);
+  }
+}
+
+/* ============ 主更新（邏輯） ============ */
+function stepGame(dt) {
+  // 心跳生理時鐘
+  const targetBpm = S.mission === 3 && S.started ? 150 : S.exercise ? 160 : 70;
+  S.bpm += (targetBpm - S.bpm) * Math.min(1, dt * 0.8);
+  S.heartTime += dt;
+  const cycleFloat = S.heartTime * S.bpm / 60;
+  S.phase = cycleFloat % 1;
+  const cycle = Math.floor(cycleFloat);
+  if (S.started && cycle !== S.lastCycle) { S.lastCycle = cycle; sfx.lub(); }
+  if (S.started && S.phase >= 0.18 && S.lastDubCycle !== cycle) { S.lastDubCycle = cycle; sfx.dub(); }
+
+  if (!S.started || S.mode !== 'challenge') return;
+  S.elapsed += dt;
+
+  // 器官氧量衰減與平均供氧統計
+  const decayBoost = S.bpm > 120 ? 1.35 : 1;
+  for (const key of Object.keys(ORGANS)) {
+    S.organs[key] = Math.max(0, S.organs[key] - ORGANS[key].decay * decayBoost * dt);
+    S.organAvg[key] += S.organs[key] * dt;
+  }
+  S.organAvgTime += dt;
+
+  // 任務一計時與失敗條件
+  if (S.mission === 1) {
+    S.missionTimer -= dt;
+    if (S.organs.brain < 40) failMission1('大腦氧量低於 40%');
+    else if (S.missionTimer <= 0) failMission1('60 秒內未完成 2 次大腦配送');
+  }
+  updateUrgent(dt);
+  S.boostTimer = Math.max(0, S.boostTimer - dt);
+  S.slowTimer = Math.max(0, S.slowTimer - dt);
+
+  // 沿 spline 前進
+  const seg = SEGMENTS[S.segment];
+  let speed = seg.speed * (S.bpm > 120 ? 1.3 : 1);
+  if (S.boostTimer > 0) speed *= 1.75;
+  if (S.slowTimer > 0) speed *= 0.42;
+  if ((S.segment === 'ra_rv' || S.segment === 'la_lv') && isSystole()) speed *= 0.65; // 房室瓣收縮期關閉，血流變慢
+  S.waitingGate = false;
+  if (seg.gate && !isSystole() && S.u > 0.72) {
+    // 舒張期在閘門前減速等待，收縮期瓣膜打開才通過
+    speed *= Math.max(0.06, (1 - S.u) / 0.28);
+    if (S.u >= 0.982) { speed = 0; S.waitingGate = true; }
+  }
+  S.prevU = S.u;
+  S.u += speed * dt / seg.length;
+  if (seg.gate && !isSystole()) S.u = Math.min(S.u, 0.985);
+
+  // 斑塊判定
+  if (S.segment === 'aorta' && S.plaqueActive && !S.plaquePassed && S.prevU < 0.55 && S.u >= 0.55) {
+    S.plaquePassed = true;
+    if (S.boostTimer > 0) {
+      addScore(60, '衝刺穿過斑塊窄管，沒有被卡住');
+    } else {
+      S.slowTimer = Math.max(S.slowTimer, 1.6);
+      S.combo = 0;
+      sfx.rebound();
+      showToast('被斑塊窄管卡住減速<small>下次在收縮期衝刺通過</small>', 'bad', 1800);
+    }
+  }
+
+  // 交換段漸進改變攜帶量
+  if (seg.exchange) {
+    const from = S.exchangeFrom || { o2:S.o2, co2:S.co2 };
+    const target = exchangeTargets(seg.exchange);
+    const t = THREE.MathUtils.clamp(S.u, 0, 1);
+    S.o2 = Math.round(THREE.MathUtils.lerp(from.o2, target.o2, t));
+    S.co2 = Math.round(THREE.MathUtils.lerp(from.co2, target.co2, t));
+  }
+
+  updateAutoplay();
+  if (S.u >= 1) advanceSegment();
+}
+
+/* ============ 相機：挑戰追尾 / 導覽軌道 ============ */
+const camTarget = new THREE.Vector3(0, 1.2, 0);
+const orbit = { target:new THREE.Vector3(0, 1.2, 0), theta:0.15, phi:1.18, radius:18 };
+let orbitFly = null;
+const SPOTS = {
+  heart:{ name:'心臟與瓣膜', target:P.heartShell, radius:9.5, theta:0.25, phi:1.15,
+    body:'<p>心臟是雙幫浦：右心把減氧血打去肺（肺循環），左心把充氧血打去全身（體循環），兩邊串成 8 字形雙循環。</p><p>四個瓣膜決定血流單向：<b>三尖瓣、二尖瓣</b>（房室瓣）在舒張期打開讓心室充血；<b>肺動脈瓣、主動脈瓣</b>（半月瓣）在收縮期打開讓血液射出。遊戲裡的節奏閘門就是這個時機。</p>',
+    simplify:'遊戲簡化：CO₂ 在血液中主要以碳酸氫根離子運輸，不是全由紅血球攜帶；小腸吸收的養分血液會先經肝門靜脈到肝臟處理，再匯入下腔靜脈，遊戲中省略肝臟這一站。' },
+  alveoli:{ name:'肺泡', target:P.alveoli, radius:6.5, theta:0.3, phi:1.2,
+    body:'<p>肺泡壁只有一層細胞，表面密布微血管。血液流經時，氧氣依濃度梯度擴散進紅血球與血紅素結合，二氧化碳則擴散出去隨呼氣排出。</p><p>注意顏色：進入肺泡的<b>肺動脈是減氧血（藍紫）</b>，離開的<b>肺靜脈是充氧血（紅）</b>——血管名稱看的是血流方向（離心／回心），不是含氧量。</p>',
+    simplify:'遊戲簡化：CO₂ 主要以碳酸氫根形式溶在血漿運輸，紅血球直接攜帶的只是一部分；遊戲把 CO₂ 畫成灰藍小球方便觀察。' },
+  brain:{ name:'大腦', target:P.brain, radius:6.5, theta:0.2, phi:1.15,
+    body:'<p>大腦只佔體重約 2%，卻消耗全身約 20% 的氧氣，而且幾乎不能儲存能量，所以缺氧幾分鐘就會受損——遊戲裡大腦氧量下降最快、任務一還要求不低於 40%。</p><p>血液由頸動脈送上大腦，卸氧後經上腔靜脈回右心房。</p>',
+    simplify:'遊戲簡化：腦部血流有自動調節與血腦屏障，氧量燈號只是把「供需平衡」變成看得見的數字。' },
+  muscle:{ name:'骨骼肌', target:P.muscle, radius:6.5, theta:0.35, phi:1.2,
+    body:'<p>運動時肌肉大量消耗氧氣與葡萄糖產生 ATP，同時產生更多 CO₂；心率上升、血流加速就是為了趕上需求——任務三把心率拉到 150 BPM 模擬全力衝刺。</p><p>肌肉微血管卸氧最徹底，紅血球幾乎把 4 顆 O₂ 全交出去，再把 CO₂ 帶回肺。</p>',
+    simplify:'遊戲簡化：肌肉還有肌紅蛋白儲氧、無氧呼吸等機制，遊戲只呈現氧氣配送與 CO₂ 回收的主線。' },
+  villi:{ name:'小腸絨毛', target:P.villi, radius:6.5, theta:-0.25, phi:1.2,
+    body:'<p>小腸絨毛大幅增加吸收表面積，絨毛內的微血管把葡萄糖、胺基酸等養分帶走，同時也需要氧氣供應吸收工作。</p><p>飯後血流會優先分配到消化道，這就是任務二「飯後吸收」的背景。</p>',
+    simplify:'遊戲簡化：小腸血液實際上先經肝門靜脈到肝臟（養分加工、解毒），再由肝靜脈匯入下腔靜脈回心；遊戲省略肝臟，直接回右心房。' }
+};
+function flyToSpot(key) {
+  const s = SPOTS[key];
+  if (!s) return;
+  orbitFly = {
+    t:0, dur:1.25,
+    fromTarget:orbit.target.clone(), toTarget:V3(s.target),
+    fromTheta:orbit.theta, toTheta:s.theta,
+    fromPhi:orbit.phi, toPhi:s.phi,
+    fromRadius:orbit.radius, toRadius:s.radius
+  };
+  ui.infoTitle.textContent = s.name;
+  ui.infoBody.innerHTML = s.body + '<p class="simplify">' + s.simplify + '</p>';
+  ui.infoCard.classList.add('show');
+}
+function updateCamera(dt, time) {
+  if (S.mode === 'tour') {
+    if (orbitFly) {
+      orbitFly.t += dt / orbitFly.dur;
+      const k = orbitFly.t >= 1 ? 1 : 1 - Math.pow(1 - orbitFly.t, 3);
+      orbit.target.lerpVectors(orbitFly.fromTarget, orbitFly.toTarget, k);
+      orbit.theta = THREE.MathUtils.lerp(orbitFly.fromTheta, orbitFly.toTheta, k);
+      orbit.phi = THREE.MathUtils.lerp(orbitFly.fromPhi, orbitFly.toPhi, k);
+      orbit.radius = THREE.MathUtils.lerp(orbitFly.fromRadius, orbitFly.toRadius, k);
+      if (orbitFly.t >= 1) orbitFly = null;
+    }
+    const sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+    camera.position.set(
+      orbit.target.x + orbit.radius * sp * Math.sin(orbit.theta),
+      orbit.target.y + orbit.radius * cp,
+      orbit.target.z + orbit.radius * sp * Math.cos(orbit.theta)
+    );
+    camera.lookAt(orbit.target);
+    return;
+  }
+  if (!S.started) { // 開場緩慢環繞全景
+    const a = time * 0.07;
+    camera.position.set(Math.sin(a) * 17, 4.2, Math.cos(a) * 17);
+    camera.lookAt(0, 1.2, 0);
+    return;
+  }
+  // 腔內追尾：相機沿紅血球走過的軌跡取後方點（在管腔中心線上），轉彎不穿壁
+  updateTrail();
+  const segNow = SEGMENTS[S.segment];
+  const backDist = segNow.exchange ? 1.75 : (['ra_rv','rv_pv','la_lv','lv_av'].includes(S.segment) ? 2.05 : 2.25);
+  trailPointAt(backDist, _v1);
+  // 略抬高視角看見紅血球盤面與前方瓣膜，但不超出管徑
+  _v1.y += Math.min(0.14, segNow.radius * 0.26);
+  const k = 1 - Math.exp(-dt * 9);
+  camera.position.lerp(_v1, k);
+  _v2.copy(rbcPos).addScaledVector(smoothTangent, 0.75);
+  camTarget.lerp(_v2, 1 - Math.exp(-dt * 10));
+  if (S.autoplay) {
+    // 每 28 秒緩慢拉遠看心臟全貌約 6 秒，再平滑切回腔內追尾
+    AUTO.camTimer = (AUTO.camTimer + dt) % 28;
+    const t = AUTO.camTimer;
+    const wideK = t < 19 ? 0 : t < 21.5 ? (t - 19) / 2.5 : t < 25.5 ? 1 : Math.max(0, 1 - (t - 25.5) / 2.5);
+    const smoothK = wideK * wideK * (3 - 2 * wideK);
+    if (smoothK > 0.001) {
+      camera.position.lerp(new THREE.Vector3(Math.sin(time * 0.12) * 6, 4.6, 16.5), smoothK * Math.min(1, dt * 2.2));
+      camTarget.lerp(new THREE.Vector3(0, 1.9, 0), smoothK * Math.min(1, dt * 2.2));
+    }
+  }
+  camera.lookAt(camTarget);
+}
+
+
+/* 紅血球軌跡（腔內相機沿路徑後退，避免轉彎穿壁） */
+const trail = []; // {pos, dist} dist 為累計路程
+let trailTotal = 0;
+function updateTrail() {
+  const last = trail[trail.length - 1];
+  if (!last) { trail.push({ pos:rbcPos.clone(), dist:0 }); return; }
+  const d = last.pos.distanceTo(rbcPos);
+  if (d > 0.04) {
+    trailTotal += d;
+    trail.push({ pos:rbcPos.clone(), dist:trailTotal });
+    while (trail.length > 2 && trailTotal - trail[0].dist > 6) trail.shift();
+  }
+}
+function trailPointAt(back, out) {
+  const target = trailTotal - back;
+  if (trail.length < 2 || target <= trail[0].dist) {
+    // 軌跡不足（剛開始/跳段）：沿切線後退
+    out.copy(rbcPos).addScaledVector(smoothTangent, -back);
+    return out;
+  }
+  for (let i = trail.length - 1; i > 0; i--) {
+    if (trail[i - 1].dist <= target && target <= trail[i].dist) {
+      const span = trail[i].dist - trail[i - 1].dist || 1;
+      out.lerpVectors(trail[i - 1].pos, trail[i].pos, (target - trail[i - 1].dist) / span);
+      return out;
+    }
+  }
+  out.copy(trail[0].pos);
+  return out;
+}
+function resetTrail() { trail.length = 0; trailTotal = 0; }
+
+/* 導覽模式 pointer 拖曳 / 雙指縮放 / 滾輪 */
+const activePointers = new Map();
+let pinchDist = 0;
+renderer.domElement.addEventListener('pointerdown', e => {
+  activePointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!activePointers.has(e.pointerId) || S.mode !== 'tour') return;
+  const prev = activePointers.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  activePointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (activePointers.size === 1) {
+    orbitFly = null;
+    orbit.theta -= dx * 0.005;
+    orbit.phi = THREE.MathUtils.clamp(orbit.phi - dy * 0.005, 0.25, 2.6);
+  } else if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (pinchDist > 0) orbit.radius = THREE.MathUtils.clamp(orbit.radius * pinchDist / d, 4, 30);
+    pinchDist = d;
+  }
+});
+const endPointer = e => { activePointers.delete(e.pointerId); if (activePointers.size < 2) pinchDist = 0; };
+renderer.domElement.addEventListener('pointerup', endPointer);
+renderer.domElement.addEventListener('pointercancel', endPointer);
+renderer.domElement.addEventListener('wheel', e => {
+  if (S.mode !== 'tour') return;
+  e.preventDefault();
+  orbit.radius = THREE.MathUtils.clamp(orbit.radius * (1 + Math.sign(e.deltaY) * 0.09), 4, 30);
+}, { passive:false });
+
+/* ============ HUD / minimap / 節奏環 ============ */
+function missionProgress() {
+  if (S.mission === 1) return { text:'大腦配送 ' + S.missionCount + ' / 2 次・大腦氧量 ' + Math.round(S.organs.brain) + '%（不可低於 40%）',
+    frac:S.missionCount / 2, timer:Math.max(0, Math.ceil(S.missionTimer)) + ' 秒' };
+  if (S.mission === 2) return { text:'已收集葡萄糖 ' + Math.min(S.missionGlucose, 3) + ' / 3 顆（去小腸絨毛）',
+    frac:Math.min(S.missionGlucose, 3) / 3, timer:'' };
+  return { text:'完成 ' + S.m3Rounds + ' / 2 輪（' + (S.m3Stage === 'muscle' ? '前往骨骼肌卸氧' : '回肺泡排碳') + '）・心率 ' + Math.round(S.bpm) + ' BPM',
+    frac:(S.m3Rounds + (S.m3Stage === 'alveoli' ? 0.5 : 0)) / 2, timer:'' };
+}
+function updateHUD() {
+  ui.bpm.textContent = Math.round(S.bpm);
+  ui.spo2.textContent = Math.min(99, Math.round(84 + S.o2 * 3.75));
+  ui.score.textContent = S.score;
+  ui.zone.textContent = SEGMENTS[S.segment].zone + (S.waitingGate ? '（等瓣膜開）' : '');
+  ui.combo.textContent = S.combo > 0 ? '連擊 ×' + S.combo + '（倍率 ×' + comboMult().toFixed(1) + '）' : '';
+  const m = MISSIONS[S.mission], prog = missionProgress();
+  ui.missionTitle.textContent = m.title;
+  ui.missionText.textContent = prog.text;
+  ui.missionTimer.textContent = prog.timer;
+  ui.missionBar.style.width = Math.round(prog.frac * 100) + '%';
+  ui.glucose.textContent = S.glucose;
+  ui.slots.forEach((el, i) => {
+    if (i < S.o2) { el.className = 'slot o2'; el.textContent = 'O₂'; }
+    else if (i < S.o2 + S.co2) { el.className = 'slot co2'; el.textContent = 'CO₂'; }
+    else { el.className = 'slot'; el.textContent = ''; }
+  });
+  for (const key of FC_ORDER) {
+    const lamp = $('lamp-' + key);
+    if (lamp) lamp.className = 'lamp ' + lampClass(S.organs[key]);
+    const fc = $('fc-' + key);
+    if (fc) {
+      fc.querySelector('.lamp').className = 'lamp ' + lampClass(S.organs[key]);
+      fc.querySelector('.ox b').textContent = Math.round(S.organs[key]);
+      fc.classList.toggle('sel', S.branch === key);
+    }
+  }
+  ui.branchBtns.forEach(btn => btn.classList.toggle('sel', S.branch === btn.dataset.branch));
+  // 岔路預告：進入左心室→主動脈段起顯示（接近岔路口前約 3 秒）
+  const showForecast = S.started && S.mode === 'challenge' &&
+    (S.segment === 'lv_av' || S.segment === 'aorta');
+  ui.forecast.classList.toggle('show', showForecast);
+  if (S.urgent) {
+    ui.urgent.textContent = '缺氧急件：' + ORGANS[S.urgent.organ].name + '紅燈，剩 ' + Math.ceil(S.urgent.timeLeft) + ' 秒送達雙倍分';
+    ui.urgent.classList.add('show');
+  } else ui.urgent.classList.remove('show');
+  ui.boost.classList.toggle('systole', isSystole() && S.started && S.mode === 'challenge');
+}
+
+const minimapCtx = $('minimap').getContext('2d');
+function drawMinimap() {
+  const c = minimapCtx, W = 336, H = 336;
+  c.clearRect(0, 0, W, H);
+  const mapX = x => (x + 11) / 22 * W;
+  const mapY = y => H - (y + 7.5) / 19.5 * H;
+  // 8 字雙循環示意：肺循環（左上圈）+ 體循環（大圈）
+  c.lineWidth = 5; c.lineCap = 'round';
+  c.strokeStyle = 'rgba(138,155,255,.75)';
+  c.beginPath(); c.ellipse(mapX(-4.4), mapY(2.6), 62, 34, -0.25, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = 'rgba(255,107,125,.75)';
+  c.beginPath(); c.ellipse(mapX(0.2), mapY(1.4), 118, 128, 0, 0, Math.PI * 2); c.stroke();
+  // 三岔路
+  const jx = mapX(P.junction[0]), jy = mapY(P.junction[1]);
+  c.strokeStyle = 'rgba(255,209,102,.8)'; c.lineWidth = 4;
+  for (const key of FC_ORDER) {
+    c.beginPath(); c.moveTo(jx, jy);
+    c.lineTo(mapX(ORGANS[key].center[0]), mapY(ORGANS[key].center[1])); c.stroke();
+  }
+  const dot = (x, y, r, fill, label) => {
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
+    c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.85)'; c.stroke();
+    if (label) { c.fillStyle = '#f5eef2'; c.font = 'bold 19px sans-serif'; c.textAlign = 'center'; c.fillText(label, x, y - r - 5); }
+  };
+  const lampColor = v => v < 35 ? '#ff4757' : v < 65 ? '#ffd166' : '#3ddc84';
+  dot(mapX(P.alveoli[0]), mapY(P.alveoli[1]), 13, '#f2a7bb', '肺');
+  for (const key of FC_ORDER) {
+    const ctr = ORGANS[key].center;
+    dot(mapX(ctr[0]), mapY(ctr[1]), 13, lampColor(S.organs[key]),
+      key === 'brain' ? '腦' : key === 'muscle' ? '肌' : '腸');
+  }
+  dot(mapX(-0.1), mapY(-0.25), 12, '#e62238', '心');
+  // 玩家發光點
+  const px = mapX(rbcPos.x), py = mapY(rbcPos.y);
+  const grad = c.createRadialGradient(px, py, 0, px, py, 22);
+  grad.addColorStop(0, 'rgba(255,255,255,.95)');
+  grad.addColorStop(0.35, 'rgba(255,209,102,.85)');
+  grad.addColorStop(1, 'rgba(255,209,102,0)');
+  c.beginPath(); c.arc(px, py, 22, 0, Math.PI * 2); c.fillStyle = grad; c.fill();
+  c.beginPath(); c.arc(px, py, 6, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
+}
+
+const rhythmCtx = $('rhythm').getContext('2d');
+function drawRhythm() {
+  const c = rhythmCtx, cx = 98, cy = 98, r = 88;
+  c.clearRect(0, 0, 196, 196);
+  c.lineWidth = 11; c.lineCap = 'round';
+  c.strokeStyle = 'rgba(255,255,255,.22)';
+  c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+  // 綠色判定區 = 收縮期 phase 0~0.35（從正上方順時針）
+  c.strokeStyle = isSystole() ? '#3ddc84' : 'rgba(61,220,132,.45)';
+  c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * 0.35); c.stroke();
+  const a = -Math.PI / 2 + Math.PI * 2 * S.phase;
+  c.beginPath();
+  c.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 10, 0, Math.PI * 2);
+  c.fillStyle = '#fff'; c.fill();
+  c.lineWidth = 3; c.strokeStyle = isSystole() ? '#3ddc84' : '#8a9bff'; c.stroke();
+}
+
+/* ============ 結算 / 重開 / 模式切換 ============ */
+function showSettlement() {
+  const avg = key => S.organAvgTime > 1 ? Math.round(S.organAvg[key] / S.organAvgTime) : Math.round(S.organs[key]);
+  const totalDeliveries = S.deliveries.brain + S.deliveries.muscle + S.deliveries.villi;
+  let comment;
+  if (S.allMissionsDone && S.score >= 2200) comment = '頂尖快遞員：雙循環跑得行雲流水，瓣膜時機與岔路判斷都精準，器官們表示非常滿意。';
+  else if (totalDeliveries >= 6) comment = '可靠的配送員：供氧穩定。下一步挑戰在收縮期連續 Perfect，把連擊倍率衝到 ×2.0。';
+  else if (totalDeliveries >= 3) comment = '漸入佳境：記得肺動脈是減氧血、肺靜脈是充氧血，先在肺泡裝滿再出發配送效率最高。';
+  else comment = '新手上路：先盯住節奏環綠區按衝刺，岔路預告出現時看燈號選最缺氧的器官。';
+  $('settleBody').innerHTML =
+    '<div class="settleRow"><span>總 ATP（分數）</span><b>' + S.score + '</b></div>' +
+    '<div class="settleRow"><span>最高連擊</span><b>×' + S.bestCombo + '</b></div>' +
+    '<div class="settleRow"><span>大腦平均供氧（配送 ' + S.deliveries.brain + ' 次）</span><b>' + avg('brain') + '%</b></div>' +
+    '<div class="settleRow"><span>骨骼肌平均供氧（配送 ' + S.deliveries.muscle + ' 次）</span><b>' + avg('muscle') + '%</b></div>' +
+    '<div class="settleRow"><span>小腸絨毛平均供氧（配送 ' + S.deliveries.villi + ' 次）</span><b>' + avg('villi') + '%</b></div>' +
+    '<div class="settleRow"><span>攜帶葡萄糖</span><b>' + S.glucose + ' 顆</b></div>' +
+    '<p style="margin-top:12px">' + comment + '</p>';
+  $('settleModal').classList.remove('hide');
+}
+function resetGame() {
+  Object.assign(S, {
+    elapsed:0, segment:'ra_rv', u:0, prevU:0, waitingGate:false,
+    o2:0, co2:4, glucose:0, score:0, combo:0, bestCombo:0,
+    boostTimer:0, slowTimer:0, branch:null,
+    organs:{ brain:72, muscle:68, villi:75 },
+    organAvg:{ brain:0, muscle:0, villi:0 }, organAvgTime:0,
+    deliveries:{ brain:0, muscle:0, villi:0 },
+    urgent:null, nextUrgentIn:32, allMissionsDone:false
+  });
+  startMission(1);
+  onEnterSegment('ra_rv');
+  plaqueGroup.visible = false;
+  smoothTangent.set(0, -1, 0);
+  resetTrail();
+  camera.position.set(-2.2, 2.6, 3.2);
+  camTarget.copy(V3(P.RA));
+}
+function setMode(mode) {
+  S.mode = mode;
+  activePointers.clear(); pinchDist = 0;
+  const tour = mode === 'tour';
+  ui.bottomBar.style.display = tour ? 'none' : '';
+  ui.tourPanel.classList.toggle('show', tour);
+  if (!tour) ui.infoCard.classList.remove('show');
+  $('btnMode').textContent = tour ? '挑戰模式' : '導覽模式';
+  $('btnMode').classList.toggle('on', tour);
+  scene.fog.density = tour ? 0.011 : 0.030;
+  for (const sm of shellMats) {
+    if (/Coronary|Heart_Shell_Aorta|PulmonaryTrunk|Heart_Shell_SVC|Heart_Shell_IVC|PulmonaryVein|Arch_|Sinus/.test(sm.name)) { if (sm.obj) sm.obj.visible = tour; continue; }
+    if (/Trabeculae|Papillary|Chordae|ModeratorBand|Sinus|Arch_|VenousValve/.test(sm.name)) continue;
+    sm.mat.opacity = sm.name.includes('Endocardium') ? (tour ? 0.16 : 0.13)
+      : sm.name.includes('Myocardium') ? (tour ? 0.14 : 0.09)
+      : (tour ? 0.38 : 0.12);
+  }
+  if (tour) {
+    orbit.target.set(0, 1.2, 0); orbit.theta = 0.15; orbit.phi = 1.18; orbit.radius = 18;
+    orbitFly = null;
+    showToast('導覽模式<small>移動已暫停，拖曳旋轉、雙指或滾輪縮放</small>', '', 2000);
+  } else {
+    showToast('挑戰模式<small>繼續配送！</small>', 'good', 1300);
+  }
+}
+
+/* ============ 事件綁定 ============ */
+$('btnStart').addEventListener('click', () => {
+  unlockAudio(); sfx.click();
+  $('startOverlay').classList.add('hide');
+  if (!S.started) {
+    S.started = true;
+    resetGame();
+    showToast('任務一・晨間專注<small>先去肺泡裝氧，再把 O₂ 送到大腦 2 次</small>', '', 2600);
+  }
+});
+$('btnHelp').addEventListener('click', () => { $('startOverlay').classList.remove('hide'); });
+$('btnMode').addEventListener('click', () => setMode(S.mode === 'tour' ? 'challenge' : 'tour'));
+$('btnAutoplay').addEventListener('click', () => { unlockAudio(); setAutoplay(!S.autoplay); });
+$('btnAutoStart').addEventListener('click', () => { unlockAudio(); setAutoplay(true); });
+// 放置中點畫面（canvas，非按鈕）或按任意鍵即接手，狀態連續不重置
+renderer.domElement.addEventListener('pointerdown', () => { if (S.autoplay) setAutoplay(false); });
+$('btnLabels').addEventListener('click', e => {
+  S.labelsOn = !S.labelsOn;
+  e.currentTarget.classList.toggle('on', S.labelsOn);
+});
+$('btnSound').addEventListener('click', e => {
+  S.soundOn = !S.soundOn;
+  if (S.autoplay) AUTO.prevSound = S.soundOn;
+  e.currentTarget.classList.toggle('on', S.soundOn);
+  if (S.soundOn) { unlockAudio(); sfx.click(); }
+});
+$('btnExercise').addEventListener('click', e => {
+  S.exercise = !S.exercise;
+  e.currentTarget.classList.toggle('on', S.exercise);
+  if (S.mission === 3 && S.started) showToast('任務三進行中<small>心率維持 150 BPM，運動模式暫不生效</small>', '', 1700);
+  else showToast(S.exercise ? '運動模式：心率 160 BPM<small>血流加速，器官耗氧也變快</small>' : '回到靜息心率 70 BPM', '', 1700);
+});
+$('btnResetView').addEventListener('click', () => {
+  if (S.mode === 'tour') {
+    orbitFly = { t:0, dur:1.0, fromTarget:orbit.target.clone(), toTarget:new THREE.Vector3(0, 1.2, 0),
+      fromTheta:orbit.theta, toTheta:0.15, fromPhi:orbit.phi, toPhi:1.18,
+      fromRadius:orbit.radius, toRadius:18 };
+    ui.infoCard.classList.remove('show');
+  } else {
+    resetTrail();
+    camera.position.copy(rbcPos).addScaledVector(smoothTangent, -2.2).add(new THREE.Vector3(0, 0.25, 0));
+    camTarget.copy(rbcPos);
+  }
+});
+$('btnSettle').addEventListener('click', showSettlement);
+$('btnContinue').addEventListener('click', () => $('settleModal').classList.add('hide'));
+$('btnRestart').addEventListener('click', () => {
+  $('settleModal').classList.add('hide');
+  S.started = true;
+  resetGame();
+  showToast('重新開始<small>任務一・晨間專注</small>', '', 1800);
+});
+$('btnCloseInfo').addEventListener('click', () => ui.infoCard.classList.remove('show'));
+ui.branchBtns.forEach(btn => btn.addEventListener('click', () => {
+  if (chooseBranch(btn.dataset.branch)) {
+    showToast('岔路鎖定：' + ORGANS[btn.dataset.branch].name, '', 1100);
+  }
+}));
+ui.boost.addEventListener('click', boost);
+document.querySelectorAll('#tourPanel [data-spot]').forEach(btn => {
+  btn.addEventListener('click', () => { unlockAudio(); sfx.click(); flyToSpot(btn.dataset.spot); });
+});
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (S.autoplay) { setAutoplay(false); return; } // 任意鍵接手
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); boost(); }
+  else if (k === 'arrowleft' || k === 'a') chooseBranch('brain');
+  else if (k === 'arrowup' || k === 'w') chooseBranch('muscle');
+  else if (k === 'arrowright' || k === 'd') chooseBranch('villi');
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============ 視覺同步 ============ */
+function heartPulse() {
+  // 收縮期脈動波形（0~1）
+  return S.phase < 0.35 ? Math.sin(Math.PI * S.phase / 0.35) : 0;
+}
+function updateVisuals(dt, time) {
+  const seg = SEGMENTS[S.segment];
+  seg.curve.getPointAt(THREE.MathUtils.clamp(S.u, 0, 1), rbcPos);
+  seg.curve.getTangentAt(THREE.MathUtils.clamp(S.u, 0, 1), rbcTangent);
+  smoothTangent.lerp(rbcTangent, Math.min(1, dt * 4)).normalize(); // tangent blending
+  rbcGroup.position.copy(rbcPos);
+  _v1.copy(rbcPos).add(smoothTangent);
+  rbcGroup.lookAt(_v1);
+  rbcMesh.rotation.z += dt * 1.6; // 紅血球翻滾
+  const bob = 1 + Math.sin(time * 6) * 0.03 + (S.boostTimer > 0 ? 0.10 : 0);
+  // 微血管交換段：管徑窄於紅血球，擠壓變形通過（教學亮點）
+  const squeezeTarget = seg.exchange ? 0.66 : 1;
+  rbcGroup.userData.squeeze = (rbcGroup.userData.squeeze ?? 1) +
+    (squeezeTarget - (rbcGroup.userData.squeeze ?? 1)) * Math.min(1, dt * 5);
+  const sqz = rbcGroup.userData.squeeze;
+  rbcGroup.scale.set(bob * sqz, bob * sqz, bob * (2 - sqz));
+  // 腔內前方微光跟隨
+  cellLight.position.copy(rbcPos).addScaledVector(smoothTangent, 0.9);
+  cellLight.intensity = 11 + heartPulse() * 7;
+  // 顏色依含氧量 lerp
+  rbcMat.color.copy(COL.rbcDeoxy).lerp(COL.rbcOxy, S.o2 / 4);
+  rbcMat.emissive.copy(rbcMat.color).multiplyScalar(0.35);
+  // 攜帶分子環繞
+  moleculeGroup.position.copy(rbcPos);
+  const spin = time * 2.2;
+  o2Balls.forEach((g, i) => {
+    g.visible = i < S.o2;
+    const a = spin + i * Math.PI / 2;
+    g.position.set(Math.cos(a) * 0.52, Math.sin(a * 1.3) * 0.24, Math.sin(a) * 0.52);
+    g.rotation.y = -a;
+  });
+  co2Balls.forEach((m, i) => {
+    m.visible = i < S.co2;
+    const a = -spin * 0.8 + i * Math.PI / 2 + 0.6;
+    m.position.set(Math.cos(a) * 0.60, Math.cos(a * 1.2) * 0.27, Math.sin(a) * 0.60);
+  });
+  glucoseHexes.forEach((m, i) => {
+    m.visible = i < Math.min(S.glucose, 6);
+    const a = spin * 0.55 + i * Math.PI / 3;
+    m.position.set(Math.cos(a) * 0.72, -0.38 + Math.sin(time * 3 + i) * 0.08, Math.sin(a) * 0.72);
+    m.rotation.set(Math.PI / 2.4, a, 0);
+  });
+  // 心殼脈動 + 血管脈動
+  const pulse = heartPulse();
+  for (const shell of shellObjects) shell.scale.setScalar(1 + pulse * 0.045);
+  heartGlow.intensity = 20 + pulse * 22;
+  for (const v of vesselMats) {
+    if (v.inner) { // 內壁：收縮期血壓推擠，壁面微亮
+      v.mat.emissiveIntensity = 0.30 + pulse * (v.oxy === true ? 0.42 : 0.24);
+      v.mat.opacity = (v.exchange ? 0.36 : 0.50) + pulse * 0.08;
+    } else {
+      v.mat.emissiveIntensity = 0.22 + pulse * (v.oxy === true ? 0.45 : 0.22);
+      v.mat.opacity = 0.20 + pulse * 0.07;
+    }
+  }
+  updateAmbientCells(Math.min(dt, 0.05));
+  if (plaqueGroup.visible) plaqueGroup.scale.setScalar(1 + Math.sin(time * 5) * 0.05);
+  // 流向箭頭沿血管移動（方向與流向一致）
+  for (const fa of flowArrows) {
+    const u = (time * 0.055 + fa.offset) % 1;
+    fa.seg.curve.getPointAt(u, fa.cone.position);
+    fa.seg.curve.getTangentAt(u, _v1);
+    fa.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _v1);
+  }
+  // 器官缺氧警示發光
+  for (const key of ['brain', 'muscle', 'villi']) {
+    const v = S.organs[key];
+    const alarm = v < 35 ? 0.55 + Math.sin(time * 7) * 0.35 : v < 65 ? 0.18 : 0;
+    for (const mesh of organMeshes[key] || []) {
+      if (mesh.material && mesh.material.emissive) {
+        mesh.material.emissive.setHex(v < 35 ? 0xff2233 : 0x8a5f00);
+        mesh.material.emissiveIntensity = Math.max(alarm, v < 65 ? 0.12 : 0.04);
+      }
+    }
+  }
+  updateValves(dt);
+}
+
+/* ============ 主迴圈（dt 上限防暴衝；timeScale 子步進供自動化驗證） ============ */
+let lastNow = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min((now - lastNow) / 1000, 0.05);
+  lastNow = now;
+  const overlayPaused = !$('settleModal').classList.contains('hide') ||
+    (S.started && !$('startOverlay').classList.contains('hide'));
+  let remain = overlayPaused ? 0 : rawDt * S.timeScale;
+  let guard = 0;
+  while (remain > 0 && guard < 240) {
+    const step = Math.min(remain, 0.05);
+    stepGame(step);
+    remain -= step;
+    guard += 1;
+  }
+  const time = now / 1000;
+  updateVisuals(Math.min(rawDt * Math.max(S.timeScale, 1), 0.1), time);
+  updateCamera(rawDt, time);
+  updateLabels();
+  updateHUD();
+  drawMinimap();
+  drawRhythm();
+  renderer.render(scene, camera);
+}
+onEnterSegment('ra_rv');
+requestAnimationFrame(animate);
+
+/* ============ 測試掛鉤（無害保留） ============ */
+const gameState = {};
+Object.defineProperties(gameState, {
+  segment:{ enumerable:true, get:() => S.segment },
+  u:{ enumerable:true, get:() => S.u },
+  o2:{ enumerable:true, get:() => S.o2 },
+  co2:{ enumerable:true, get:() => S.co2 },
+  glucose:{ enumerable:true, get:() => S.glucose },
+  score:{ enumerable:true, get:() => S.score },
+  combo:{ enumerable:true, get:() => S.combo },
+  mission:{ enumerable:true, get:() => S.mission },
+  branch:{ enumerable:true, get:() => S.branch },
+  organs:{ enumerable:true, get:() => ({ brain:S.organs.brain, muscle:S.organs.muscle, villi:S.organs.villi }) },
+  phase:{ enumerable:true, get:() => S.phase },
+  bpm:{ enumerable:true, get:() => S.bpm },
+  mode:{ enumerable:true, get:() => S.mode },
+  started:{ enumerable:true, get:() => S.started },
+  waitingGate:{ enumerable:true, get:() => S.waitingGate },
+  modelStatus:{ enumerable:true, get:() => S.modelStatus },
+  autoplay:{ enumerable:true, get:() => S.autoplay },
+  elapsed:{ enumerable:true, get:() => S.elapsed },
+  auto:{ enumerable:true, get:() => ({ loops:AUTO.loops, routes:{ ...AUTO.routes },
+    perfects:AUTO.perfects, goods:AUTO.goods }) }
+});
+window.__game = {
+  state:gameState,
+  chooseBranch,
+  boost,
+  setTimeScale:x => { S.timeScale = Math.max(0.01, Math.min(Number(x) || 1, 60)); return S.timeScale; },
+  jumpTo,
+  start:() => { if (!S.started) $('btnStart').click(); },
+  setMode,
+  setAutoplay
+};
+window.__gameReady = true;
+clearTimeout(window.__gameWatchdog);
+document.getElementById('cdnError').classList.add('hide');
+</script>
+</body>
+</html>
