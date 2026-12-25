@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>折紙一刀剪定理｜直骨架互動</title>
+<meta name="description" content="先折疊、再一刀直線剪出圖形：正五邊形、角平分線、直骨架、壓平條件與五角星的互動示範。">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%}
+  body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:#f4f1e8;color:#1d3557;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  header{padding:8px 14px 4px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  header h1{font-size:19px;margin:0;letter-spacing:.02em}
+  header p{margin:0;font-size:13px;color:#5a6b7d}
+  nav{display:flex;gap:6px;padding:6px 10px;overflow-x:auto;scrollbar-width:none;flex:none}
+  nav::-webkit-scrollbar{display:none}
+  nav button{flex:none;border:1.5px solid #1d3557;background:#fffdf6;color:#1d3557;border-radius:999px;padding:8px 13px;font-size:14px;font-weight:600;cursor:pointer;min-height:40px}
+  nav button.on{background:#1d3557;color:#fff8ec}
+  #stage{flex:1;min-height:0;position:relative;margin:0 10px;background:#fffdf6;border:1.5px solid #d8d2c0;border-radius:14px;overflow:hidden}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  #panel{flex:none;padding:8px 12px calc(10px + env(safe-area-inset-bottom));max-width:980px;width:100%;margin:0 auto}
+  .ctl{display:none}
+  .ctl.on{display:block}
+  .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .row+.row{margin-top:6px}
+  button.act{border:1.5px solid #1d3557;background:#ffd98a;color:#1d3557;border-radius:10px;padding:9px 14px;font-size:15px;font-weight:700;cursor:pointer;min-height:44px}
+  button.act:disabled{opacity:.38;cursor:not-allowed}
+  button.ghost{background:#fffdf6}
+  button.seg{background:#fffdf6}
+  button.seg.on{background:#1d3557;color:#fff8ec}
+  label.sl{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;flex:1;min-width:210px}
+  input[type=range]{flex:1;height:36px;accent-color:#e9a13b;min-width:110px}
+  #readout{font-size:14.5px;line-height:1.45;margin-top:6px;min-height:21px}
+  #readout b{color:#b3541e}
+  #readout .ok{color:#1e7d54;font-weight:700}
+  #readout .bad{color:#c0392b;font-weight:700}
+  .hint{font-size:13px;color:#5a6b7d;margin-top:2px;line-height:1.4}
+  #theorem{font-size:15px;line-height:1.65;max-height:34dvh;overflow-y:auto;padding-right:4px}
+  #theorem p{margin:0 0 8px}
+  #selftest{position:absolute;left:8px;top:8px;background:rgba(255,255,255,.95);border:1px solid #999;border-radius:8px;padding:8px 10px;font:12px/1.5 monospace;white-space:pre-wrap;display:none;z-index:5;max-width:92%}
+  @media (max-width:560px){
+    header h1{font-size:17px} header p{display:none}
+    #readout{font-size:13.5px} .hint{font-size:12.5px}
+    button.act{padding:9px 11px;font-size:14px}
+    nav{flex-wrap:wrap;overflow-x:visible}
+    nav button{padding:6px 9px;font-size:13px;min-height:36px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>折紙一刀剪定理</h1>
+  <p>先把紙折好，只剪一刀直線，展開就是目標圖形。以下每一步都可以自己操作驗證。</p>
+</header>
+<nav id="tabs" aria-label="模組"></nav>
+<div id="stage"><canvas id="cv"></canvas><div id="selftest"></div></div>
+<div id="panel">
+  <section class="ctl" data-tab="1">
+    <div class="row">
+      <button class="act" id="bFold">折疊</button>
+      <button class="act" id="bCut">剪一刀</button>
+      <button class="act ghost" id="bUnfold">展開</button>
+      <button class="act ghost" id="bReset1">重置</button>
+      <label class="sl">折疊進度<input type="range" id="sFold" min="0" max="100" value="0"></label>
+    </div>
+  </section>
+  <section class="ctl" data-tab="2">
+    <div class="row">
+      <button class="act seg on" id="bFlat">展開圖（拖頂點）</button>
+      <button class="act seg" id="bFolded">沿舊折痕折疊預覽</button>
+      <button class="act ghost" id="bRegular2">恢復正五邊形</button>
+      <button class="act ghost" id="bIrreg2">示範拖歪</button>
+    </div>
+  </section>
+  <section class="ctl" data-tab="3">
+    <div class="row">
+      <label class="sl">折線方向<input type="range" id="sBis" min="-38" max="52" step="0.1" value="-8"></label>
+      <button class="act" id="bBisector">轉到角平分線</button>
+    </div>
+  </section>
+  <section class="ctl" data-tab="4">
+    <div class="row">
+      <label class="sl">等距內縮 d<input type="range" id="sShrink" min="0" max="0.8" step="0.001" value="0"></label>
+      <button class="act ghost" id="bRegular4">正五邊形</button>
+      <button class="act ghost" id="bIrreg4">不規則五邊形</button>
+    </div>
+  </section>
+  <section class="ctl" data-tab="5">
+    <div class="row">
+      <label class="sl">第四條折痕方向<input type="range" id="sKawa" min="215" max="340" step="0.1" value="232"></label>
+      <button class="act" id="bPerp">轉到垂線</button>
+    </div>
+  </section>
+  <section class="ctl" data-tab="6">
+    <div class="row">
+      <label class="sl">剪刀斜剪角度<input type="range" id="sStar" min="0" max="42" step="0.1" value="20"></label>
+      <button class="act ghost" id="bStar0">正剪</button>
+      <button class="act" id="bStarClassic">經典五角星</button>
+    </div>
+  </section>
+  <section class="ctl" data-tab="7">
+    <div id="theorem">
+      <p><b>一刀剪定理（fold-and-one-cut theorem）</b>：只要圖案的邊界由有限條直線段組成，在理想紙張（無厚度、可任意精確折疊）下，就存在一種折疊方式，把所有邊疊到同一條直線上，再用一刀直線剪切完成。這個結論由 Erik Demaine、Martin Demaine 與 Anna Lubiw 等人證明。</p>
+      <p><b>折法從哪裡來</b>：直骨架記錄每一點到各邊的等距關係，給出主要折痕；每個分叉點再補一條垂直於目標邊的折痕，同時滿足壓平條件與對齊。角平分線則是讓相鄰兩邊互相重合的「鏡子」。</p>
+      <p><b>本頁的範圍</b>：這裡是原理示範——正五邊形與五角星的折疊、拖歪後舊折痕失效的原因、角平分線等距、凸五邊形的直骨架生成、壓平的隔一相加條件，都是即時真實計算。任意圖形的完整折法需要用直骨架加垂線系統求解，本頁沒有宣稱拖出任何形狀都能立刻算出完整折法。</p>
+    </div>
+  </section>
+  <div id="readout"></div>
+  <div class="hint" id="hint"></div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const D2R=Math.PI/180, R2D=180/Math.PI;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const pol=(r,deg)=>({x:r*Math.cos(deg*D2R),y:r*Math.sin(deg*D2R)});
+const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}), sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y});
+const mul=(a,k)=>({x:a.x*k,y:a.y*k});
+const dot=(a,b)=>a.x*b.x+a.y*b.y, cross=(a,b)=>a.x*b.y-a.y*b.x;
+const len=a=>Math.hypot(a.x,a.y);
+const unit=a=>{const l=len(a)||1;return{x:a.x/l,y:a.y/l}};
+const fmt=(v,n=2)=>v.toFixed(n);
+function distPtSeg(p,a,b){const ab=sub(b,a),t=clamp(dot(sub(p,a),ab)/(dot(ab,ab)||1),0,1);return len(sub(p,add(a,mul(ab,t))))}
+function angNorm(d){while(d>180)d-=360;while(d<=-180)d+=360;return d}
+
+/* ---------- 正五邊形與扇形折疊幾何 ---------- */
+const APO=Math.cos(36*D2R);                 // 邊心距 / 外接圓半徑
+const WEDGE_A=54;                            // 目標扇形下界角（度），上界 90
+const Vp=pol(1,90), Mp=pol(APO,54);          // 疊合後五邊的共同線段端點
+const boundaryPt=k=>pol(k%2?APO:1,90-36*k); // 交替：頂點、邊中點
+function foldAngle(phi){                     // 沿 10 道輻射折痕折疊後的方向角
+  let u=((phi-WEDGE_A)%360+360)%360, tri=u%72;
+  if(tri>36)tri=72-tri;
+  return WEDGE_A+tri;
+}
+function foldPoint(p){const r=len(p);if(r<1e-12)return{x:0,y:0};
+  return pol(r,foldAngle(Math.atan2(p.y,p.x)*R2D));}
+function regularPent(){return[0,1,2,3,4].map(i=>pol(1,90+72*i))}
+const IRREG=[{x:0.05,y:1.1},{x:-1.05,y:0.25},{x:-0.5,y:-0.95},{x:0.85,y:-0.75},{x:0.38,y:0.95}]; // 逆時針，含一條短邊
+let pent=regularPent();                      // 第 2、4 頁共用同一個五邊形
+function isConvexCCW(p){let s=0;for(let i=0;i<p.length;i++){const c=cross(sub(p[(i+1)%p.length],p[i]),sub(p[(i+2)%p.length],p[(i+1)%p.length]));if(Math.abs(c)<1e-9)return false;if(s===0)s=Math.sign(c);else if(Math.sign(c)!==s)return false}return s>0}
+function originInside(p){for(let i=0;i<p.length;i++){if(cross(sub(p[(i+1)%p.length],p[i]),sub({x:0,y:0},p[i]))<=0.01)return false}return true}
+
+/* 沿舊折痕折疊一條邊：先在折痕射線處切分，再逐段鏡射（精確） */
+function foldEdge(a,b){
+  const ts=[0,1];
+  for(let k=0;k<10;k++){const u=pol(1,90-36*k),d=cross(sub(b,a),u);
+    if(Math.abs(d)>1e-12){const t=cross(sub({x:0,y:0},a),u)/d;if(t>1e-9&&t<1-1e-9)ts.push(t)}}
+  ts.sort((x,y)=>x-y);
+  return ts.map(t=>foldPoint(add(a,mul(sub(b,a),t))));
+}
+function edgeDeviation(a,b){return Math.max(...foldEdge(a,b).map(p=>distPtSeg(p,Vp,Mp)))}
+
+/* ---------- 直骨架：凸多邊形等速內縮（波前）事件模擬 ---------- */
+function skeleton(poly){
+  let cur=poly.map((p,i)=>({pos:{...p},id:i}));
+  let edgeOrig=poly.map((_,i)=>i), d=0; const stages=[],events=[];
+  for(let guard=0;guard<12&&cur.length>2;guard++){
+    const n=cur.length, normals=[],dirs=[],lens=[];
+    for(let i=0;i<n;i++){const e=sub(cur[(i+1)%n].pos,cur[i].pos);lens.push(len(e));dirs.push(unit(e));normals.push({x:-dirs[i].y,y:dirs[i].x})}
+    const vel=cur.map((_,i)=>{const n1=normals[(i+n-1)%n],n2=normals[i],det=n1.x*n2.y-n1.y*n2.x;
+      return{x:(n2.y-n1.y)/det,y:(n1.x-n2.x)/det}});
+    let dmin=Infinity;const rates=[];
+    for(let i=0;i<n;i++){rates.push(dot(sub(vel[(i+1)%n],vel[i]),dirs[i]));
+      if(rates[i]<-1e-12)dmin=Math.min(dmin,lens[i]/-rates[i])}
+    if(!isFinite(dmin))break;
+    stages.push({d0:d,d1:d+dmin,verts:cur.map((v,i)=>({pos0:{...v.pos},vel:vel[i],id:v.id})),edgeOrig:[...edgeOrig]});
+    const next=cur.map((v,i)=>({pos:add(v.pos,mul(vel[i],dmin)),id:v.id}));
+    const collapsed=[];for(let i=0;i<n;i++)if(lens[i]+rates[i]*dmin<1e-7)collapsed.push(i);
+    d+=dmin;
+    const pts=collapsed.map(i=>mul(add(next[i].pos,next[(i+1)%n].pos),0.5));
+    events.push({d,pts,nBefore:n,final:n===3||collapsed.length>=n-1});
+    if(n===3||collapsed.length>=n-1){cur=[{pos:pts.reduce((s,p)=>add(s,p),{x:0,y:0}),id:-1}];
+      cur[0].pos=mul(cur[0].pos,1/pts.length);break}
+    const remove=new Set(collapsed.map(i=>(i+1)%n));
+    const keepEdge=edgeOrig.filter((_,i)=>!collapsed.includes(i));
+    cur=next.filter((_,i)=>!remove.has(i));edgeOrig=keepEdge;
+  }
+  return{stages,events,dFinal:d};
+}
+function offsetAt(skel,d){
+  const st=skel.stages.find(s=>d<=s.d1+1e-12)||skel.stages[skel.stages.length-1];
+  const t=clamp(d-st.d0,0,st.d1-st.d0);
+  return{stage:st,poly:st.verts.map(v=>add(v.pos0,mul(v.vel,t)))};
+}
+
+/* ---------- 狀態 ---------- */
+const TABS=["1 正五邊形一刀","2 拖歪就失效","3 角平分線","4 直骨架","5 壓平條件","6 五角星斜剪","7 一刀剪定理"];
+const HINTS={
+ 1:"10 道折痕把紙分成 10 個 36° 扇形。折好後五條金邊疊在同一條線段上，一刀就同時剪到五邊。",
+ 2:"拖動任一頂點（保持凸五邊形），再看沿舊折痕折疊的預覽：邊偏離刀線多少，紅色就是剪不到的位置。",
+ 3:"折痕像一面鏡子。拖動折線上的圓點、旋轉折線方向，看兩段垂線距離何時相等。",
+ 4:"五邊以相同速度向內平移（不是縮放）。頂點的軌跡長成綠色直骨架；拖頂點可即時重算。",
+ 5:"分叉點周圍每跨一條折痕紙就翻面一次。隔一相加的兩組角度都等於 180°，紙才壓得平。",
+ 6:"折線完全不變，只改變剪刀角度：正剪得正五邊形，斜剪讓邊中點處凹進去，變成五角星。",
+ 7:"結論與適用範圍。"};
+let tab=1;
+const m1={t:0,cut:false,flash:0};
+const m2={view:"flat"};
+const m3={ang:-8,s:0.85};
+const m4={d:0};
+const m5={theta:232};
+const m6={alpha:20};
+const anims={};
+function animate(key,from,to,dur,apply){anims[key]={from,to,t0:performance.now(),dur,apply}}
+const cv=$("cv"),ctx=cv.getContext("2d");
+let W=0,H=0,view={cx:0,cy:0,s:100},viewL=null,viewR=null;
+function resize(){const r=cv.parentElement.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+  W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener("resize",resize);
+function setView(ox=0,oy=0,span=2.6){const s=Math.min(W,H)/span;view={cx:W/2-ox*s,cy:H/2+oy*s,s,ox,oy};return view}
+const leftEdge=v=>v.ox-(W/2)/v.s+0.05;
+const X=(v,p)=>v.cx+p.x*v.s, Y=(v,p)=>v.cy-p.y*v.s;
+function line(v,a,b,color,w=2,dash){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.setLineDash(dash||[]);
+  ctx.beginPath();ctx.moveTo(X(v,a),Y(v,a));ctx.lineTo(X(v,b),Y(v,b));ctx.stroke();ctx.setLineDash([])}
+function polyPath(v,pts,close=true){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(X(v,p),Y(v,p)):ctx.moveTo(X(v,p),Y(v,p)));if(close)ctx.closePath()}
+function fillPoly(v,pts,color,alpha=1){ctx.globalAlpha=alpha;polyPath(v,pts);ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1}
+function strokePoly(v,pts,color,w=2.5){polyPath(v,pts);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineJoin="round";ctx.stroke()}
+function disc(v,p,r,color,stroke){ctx.beginPath();ctx.arc(X(v,p),Y(v,p),r,0,7);ctx.fillStyle=color;ctx.fill();
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function label(v,p,text,color="#1d3557",align="center",size=13.5){
+  ctx.font=`600 ${size}px "Noto Sans TC",sans-serif`;const w=ctx.measureText(text).width;
+  let x=X(v,p);if(align==="left")x+=w/2;if(align==="right")x-=w/2;
+  ctx.fillStyle="rgba(255,253,246,.88)";ctx.beginPath();ctx.roundRect(x-w/2-5,Y(v,p)-11,w+10,22,6);ctx.fill();
+  ctx.fillStyle=color;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(text,x,Y(v,p)+0.5)}
+function readout(html){const el=$("readout");if(el.innerHTML!==html)el.innerHTML=html}
+
+/* ---------- 模組 1：正五邊形折疊一刀 ---------- */
+function sectorPoint(k,p,t){ // 扇形 k 的點在折疊進度 t 的位置
+  const phi=Math.atan2(p.y,p.x)*R2D,r=len(p);if(r<1e-9)return{x:0,y:0};
+  const dist=Math.min(k,10-k),pk=clamp(t*1.7-dist*0.14,0,1);
+  const e=pk*pk*(3-2*pk);
+  return pol(r,phi+angNorm(foldAngle(phi)-phi)*e);
+}
+function draw1(){
+  const v=setView(lerp(0,0.14,m1.t),lerp(0,0.3,m1.t),lerp(2.6,2.0,m1.t)),O={x:0,y:0};
+  // 紙面
+  fillPoly(v,[{x:-1.24,y:-1.24},{x:1.24,y:-1.24},{x:1.24,y:1.24},{x:-1.24,y:1.24}],"#fdf6e3");
+  strokePoly(v,[{x:-1.24,y:-1.24},{x:1.24,y:-1.24},{x:1.24,y:1.24},{x:-1.24,y:1.24}],"#d8d2c0",1.5);
+  if(m1.cut&&m1.t<0.02){ // 展開完成：餘紙的洞 + 剪下的五邊形
+    ctx.beginPath();polyPath(v,[{x:-1.24,y:-1.24},{x:1.24,y:-1.24},{x:1.24,y:1.24},{x:-1.24,y:1.24}]);
+    polyPath(v,regularPent());ctx.fillStyle="#f3ead2";ctx.fill("evenodd");
+    const piece=regularPent().map(p=>add(p,{x:0.09,y:-0.07}));
+    fillPoly(v,piece,"#ffd98a");strokePoly(v,piece,"#b3541e",3.5);
+    label(v,{x:0.09,y:-0.07},"剪下的正五邊形","#b3541e","center",15);
+    label(v,{x:-0.92,y:1.08},"餘紙只剩一個五邊形洞","#5a6b7d");
+  }else{
+    for(let k=9;k>=0;k--){
+      const a=boundaryPt(k),b=boundaryPt(k+1);
+      const tri=[O,sectorPoint(k,a,m1.t),sectorPoint(k,b,m1.t)];
+      fillPoly(v,tri,k%2?"#a8d8ea":"#ffd98a",0.92);
+      strokePoly(v,tri,"rgba(29,53,87,.45)",1.2);
+      line(v,tri[1],tri[2],"#e9a13b",5); // 金邊（半邊）
+    }
+    disc(v,O,4,"#1d3557");
+    if(m1.t>0.9){line(v,Vp,Mp,m1.flash>0?"#c0392b":"#1d3557",3,[7,5]);
+      label(v,add(mul(add(Vp,Mp),0.5),{x:0.34,y:0.1}),"五邊疊合的刀線","#1d3557","left")}
+    else if(m1.t<0.05)label(v,{x:0,y:-1.13},"金色：正五邊形的五條邊（每邊被邊中點折痕分成兩半）","#8a5a12");
+  }
+  if(m1.flash>0)m1.flash-=0.02;
+  const err=Math.max(...Array.from({length:10},(_,k)=>distPtSeg(foldPoint(boundaryPt(k)),Vp,Mp)));
+  let msg;
+  if(m1.cut&&m1.t<0.02)msg=`<span class="ok">展開完成</span>：一刀同時剪到疊合的五邊，展開就是完整正五邊形。`;
+  else if(m1.cut)msg=`已剪下，按「展開」看結果。`;
+  else if(m1.t>0.98)msg=`<span class="ok">五邊已疊合</span>（疊合誤差 ${err.toExponential(0)}），現在可以剪一刀。`;
+  else if(m1.t>0.02)msg=`折疊中……每個扇形沿折痕翻面，正面（黃）與背面（藍）交替疊上。`;
+  else msg=`正五邊形五邊方向各不相同，卻能靠 10 道折痕疊到同一條線。先按「折疊」。`;
+  readout(msg);
+  $("bCut").disabled=m1.t<0.98||m1.cut;
+  if(document.activeElement!==$("sFold"))$("sFold").value=Math.round(m1.t*100);
+}
+
+/* ---------- 模組 2：拖歪失效 ---------- */
+function draw2(){
+  const v=m2.view==="flat"?setView(0,0,2.6):setView(0.32,0.42,2.15),O={x:0,y:0};
+  const devs=pent.map((p,i)=>edgeDeviation(p,pent[(i+1)%5]));
+  const maxDev=Math.max(...devs);
+  if(m2.view==="flat"){
+    for(let k=0;k<10;k++)line(v,O,pol(1.22,90-36*k),"rgba(58,123,213,.5)",1.4,[5,4]);
+    fillPoly(v,pent,"#ffd98a",0.55);strokePoly(v,pent,"#b3541e",3.5);
+    pent.forEach((p,i)=>{disc(v,p,11,"#fffdf6","#b3541e");label(v,p,String(i+1),"#b3541e","center",12)});
+    disc(v,O,4,"#1d3557");label(v,{x:0,y:-1.16},"拖動編號頂點改變形狀；藍色虛線是原來的 10 道折痕","#3a5a80");
+  }else{
+    const tri=[O,Vp,Mp];fillPoly(v,tri,"#eef3f8");strokePoly(v,tri,"rgba(29,53,87,.4)",1.5);
+    line(v,Vp,Mp,"#1d3557",3,[7,5]);
+    label(v,add(mul(add(Vp,Mp),0.5),{x:0.3,y:0.12}),"刀線","#1d3557","left");
+    pent.forEach((p,i)=>{
+      const pts=foldEdge(p,pent[(i+1)%5]);
+      const bad=devs[i]>0.02;
+      ctx.beginPath();pts.forEach((q,j)=>j?ctx.lineTo(X(v,q),Y(v,q)):ctx.moveTo(X(v,q),Y(v,q)));
+      ctx.strokeStyle=bad?"#d64545":"#1e7d54";ctx.lineWidth=4;ctx.lineJoin="round";ctx.stroke();
+      label(v,{x:leftEdge(v),y:0.92-i*0.17},`邊${i+1} 偏離 ${fmt(devs[i],3)}`,bad?"#c0392b":"#1e7d54","left",13);
+    });
+    disc(v,O,4,"#1d3557");
+    label(v,{x:leftEdge(v),y:1.12},"各邊偏離刀線的量","#5a6b7d","left",13);
+  }
+  readout(maxDev<=0.02
+    ?`<span class="ok">五邊全部對齊刀線</span>（最大偏離 ${fmt(maxDev,3)}）。這正是正五邊形的對稱性在幫忙。`
+    :`<span class="bad">舊折痕失效</span>：最大偏離 ${fmt(maxDev,3)}（單位＝外接圓半徑）。一刀剪下去，偏離的邊剪不到或剪過頭。需要重新找折痕——往後幾頁就是方法。`);
+}
+
+/* ---------- 模組 3：角平分線 ---------- */
+const M3V={x:-0.95,y:-0.05},M3A=52,M3B=-38,M3L=1.55;
+function m3geom(){
+  const uA=pol(1,M3A),uB=pol(1,M3B),uF=pol(1,m3.ang);
+  const P=add(M3V,mul(uF,m3.s));
+  const footA=add(M3V,mul(uA,dot(sub(P,M3V),uA)));
+  const footB=add(M3V,mul(uB,dot(sub(P,M3V),uB)));
+  return{uA,uB,uF,P,footA,footB,dA:len(sub(P,footA)),dB:len(sub(P,footB)),
+    angA:M3A-m3.ang,angB:m3.ang-M3B,bis:(M3A+M3B)/2};
+}
+function rightMark(v,foot,dirU,dirV,size=0.09){
+  const a=add(foot,mul(dirU,size)),b=add(a,mul(dirV,size)),c=add(foot,mul(dirV,size));
+  ctx.beginPath();[a,b,c].forEach((p,i)=>i?ctx.lineTo(X(v,p),Y(v,p)):ctx.moveTo(X(v,p),Y(v,p)));
+  ctx.strokeStyle="#5a6b7d";ctx.lineWidth=1.6;ctx.stroke();
+}
+function draw3(){
+  const v=setView(-0.12,0.02,2.9),g=m3geom();
+  const endA=add(M3V,mul(g.uA,M3L)),endB=add(M3V,mul(g.uB,M3L));
+  const arc=[M3V];for(let a=M3B;a<=M3A;a+=3)arc.push(add(M3V,mul(pol(1,a),M3L)));
+  fillPoly(v,arc,"#fdf6e3",0.9);
+  // 上邊經折線鏡射後的影像
+  const mirDir=pol(1,2*m3.ang-M3A),mirEnd=add(M3V,mul(mirDir,1.3));
+  const aligned=Math.abs(g.angA-g.angB)<0.6;
+  line(v,M3V,mirEnd,aligned?"#1e7d54":"#d64545",2.5,[6,5]);
+  if(g.angA>3)label(v,add(M3V,mul(mirDir,1.02)),aligned?"鏡射後與另一邊重合":"上邊鏡射後的位置",aligned?"#1e7d54":"#c0392b","center",12.5);
+  line(v,M3V,endA,"#b3541e",4);line(v,M3V,endB,"#b3541e",4);
+  line(v,M3V,add(M3V,mul(g.uF,1.85)),"#3a7bd5",3);
+  label(v,add(M3V,mul(pol(1,(M3A+m3.ang)/2),0.42)),`${fmt(g.angA,1)}°`,"#3a5a80");
+  label(v,add(M3V,mul(pol(1,(M3B+m3.ang)/2),0.42)),`${fmt(g.angB,1)}°`,"#3a5a80");
+  // 以 P 為圓心、半徑＝到上邊距離的圓
+  ctx.beginPath();ctx.arc(X(v,g.P),Y(v,g.P),g.dA*v.s,0,7);
+  ctx.strokeStyle=aligned?"#1e7d54":"rgba(214,69,69,.75)";ctx.lineWidth=2;ctx.stroke();
+  line(v,g.P,g.footA,"#1d3557",2,[4,3]);line(v,g.P,g.footB,"#1d3557",2,[4,3]);
+  rightMark(v,g.footA,g.uA,unit(sub(g.P,g.footA)));
+  rightMark(v,g.footB,g.uB,unit(sub(g.P,g.footB)));
+  label(v,mul(add(g.P,g.footA),0.5),fmt(g.dA,3),"#1d3557","center",12.5);
+  label(v,mul(add(g.P,g.footB),0.5),fmt(g.dB,3),"#1d3557","center",12.5);
+  disc(v,g.P,11,"#fffdf6","#3a7bd5");disc(v,M3V,5,"#1d3557");
+  label(v,add(g.P,{x:0,y:0.17}),"拖我","#3a5a80","center",12);
+  readout(aligned
+    ?`<span class="ok">兩夾角相等（各 ${fmt(g.angA,1)}°）</span>：折線是角平分線，線上任一點到兩邊的垂直距離相等（${fmt(g.dA,3)}＝${fmt(g.dB,3)}），圓同時切於兩邊。`
+    :`兩夾角 ${fmt(g.angA,1)}° 與 ${fmt(g.angB,1)}° 不相等，垂線距離 ${fmt(g.dA,3)} 與 ${fmt(g.dB,3)} 也不同，圓會穿過一邊。把折線轉到兩角相等試試。`);
+  if(document.activeElement!==$("sBis"))$("sBis").value=m3.ang;
+}
+
+/* ---------- 模組 4：直骨架 ---------- */
+function draw4(){
+  const v=setView(0,0,2.6);
+  const skel=skeleton(pent);
+  m4.d=clamp(m4.d,0,skel.dFinal);
+  const{stage,poly:inner}=offsetAt(skel,m4.d);
+  fillPoly(v,pent,"#fdf6e3");strokePoly(v,pent,"#b3541e",3.5);
+  // 未來骨架（淡）與已長出骨架（綠）
+  for(const pass of[0,1])for(const st of skel.stages)for(const vt of st.verts){
+    const a=vt.pos0,b=add(vt.pos0,mul(vt.vel,st.d1-st.d0));
+    if(pass===0)line(v,a,b,"rgba(42,157,111,.25)",2);
+    else if(m4.d>st.d0){const t=clamp((m4.d-st.d0)/(st.d1-st.d0),0,1);
+      line(v,a,add(vt.pos0,mul(vt.vel,(st.d1-st.d0)*t)),"#2a9d6f",3.5)}
+  }
+  for(const ev of skel.events)for(const p of ev.pts){
+    if(m4.d>=ev.d-1e-9)disc(v,p,6,"#2a9d6f","#fffdf6");
+    else disc(v,p,4,"rgba(42,157,111,.45)");
+  }
+  if(inner.length>2||m4.d<skel.dFinal-1e-9){fillPoly(v,inner,"#a8d8ea",0.5);strokePoly(v,inner,"#3a7bd5",3)}
+  pent.forEach((p,i)=>{disc(v,p,10,"#fffdf6","#b3541e");label(v,p,String(i+1),"#b3541e","center",11.5)});
+  // 驗證：內縮邊到對應原邊的距離恆等於 d
+  let err=0;stage.edgeOrig.forEach((oi,i)=>{
+    const a=pent[oi],b=pent[(oi+1)%5],n=unit({x:-(b.y-a.y),y:b.x-a.x});
+    err=Math.max(err,Math.abs(Math.abs(dot(sub(inner[i],a),n))-m4.d))});
+  const sl=$("sShrink");sl.max=skel.dFinal.toFixed(3);
+  if(document.activeElement!==sl)sl.value=m4.d;
+  const evDone=skel.events.filter(e=>m4.d>=e.d-1e-9&&!e.final).length;
+  readout(`d＝${fmt(m4.d,3)}／最大 ${fmt(skel.dFinal,3)}；${m4.d>=skel.dFinal-1e-9?"內縮至一點":`內縮後剩 ${inner.length} 邊`}，每邊到原邊距離都等於 d（誤差 ${err.toExponential(0)}）。`
+    +(evDone?`已越過 ${evDone} 個分叉點：短邊消失、兩角合成新角，骨架在此分叉。`:`把 d 拉大，看短邊消失、分叉點出現。`)
+    +(m4.d>=skel.dFinal-1e-9?` <span class="ok">內縮完成，綠線就是完整的直骨架。</span>`:""));
+}
+
+/* ---------- 模組 5：壓平條件（Kawasaki） ---------- */
+function kawaSectors(theta){
+  const rays=[0,110,200,theta].sort((a,b)=>a-b),secs=[];
+  for(let i=0;i<4;i++)secs.push(((rays[(i+1)%4]-rays[i])%360+360)%360);
+  return{rays,secs,sum1:secs[0]+secs[2],sum2:secs[1]+secs[3]};
+}
+function draw5(){
+  const v=setView(0,0.08,2.9),O={x:0,y:0},th=m5.theta;
+  const{rays,secs,sum1,sum2}=kawaSectors(th);
+  const diff=Math.abs(sum1-180),flat=diff<0.6;
+  // 目標邊（水平）與第四折痕的延長線
+  line(v,{x:-0.62,y:0.95},{x:0.62,y:0.95},"#e9a13b",6);
+  label(v,{x:0,y:1.12},"目標邊（水平）","#8a5a12");
+  const ext=pol(1,th+180),hitY=0.95;
+  if(Math.abs(ext.y)>0.05){const t=hitY/ext.y,hit={x:ext.x*t,y:hitY};
+    if(Math.abs(hit.x)<0.62){line(v,O,hit,"rgba(58,123,213,.55)",2,[5,4]);
+      if(flat)rightMark(v,hit,{x:1,y:0},{x:0,y:-1},0.1)}}
+  // 四個扇形（正反面交替）；未壓平時第 3 扇形翹起
+  const lift=clamp(diff/45,0,1)*0.1;
+  for(let i=0;i<4;i++){
+    const a0=rays[i],a1=rays[i]+secs[i],pts=[O];
+    for(let a=a0;a<=a1;a+=4)pts.push(pol(0.8,a));pts.push(pol(0.8,a1));
+    const lifted=i===2&&!flat;
+    const drawPts=lifted?pts.map(p=>add(p,{x:0.03,y:lift})):pts;
+    if(lifted)fillPoly(v,pts,"rgba(29,53,87,.18)");
+    fillPoly(v,drawPts,i%2?"#a8d8ea":"#ffd98a",0.95);
+    strokePoly(v,drawPts,"rgba(29,53,87,.5)",1.4);
+    const mid=pol(0.52,a0+secs[i]/2);
+    label(v,lifted?add(mid,{x:0.03,y:lift}):mid,`${i+1}：${fmt(secs[i],0)}°`,"#1d3557","center",13);
+  }
+  for(const r of[0,110,200])line(v,O,pol(0.92,r),"#1d3557",2.5);
+  line(v,O,pol(0.98,th),"#3a7bd5",4);
+  disc(v,pol(0.98,th),11,"#fffdf6","#3a7bd5");
+  label(v,add(pol(1.06,th),{x:0,y:-0.05}),"第四條折痕（可拖）","#3a5a80","center",12.5);
+  if(!flat){ // 與垂線方向的差角楔形
+    const pts=[O];const lo=Math.min(th,270),hi=Math.max(th,270);
+    for(let a=lo;a<=hi;a+=3)pts.push(pol(0.8,a));pts.push(pol(0.8,hi));
+    fillPoly(v,pts,"#d64545",0.28);
+    line(v,O,pol(0.92,270),"#d64545",2,[5,4]);
+  }
+  disc(v,O,5,"#1d3557");
+  label(v,{x:leftEdge(v),y:1.28},flat?"紙面壓平，正反面顏色一致":"紙面翹起：正反面對不上",flat?"#1e7d54":"#c0392b","left",14);
+  readout(`隔一相加：<b>1＋3＝${fmt(sum1,1)}°</b>，<b>2＋4＝${fmt(sum2,1)}°</b>。`
+    +(flat?`<span class="ok">兩組都等於 180°，壓平成功</span>——此時第四條折痕正好垂直於目標邊，一條垂線同時解決壓平與對齊。`
+          :`還差 ${fmt(diff,1)}°。把第四條折痕轉到垂直於目標邊（鉛直方向）試試。`));
+  if(document.activeElement!==$("sKawa"))$("sKawa").value=th;
+}
+
+/* ---------- 模組 6：五角星斜剪 ---------- */
+function starCut(alpha){ // 剪線過 V'、由原邊方向順時針斜 alpha 度，與 54° 射線交於 Q
+  const base=Math.atan2(Mp.y-Vp.y,Mp.x-Vp.x)*R2D,dir=pol(1,base-alpha),ray=pol(1,54);
+  const t=cross(Vp,ray)/cross(ray,dir);       // Vp + t*dir = s*ray 的解（取 t）
+  const Q=add(Vp,mul(dir,t));
+  return{Q,r2:len(Q),dir};
+}
+const ALPHA_CLASSIC=(()=>{let lo=0,hi=42;for(let i=0;i<60;i++){const mid=(lo+hi)/2;
+  if(starCut(mid).r2>1/Math.pow((1+Math.sqrt(5))/2,2))lo=mid;else hi=mid}return(lo+hi)/2})();
+function starPolygon(alpha){
+  const{r2}=starCut(alpha),pts=[];
+  for(let k=0;k<10;k++)pts.push(pol(k%2?r2:1,90-36*k));
+  return pts;
+}
+function draw6(){
+  const sR=Math.min(W/2,H)/2.35,sL=Math.min(W/2,H)/1.6;
+  viewL={cx:W*0.25-0.14*sL,cy:H/2+0.34*sL,s:sL};viewR={cx:W*0.75,cy:H/2,s:sR};
+  const O={x:0,y:0},{Q,r2,dir}=starCut(m6.alpha);
+  // 左：折疊後的扇形與剪線
+  fillPoly(viewL,[O,Vp,Mp],"#ffd98a",0.9);strokePoly(viewL,[O,Vp,Mp],"rgba(29,53,87,.5)",1.5);
+  line(viewL,Vp,Mp,"#e9a13b",4,[6,4]);
+  line(viewL,add(Vp,mul(dir,-0.12)),add(Q,mul(dir,0.16)),"#d64545",3.5);
+  disc(viewL,Vp,5,"#1d3557");disc(viewL,Q,6,"#d64545","#fffdf6");disc(viewL,O,4,"#1d3557");
+  label(viewL,{x:0.1,y:-0.62},"折疊後（同五條折線）","#5a6b7d","center",12.5);
+  label(viewL,add(Vp,{x:-0.05,y:0.03}),"剪刀","#c0392b","right",13);
+  label(viewL,add(Mp,{x:0.05,y:-0.1}),"原邊","#8a5a12","left",12);
+  // 右：鏡射展開的十邊形
+  const pts=starPolygon(m6.alpha);
+  fillPoly(viewR,pts,"#ffd98a",0.85);strokePoly(viewR,pts,"#b3541e",3.5);
+  pts.forEach((p,k)=>{if(k%2)disc(viewR,p,5,"#3a7bd5","#fffdf6")});
+  const name=m6.alpha<0.6?"正五邊形":(Math.abs(m6.alpha-ALPHA_CLASSIC)<1.2?"經典五角星":"五角星（凹角深淺隨角度變）");
+  label(viewR,{x:0,y:-1.22},`展開：${name}`,"#b3541e","center",14);
+  // 凹角內角
+  const c=pts[1],a1=angNorm(Math.atan2(pts[0].y-c.y,pts[0].x-c.x)*R2D),
+        a2=angNorm(Math.atan2(pts[2].y-c.y,pts[2].x-c.x)*R2D);
+  let interior=Math.abs(angNorm(a2-a1));if(r2<APO-1e-9)interior=360-interior;
+  readout(`斜剪角度 <b>${fmt(m6.alpha,1)}°</b>；凹點半徑 r＝${fmt(r2,3)}（正五邊形邊中點為 ${fmt(APO,3)}，經典五角星為 ${fmt(1/Math.pow((1+Math.sqrt(5))/2,2),3)}）；`
+    +(m6.alpha<0.6?`邊中點還在直邊上（平角 180°）。`:`凹點內角（反射角）約 ${fmt(interior,0)}°，越大凹得越深。`)
+    +`折線不變，只改剪刀角度。`);
+  if(document.activeElement!==$("sStar"))$("sStar").value=m6.alpha;
+}
+
+/* ---------- 模組 7：結論圖 ---------- */
+function draw7(){
+  const s=Math.min(W/3,H)/2.7;
+  const shapes=[{pts:regularPent(),t:"正五邊形"},{pts:starPolygon(ALPHA_CLASSIC),t:"五角星"},
+    {pts:[{x:-0.8,y:0.5},{x:-0.2,y:0.95},{x:0.55,y:0.7},{x:0.9,y:0.05},{x:0.45,y:-0.75},{x:-0.35,y:-0.9},{x:-0.9,y:-0.3}],t:"不規則多邊形"}];
+  shapes.forEach((sh,i)=>{const v={cx:W*(i+0.5)/3,cy:H/2-14,s};
+    fillPoly(v,sh.pts,"#ffd98a",0.85);strokePoly(v,sh.pts,"#b3541e",3);
+    label(v,{x:0,y:-1.25},sh.t,"#1d3557","center",13.5)});
+  readout(`邊界由有限條直線段組成的圖案，都存在折疊方案，一刀直線剪出。`);
+}
+const DRAW={1:draw1,2:draw2,3:draw3,4:draw4,5:draw5,6:draw6,7:draw7};
+function frame(now){
+  for(const k in anims){const a=anims[k],t=clamp((now-a.t0)/a.dur,0,1),e=t*t*(3-2*t);
+    a.apply(lerp(a.from,a.to,e));if(t>=1)delete anims[k]}
+  ctx.clearRect(0,0,W,H);ctx.fillStyle="#fffdf6";ctx.fillRect(0,0,W,H);
+  DRAW[tab]();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 介面與互動 ---------- */
+const tabsEl=$("tabs");
+TABS.forEach((t,i)=>{const b=document.createElement("button");b.textContent=t;
+  b.onclick=()=>setTab(i+1);tabsEl.appendChild(b)});
+function setTab(n){tab=n;
+  [...tabsEl.children].forEach((b,i)=>b.classList.toggle("on",i===n-1));
+  document.querySelectorAll(".ctl").forEach(el=>el.classList.toggle("on",+el.dataset.tab===n));
+  $("hint").textContent=HINTS[n];
+}
+$("bFold").onclick=()=>animate("fold",m1.t,1,1600,v=>m1.t=v);
+$("bUnfold").onclick=()=>animate("fold",m1.t,0,1600,v=>m1.t=v);
+$("bCut").onclick=()=>{if(m1.t>0.98){m1.cut=true;m1.flash=1}};
+$("bReset1").onclick=()=>{delete anims.fold;m1.t=0;m1.cut=false};
+$("sFold").oninput=e=>{delete anims.fold;m1.t=e.target.value/100};
+function setPent(p){pent=p.map(q=>({...q}));m4.d=clamp(m4.d,0,skeleton(pent).dFinal)}
+$("bFlat").onclick=()=>{m2.view="flat";$("bFlat").classList.add("on");$("bFolded").classList.remove("on")};
+$("bFolded").onclick=()=>{m2.view="folded";$("bFolded").classList.add("on");$("bFlat").classList.remove("on")};
+$("bRegular2").onclick=$("bRegular4").onclick=()=>setPent(regularPent());
+$("bIrreg2").onclick=$("bIrreg4").onclick=()=>setPent(IRREG);
+$("sBis").oninput=e=>{delete anims.bis;m3.ang=+e.target.value};
+$("bBisector").onclick=()=>animate("bis",m3.ang,(M3A+M3B)/2,700,v=>m3.ang=v);
+$("sShrink").oninput=e=>m4.d=+e.target.value;
+$("sKawa").oninput=e=>{delete anims.kawa;m5.theta=+e.target.value};
+$("bPerp").onclick=()=>animate("kawa",m5.theta,270,700,v=>m5.theta=v);
+$("sStar").oninput=e=>{delete anims.star;m6.alpha=+e.target.value};
+$("bStar0").onclick=()=>animate("star",m6.alpha,0,700,v=>m6.alpha=v);
+$("bStarClassic").onclick=()=>animate("star",m6.alpha,ALPHA_CLASSIC,700,v=>m6.alpha=v);
+
+let drag=null;
+function toMath(e,v){const r=cv.getBoundingClientRect();
+  return{x:(e.clientX-r.left-v.cx)/v.s,y:-(e.clientY-r.top-v.cy)/v.s}}
+cv.addEventListener("pointerdown",e=>{
+  const p=toMath(e,view);
+  if((tab===2&&m2.view==="flat")||tab===4){
+    const i=pent.findIndex(q=>len(sub(p,q))<0.22);if(i>=0)drag={kind:"vertex",i};
+  }else if(tab===3){const g=m3geom();if(len(sub(p,g.P))<0.24)drag={kind:"bisP"}}
+  else if(tab===5){if(len(sub(p,pol(0.98,m5.theta)))<0.26)drag={kind:"kawa"}}
+  if(drag)cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove",e=>{
+  if(!drag)return;const p=toMath(e,view);
+  if(drag.kind==="vertex"){
+    const cand=pent.map((q,i)=>i===drag.i?{x:clamp(p.x,-1.18,1.18),y:clamp(p.y,-1.18,1.18)}:q);
+    const edgesOk=cand.every((q,i)=>len(sub(cand[(i+1)%5],q))>0.28);
+    if(isConvexCCW(cand)&&originInside(cand)&&edgesOk)setPent(cand);
+  }else if(drag.kind==="bisP"){
+    m3.s=clamp(dot(sub(p,M3V),pol(1,m3.ang)),0.35,1.7);
+  }else if(drag.kind==="kawa"){
+    let th=Math.atan2(p.y,p.x)*R2D;if(th<0)th+=360;
+    m5.theta=clamp(th,215,340);delete anims.kawa;
+  }
+});
+const endDrag=()=>drag=null;
+cv.addEventListener("pointerup",endDrag);cv.addEventListener("pointercancel",endDrag);
+
+/* ---------- 自我驗證（?selftest=1） ---------- */
+function selfTest(){
+  const out=[];const chk=(name,cond,detail)=>out.push(`${cond?"PASS":"FAIL"} ${name} ${detail}`);
+  const err1=Math.max(...Array.from({length:10},(_,k)=>distPtSeg(foldPoint(boundaryPt(k)),Vp,Mp)));
+  chk("sector-fold",err1<1e-9,`maxDev=${err1.toExponential(2)}`);
+  const devReg=Math.max(...regularPent().map((p,i)=>edgeDeviation(p,regularPent()[(i+1)%5])));
+  const devIrr=IRREG.map((p,i)=>edgeDeviation(p,IRREG[(i+1)%5]));
+  chk("regular-align",devReg<1e-9,`maxDev=${devReg.toExponential(2)}`);
+  chk("irregular-deviate",Math.max(...devIrr)>0.05,`devs=${devIrr.map(d=>d.toFixed(3)).join(",")}`);
+  chk("irregular-convex",isConvexCCW(IRREG)&&originInside(IRREG),"");
+  const saveAng=m3.ang;m3.ang=(M3A+M3B)/2;const g1=m3geom();
+  chk("bisector-equal",Math.abs(g1.dA-g1.dB)<1e-12,`dA=${g1.dA.toFixed(6)} dB=${g1.dB.toFixed(6)}`);
+  m3.ang=-18;const g2=m3geom();
+  chk("nonbisector-unequal",Math.abs(g2.dA-g2.dB)>0.1,`dA=${g2.dA.toFixed(3)} dB=${g2.dB.toFixed(3)}`);
+  m3.ang=saveAng;
+  const skR=skeleton(regularPent());
+  chk("skeleton-regular",Math.abs(skR.dFinal-APO)<1e-9,`dFinal=${skR.dFinal.toFixed(6)} apothem=${APO.toFixed(6)}`);
+  const skI=skeleton(IRREG);
+  let offErr=0;for(const d of[0.05,0.15,0.25,0.35]){if(d>skI.dFinal)continue;
+    const{stage,poly:inner}=offsetAt(skI,d);
+    stage.edgeOrig.forEach((oi,i)=>{const a=IRREG[oi],b=IRREG[(oi+1)%5];
+      const n=unit({x:-(b.y-a.y),y:b.x-a.x});
+      offErr=Math.max(offErr,Math.abs(Math.abs(dot(sub(inner[i],a),n))-d))})}
+  chk("offset-distance",offErr<1e-9,`err=${offErr.toExponential(2)} dFinal=${skI.dFinal.toFixed(4)} events=${skI.events.map(e=>e.d.toFixed(3)).join(",")}`);
+  const k1=kawaSectors(270),k2=kawaSectors(232);
+  chk("kawasaki-270",Math.abs(k1.sum1-180)<1e-9&&Math.abs(k1.sum2-180)<1e-9,`sums=${k1.sum1},${k1.sum2}`);
+  chk("kawasaki-232",Math.abs(k2.sum1-180)>10,`sums=${k2.sum1},${k2.sum2}`);
+  const sc=starCut(ALPHA_CLASSIC),phi=(1+Math.sqrt(5))/2;
+  chk("star-classic",Math.abs(sc.r2-1/(phi*phi))<1e-9,`alpha=${ALPHA_CLASSIC.toFixed(3)} r2=${sc.r2.toFixed(6)}`);
+  chk("star-pentagon",Math.abs(starCut(0).r2-APO)<1e-9,`r2(0)=${starCut(0).r2.toFixed(6)}`);
+  const sp=starPolygon(ALPHA_CLASSIC);
+  chk("star-closure",sp.length===10&&Math.abs(len(sp[0])-1)<1e-12,`verts=${sp.length}`);
+  const el=$("selftest");el.style.display="block";el.textContent=out.join("\n");
+  console.log(out.join("\n"));
+}
+/* ---------- 初始化（含截圖驗證用參數） ---------- */
+const q=new URLSearchParams(location.search);
+if(q.get("preset")==="irregular")setPent(IRREG);
+if(q.get("view")==="folded")$("bFolded").onclick();
+if(q.has("fold"))m1.t=clamp(+q.get("fold"),0,1);
+if(q.has("cut"))m1.cut=true;
+if(q.has("d"))m4.d=+q.get("d");
+if(q.has("theta"))m5.theta=+q.get("theta");
+if(q.has("alpha"))m6.alpha=+q.get("alpha");
+if(q.has("ang"))m3.ang=+q.get("ang");
+resize();setTab(clamp(+q.get("tab")||1,1,7));
+if(q.has("selftest"))selfTest();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
