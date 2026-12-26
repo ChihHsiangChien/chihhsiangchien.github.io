@@ -1259,31 +1259,45 @@ new GLTFLoader().load('lumen.glb',
     setStatus('管腔模型載入失敗：程序化備援管腔（玩法照常）');
   });
 
-/* ============ 瓣膜（依合約位置/葉片數，扇形瓣葉嵌在環口） ============ */
+/* ============ 瓣膜（環嵌入管壁 + 瓣葉中央重疊密合） ============
+   舊版問題：瓣環半徑只有管腔 0.92 倍、懸空小圈；瓣葉幾何偏心、
+   關閉時中央與葉間留縫，看不出「擋住血流」。
+   新版：瓣環（annulus）半徑 = 該處管腔半徑，環體半嵌入管壁，
+   再加一段與管壁齊平的裙邊（skirt）封住環與壁的接縫——瓣膜看起來
+   是管壁的一部分；瓣葉扇形張角比均分角寬 18%、自由緣越過中心，
+   關閉時葉片彼此重疊、中央相接無縫；半月瓣葉腹朝下游鼓成瓣竇
+   口袋，房室瓣葉腹朝上游。開啟時葉片繞環緣鉸鏈朝下游貼壁。 */
 const valves = [];
 {
   const leafletMatBase = new THREE.MeshStandardMaterial({
-    color:0xf2d7c4, roughness:0.55, metalness:0.0, side:THREE.DoubleSide,
-    emissive:0x9a6650, emissiveIntensity:0.22, transparent:true
+    color:0xf0d3ba, roughness:0.5, metalness:0.0, side:THREE.DoubleSide,
+    emissive:0x8a5a44, emissiveIntensity:0.20, transparent:true
   });
   const ringMatBase = new THREE.MeshStandardMaterial({
-    color:0xc97a84, roughness:0.55, emissive:0x5e2430, emissiveIntensity:0.35, transparent:true
+    color:0xb45a68, roughness:0.6, emissive:0x4d1a24, emissiveIntensity:0.35, transparent:true
   });
-  function leafletGeometry(R, spanAngle) {
-    // 圓潤扇形瓣葉：自由緣是內凹弧（中央近瓣口中心、兩側退向瓣環），
-    // 無尖角；t=0 自由緣 → t=1 瓣環附著緣，微凹杯狀口袋。
-    const tSegs = 13, wSegs = 17;
-    const posArr = [], uvArr = [], idx = [];
+  const skirtMatBase = new THREE.MeshStandardMaterial({
+    color:0x7e1a2c, roughness:0.62, emissive:0x38060f, emissiveIntensity:0.4,
+    side:THREE.DoubleSide, transparent:true
+  });
+  function leafletGeometry(R, spanAngle, kind) {
+    // 扇形瓣葉（holder 局部座標：葉片自中心 q<0 越過中心，至 q=1.04R 嵌入管壁）
+    // t: 0 自由緣 → 1 瓣環附著緣；w: -1..1 葉寬方向
+    const tSegs = 16, wSegs = 20;
+    const posArr = [], colArr = [], idx = [];
+    const depth = (kind === 'semilunar' ? 0.24 : -0.18) * R; // 瓣竇口袋 / 房室瓣葉腹
     for (let i = 0; i <= tSegs; i++) {
       const t = i / tSegs;
+      const q = R * (-0.10 + 1.14 * Math.pow(t, 0.92)); // 自由緣越過中心 0.10R，中央重疊密合
       for (let j = 0; j <= wSegs; j++) {
         const w = j / wSegs * 2 - 1;
-        const a = w * spanAngle / 2 * (0.85 + 0.15 * t);
-        const rFree = R * (0.20 + 0.28 * w * w);
-        const r = rFree + (R * 0.99 - rFree) * Math.pow(t, 0.9);
-        const cup = -0.14 * R * Math.sin(Math.PI * t) * (1 - 0.55 * w * w) - 0.03 * R * t;
-        posArr.push(Math.cos(a) * r, Math.sin(a) * r, cup);
-        uvArr.push(t, j / wSegs);
+        const a = w * spanAngle / 2;
+        // 葉腹杯狀：中段最鼓、自由緣與附著緣收回環平面；葉緣略退（commissure）
+        const cup = depth * Math.sin(Math.PI * Math.min(t * 1.12, 1)) * (1 - 0.42 * w * w)
+          + 0.05 * R * w * w * (1 - t);
+        posArr.push(Math.cos(a) * q, Math.sin(a) * q, cup);
+        const shade = 0.82 + 0.18 * Math.sin(Math.PI * t); // 自由緣略深、葉腹亮
+        colArr.push(shade, shade * 0.96, shade * 0.94);
       }
     }
     for (let i = 0; i < tSegs; i++) for (let j = 0; j < wSegs; j++) {
@@ -1292,7 +1306,7 @@ const valves = [];
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     return geo;
@@ -1302,34 +1316,48 @@ const valves = [];
     const sArc = arcOfSegment(route, vc.segment, vc.t);
     const sm = sampleAt(route, sArc, { pos:new THREE.Vector3(), tan:new THREE.Vector3(),
                                        nor:new THREE.Vector3(), bin:new THREE.Vector3(), radius:2, segId:'' });
-    const R = sm.radius * 0.92;
+    const tubeR = sm.radius;
+    const R = tubeR; // 瓣環半徑 = 管腔半徑（不再是懸空小圈）
     const group = new THREE.Group();
     group.position.copy(sm.pos);
     // 局部座標：Z = 血流方向，X/Y = 瓣環平面
     const m = new THREE.Matrix4().makeBasis(sm.nor, sm.bin, sm.tan);
     group.quaternion.setFromRotationMatrix(m);
     const leafletMat = leafletMatBase.clone();
+    leafletMat.vertexColors = true;
     const ringMat = ringMatBase.clone();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, Math.max(0.05, R * 0.032), 10, 40), ringMat);
+    const skirtMat = skirtMatBase.clone();
+    // 瓣環：環體中心在管壁面上、半嵌入管壁，內緣形成環狀隆起
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(R * 0.995, Math.max(0.09, R * 0.055), 12, 56), ringMat);
     group.add(ring);
-    const span = Math.PI * 2 / vc.leaflets * 0.94;
-    const geo = leafletGeometry(R * 0.94, span);
+    // 裙邊：與管壁齊平的短筒（半徑略大於管腔、嵌入壁內），封住環與壁接縫，
+    // 上下游各延伸，瓣膜看起來長在管壁上
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(R * 1.015, R * 1.015, R * 0.34, 48, 1, true), skirtMat);
+    skirt.rotation.x = Math.PI / 2; // 筒軸對齊局部 Z（血流方向）
+    group.add(skirt);
+    // 瓣葉：張角比均分寬 18%，相鄰葉片重疊；鉸鏈在環緣
+    const span = Math.PI * 2 / vc.leaflets * 1.18;
+    const geo = leafletGeometry(R, span, vc.kind);
     const pivots = [];
     for (let i = 0; i < vc.leaflets; i++) {
       const holder = new THREE.Group();
       holder.rotation.z = i / vc.leaflets * Math.PI * 2 + 0.4;
       const pivot = new THREE.Group();
-      pivot.position.set(R, 0, 0); // 鉸鏈在瓣環邊緣
+      pivot.position.set(R, 0, 0); // 鉸鏈在瓣環邊緣（管壁上）
       const leaf = new THREE.Mesh(geo, leafletMat);
-      leaf.position.set(-R, 0, 0); // 葉片朝中心延伸
+      leaf.position.set(-R, 0, 0); // 葉片幾何以瓣口中心為原點，移回鉸鏈座標
       pivot.add(leaf);
       holder.add(pivot);
       group.add(holder);
       pivots.push(pivot);
     }
     scene.add(group);
-    valves.push({ ...vc, s:sArc, center:sm.pos.clone(), R, group, pivots,
-                  mats:[leafletMat, ringMat], open:vc.kind === 'av' ? 1 : 0 });
+    valves.push({ ...vc, s:sArc, center:sm.pos.clone(), R, tubeR,
+                  spanOverlap:1.18, group, pivots,
+                  mats:[leafletMat, ringMat, skirtMat],
+                  open:vc.kind === 'av' ? 1 : 0 });
   }
 }
 function updateValves(dt) {
@@ -1346,12 +1374,19 @@ function updateValves(dt) {
       if (d > 0 && d < viewParams().camBack + 0.8) target = 1;
     }
     v.open += (target - v.open) * Math.min(1, dt * 13);
-    const closedAngle = v.kind === 'av' ? -0.06 : 0.18;
-    const angle = closedAngle + v.open * 1.25; // 正角度 = 葉尖朝下游張開貼壁
+    // 關閉角 0 = 葉片在環平面中央重疊密合（擋住血流）；
+    // 開啟繞環緣鉸鏈朝下游擺，葉尖貼向管壁讓出通道
+    const angle = v.open * 1.32;
     for (const pivot of v.pivots) pivot.rotation.y = angle;
-    // 相機貼近/穿越瓣膜時淡出，瓣葉不佔滿畫面（遠處正常顯示）
+    // 相機貼近瓣膜平面時淡出；主角已通過的瓣膜在身後，葉片貼近相機
+    // 會變成巨大尖角入鏡，通過 0.8 後逐步淡出（環已嵌入管壁）
     const camDist = camera.position.distanceTo(v.center);
-    const op = THREE.MathUtils.clamp((camDist - 2.8) / 2.0, 0, 1);
+    const total = ROUTES[S.route].total;
+    let dHero = (S.s - v.s) % total;
+    if (dHero > total / 2) dHero -= total;
+    if (dHero < -total / 2) dHero += total;
+    const pastFade = dHero > 0.8 ? THREE.MathUtils.clamp(1 - (dHero - 0.8) / 2.2, 0, 1) : 1;
+    const op = THREE.MathUtils.clamp((camDist - 1.5) / 1.1, 0, 1) * pastFade;
     v.group.visible = op > 0.02;
     for (const m of v.mats) { m.opacity = op; m.depthWrite = op > 0.6; }
   }
@@ -1448,25 +1483,48 @@ const rbcGroup = new THREE.Group();
 const rbcTilt = new THREE.Group(); // 傾斜呈現雙凹盤立體感（非正對相機的碗）
 rbcGroup.add(rbcTilt);
 const rbcMat = new THREE.MeshStandardMaterial({
-  color:0xa8263c, roughness:0.34, metalness:0.02, emissive:0x5e1220, emissiveIntensity:1.0
+  color:0xa8263c, roughness:0.34, metalness:0.02, emissive:0x5e1220, emissiveIntensity:1.0,
+  vertexColors:true // 中央薄處透亮、邊緣隆起處較深，凹陷靠明暗讀得出來
 });
 let rbcMesh;
-function discGeometry(R, radialSegs = 40) {
+/* 真雙凹圓盤剖面（Evans–Fung 紅血球形狀方程式，略放大厚度對比）：
+   半厚 h(x)=0.5·sqrt(1−x²)·(C0+C1·x²+C2·x⁴)，x=r/R。
+   中央半厚約 0.09R、x≈0.72 隆起約 0.34R、邊緣平滑收至 0（圓滑邊緣，
+   不是垂直壁）——舊剖面邊緣半厚仍有 0.29R 且上下直連，就是扁圓柱感來源。 */
+function rbcHalfThick(x) {
+  const x2 = Math.min(x * x, 1);
+  return 0.5 * Math.sqrt(Math.max(0, 1 - x2)) * (0.17 + 2.30 * x2 - 1.28 * x2 * x2);
+}
+function discGeometry(R, radialSegs = 44) {
   const pts = [];
-  // 雙凹輪廓：中央薄（0.09R）、近緣隆起（約 0.42R 在 r≈0.68R）、邊緣收圓
-  const halfThick = r => R * (0.10 + 0.30 * Math.sin(Math.PI * Math.pow(Math.min(r / R, 1), 1.6) * 0.78));
-  for (let i = 0; i <= 14; i++) { const r = R * i / 14; pts.push(new THREE.Vector2(Math.max(r, 0.001), halfThick(r))); }
-  for (let i = 14; i >= 0; i--) { const r = R * i / 14; pts.push(new THREE.Vector2(Math.max(r, 0.001), -halfThick(r))); }
-  return new THREE.LatheGeometry(pts, radialSegs);
+  const N = 26;
+  // 取樣點往邊緣加密（sin 分布），邊緣收圓不折角
+  for (let i = 0; i <= N; i++) {
+    const x = Math.sin(i / N * Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(x * R, 0.0008), rbcHalfThick(x) * R));
+  }
+  for (let i = N; i >= 0; i--) {
+    const x = Math.sin(i / N * Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(x * R, 0.0008), -rbcHalfThick(x) * R));
+  }
+  const geo = new THREE.LatheGeometry(pts, radialSegs);
+  // 頂點色：中央（薄、透光）偏亮粉、隆起環較深、邊緣中間調
+  const p = geo.attributes.position, col = new Float32Array(p.count * 3);
+  const cCenter = [1.42, 1.10, 1.08], cRidge = [0.78, 0.58, 0.62], cEdge = [1.02, 0.80, 0.82];
+  for (let i = 0; i < p.count; i++) {
+    const x = Math.min(Math.hypot(p.getX(i), p.getZ(i)) / R, 1);
+    let c;
+    if (x < 0.72) { const k = Math.pow(x / 0.72, 1.4); c = cCenter.map((v, j) => v + (cRidge[j] - v) * k); }
+    else { const k = (x - 0.72) / 0.28; c = cRidge.map((v, j) => v + (cEdge[j] - v) * k); }
+    col.set(c, i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
 }
 {
   rbcMesh = new THREE.Mesh(discGeometry(RBC_R), rbcMat);
   rbcMesh.rotation.x = Math.PI / 2;
   rbcTilt.add(rbcMesh);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(RBC_R * 0.98, RBC_R * 0.03, 10, 44),
-    new THREE.MeshStandardMaterial({ color:0xffa3ad, emissive:0xa8263c, emissiveIntensity:0.5,
-      transparent:true, opacity:0.16, roughness:0.35 }));
-  rbcTilt.add(rim);
 }
 scene.add(rbcGroup);
 const heroLight = new THREE.PointLight(0xffd9c9, 3.2, 7, 1.8); // 相機側上方打亮主角背面與凹面
@@ -1501,8 +1559,9 @@ const ambientCells = [];
 let ambientRbc, ambientWbc, ambientPlt;
 {
   const N_RBC = 95, N_WBC = 5, N_PLT = 18;
-  ambientRbc = new THREE.InstancedMesh(discGeometry(0.25, 22),
-    new THREE.MeshStandardMaterial({ roughness:0.4, emissive:0x4a0e1a, emissiveIntensity:0.42 }), N_RBC);
+  ambientRbc = new THREE.InstancedMesh(discGeometry(0.25, 26),
+    new THREE.MeshStandardMaterial({ roughness:0.4, emissive:0x4a0e1a, emissiveIntensity:0.42,
+      vertexColors:true }), N_RBC);
   ambientWbc = new THREE.InstancedMesh(new THREE.SphereGeometry(0.23, 18, 14),
     new THREE.MeshStandardMaterial({ color:0xe9e2d8, roughness:0.75, emissive:0x4a4238, emissiveIntensity:0.35 }), N_WBC);
   ambientPlt = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10),
@@ -1512,13 +1571,30 @@ let ambientRbc, ambientWbc, ambientPlt;
     im.frustumCulled = false;
     scene.add(im);
   }
+  /* 流線（lane）系統：12 條流線（內圈 6 + 外圈 6，角度錯開），每顆血球固定
+     一條流線；徑向偏移永遠受當地管半徑約束（見 cellOffset），窄管自動收束
+     成近單列；同流線速度接近 + 沿弧長防追撞（updateAmbientCells），不穿壁、
+     不彼此穿插。bound = 包圍球半徑（含交換擠壓拉長）。 */
+  const BOUND = { rbc:0.27, wbc:0.23, plt:0.16 };
+  let gIdx = 0;
+  const perRoute = { brain:0, muscle:0, villi:0 };
   const mk = (kind, i) => {
-    const routeKey = FC_ORDER[Math.floor(Math.random() * 3)];
-    return { kind, i, routeKey, s:Math.random() * ROUTES[routeKey].total,
-             speedK:0.8 + Math.random() * 0.45,
-             offA:Math.random() * Math.PI * 2, offR:Math.sqrt(Math.random()) * 0.55,
+    const routeKey = FC_ORDER[gIdx % 3];
+    const lane = (gIdx * 5) % 12;
+    const tier = lane < 6 ? 0 : 1;
+    const ang = (lane % 6) / 6 * Math.PI * 2 + tier * Math.PI / 6;
+    const slot = perRoute[routeKey]++;
+    gIdx++;
+    return { kind, i, routeKey, lane, tier, ang,
+             offNorm:tier === 0 ? 0.22 : 0.85,
+             laneX:Math.cos(ang) * (tier === 0 ? 0.22 : 0.85),
+             laneY:Math.sin(ang) * (tier === 0 ? 0.22 : 0.85),
+             bound:BOUND[kind],
+             s:(slot + 0.35 + Math.random() * 0.3) / 40 * ROUTES[routeKey].total,
+             speedK:(tier === 0 ? 1.02 : 0.94) + Math.random() * 0.02,
              rot:new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
-             rotV:(Math.random() - 0.5) * 2.2, squeeze:1, segId:'' };
+             rotV:(Math.random() - 0.5) * 2.2, squeeze:1, segId:'',
+             lastMargin:9, lastRadius:2, lastOff:0 };
   };
   for (let i = 0; i < N_RBC; i++) ambientCells.push(mk('rbc', i));
   for (let i = 0; i < N_WBC; i++) ambientCells.push(mk('wbc', i));
@@ -1529,6 +1605,18 @@ const _m4 = new THREE.Matrix4(), _q2 = new THREE.Quaternion(), _s3 = new THREE.V
       _p3 = new THREE.Vector3();
 const _cellSample = { pos:new THREE.Vector3(), tan:new THREE.Vector3(),
                       nor:new THREE.Vector3(), bin:new THREE.Vector3(), radius:2, segId:'' };
+/* 血球徑向偏移（不穿壁的核心約束）：偏移 + 包圍球 + 餘裕 ≤ 當地管半徑。
+   心腔段路線彼此靠近（中隔），偏移再打 0.55 折；窄管（交換段）流線收束
+   近單列。回傳 {off, scaleK, margin}，margin 為包圍球到管壁的最小距離。 */
+function cellOffset(radius, segId, offNorm, bound, kind) {
+  const scaleK = radius < 1.35 ? (kind === 'wbc' ? 0.70 : kind === 'plt' ? 0.90 : 0.82) : 1;
+  const allowed = Math.max(0, radius - bound * scaleK - 0.10);
+  let f = THREE.MathUtils.clamp((radius - 1.0) / 0.9, 0.25, 1);
+  if (segId === 'ra_rv' || segId === 'la_lv' || segId === 'rv_pv' || segId === 'lv_av') f *= 0.55;
+  const off = offNorm * f * allowed;
+  return { off, scaleK, margin:radius - off - bound * scaleK };
+}
+let ambientMinMargin = 9;
 function updateAmbientCells(dt) {
   let colorDirty = false;
   for (const c of ambientCells) {
@@ -1539,6 +1627,27 @@ function updateAmbientCells(dt) {
       c.s -= route.total;
       c.routeKey = FC_ORDER[Math.floor(Math.random() * 3)];
     }
+  }
+  /* 沿弧長防追撞：同路線血球依 s 排序，相鄰且流線距離不足者，
+     後車退到安全間距（包圍球不重疊），兩遍收斂 */
+  for (let pass = 0; pass < 2; pass++) {
+    for (const key of FC_ORDER) {
+      const list = ambientCells.filter(c => c.routeKey === key).sort((a, b) => a.s - b.s);
+      for (let i = list.length - 2; i >= 0; i--) {
+        const a = list[i];
+        for (let j = i + 1; j < list.length && list[j].s - a.s < 0.62; j++) {
+          const b = list[j];
+          const laneDist = Math.hypot(a.laneX - b.laneX, a.laneY - b.laneY) * 1.15;
+          const need = a.bound + b.bound + 0.04;
+          if (laneDist >= need) continue;
+          const minDs = Math.sqrt(need * need - laneDist * laneDist);
+          if (b.s - a.s < minDs) a.s = Math.max(0, b.s - minDs);
+        }
+      }
+    }
+  }
+  ambientMinMargin = 9;
+  for (const c of ambientCells) {
     sampleAt(ROUTES[c.routeKey], c.s, _cellSample);
     if (c.kind === 'rbc' && c.segId !== _cellSample.segId) {
       c.segId = _cellSample.segId;
@@ -1547,10 +1656,12 @@ function updateAmbientCells(dt) {
         : def.oxy === false ? AMBIENT_COLORS.deoxy : AMBIENT_COLORS.mix);
       colorDirty = true;
     }
-    const off = c.offR * Math.max(0.3, _cellSample.radius - 0.45);
+    const co = cellOffset(_cellSample.radius, _cellSample.segId, c.offNorm, c.bound, c.kind);
+    c.lastMargin = co.margin; c.lastRadius = _cellSample.radius; c.lastOff = co.off;
+    if (co.margin < ambientMinMargin) ambientMinMargin = co.margin;
     _p3.copy(_cellSample.pos)
-      .addScaledVector(_cellSample.nor, Math.cos(c.offA) * off)
-      .addScaledVector(_cellSample.bin, Math.sin(c.offA) * off);
+      .addScaledVector(_cellSample.nor, Math.cos(c.ang) * co.off)
+      .addScaledVector(_cellSample.bin, Math.sin(c.ang) * co.off);
     c.rot.x += c.rotV * dt; c.rot.y += c.rotV * 0.7 * dt;
     _q2.setFromEuler(c.rot);
     const sqTarget = SEGMENTS[_cellSample.segId].exchange ? 0.80 : 1;
@@ -1559,7 +1670,8 @@ function updateAmbientCells(dt) {
     const nearK = Math.min(
       THREE.MathUtils.clamp((_p3.distanceTo(camera.position) - 3.0) / 1.4, 0, 1),
       THREE.MathUtils.clamp((_p3.distanceTo(_heroSample.pos) - 1.05) / 0.9, 0, 1));
-    _s3.set(c.squeeze * nearK, c.squeeze * nearK, (1 + (1 - c.squeeze) * 0.9) * nearK);
+    const sk = co.scaleK * nearK;
+    _s3.set(c.squeeze * sk, c.squeeze * sk, (1 + (1 - c.squeeze) * 0.9) * sk);
     _m4.compose(_p3, _q2, _s3);
     (c.kind === 'rbc' ? ambientRbc : c.kind === 'wbc' ? ambientWbc : ambientPlt).setMatrixAt(c.i, _m4);
   }
@@ -1567,6 +1679,29 @@ function updateAmbientCells(dt) {
   ambientWbc.instanceMatrix.needsUpdate = true;
   ambientPlt.instanceMatrix.needsUpdate = true;
   if (colorDirty && ambientRbc.instanceColor) ambientRbc.instanceColor.needsUpdate = true;
+}
+/* 全路線掃描檢查：每條路線每個取樣點 × 12 流線 × 最大包圍球，
+   margin 扣掉彎道矢高（kappa·bound²/2）後仍須 > 0 */
+function ambientWallCheck() {
+  let min = 9, worst = null, checked = 0;
+  for (const key of FC_ORDER) {
+    const arr = ROUTES[key].samples;
+    for (let i = 0; i < arr.length; i += 2) {
+      const sm = arr[i], nxt = arr[(i + 2) % arr.length];
+      const ds = Math.max(0.05, (nxt.s - sm.s + ROUTES[key].total) % ROUTES[key].total);
+      const kappa = sm.tan.angleTo(nxt.tan) / ds;
+      const sagitta = kappa * 0.27 * 0.27 / 2;
+      for (const offNorm of [0.22, 0.85]) {
+        const co = cellOffset(sm.radius, sm.segId, offNorm, 0.27, 'rbc');
+        const m = co.margin - sagitta;
+        checked++;
+        if (m < min) { min = m; worst = { route:key, segId:sm.segId, s:+sm.s.toFixed(1),
+          radius:+sm.radius.toFixed(2), off:+co.off.toFixed(2) }; }
+      }
+    }
+  }
+  return { minMargin:+min.toFixed(3), worst, checked,
+           liveMinMargin:+ambientMinMargin.toFixed(3), cells:ambientCells.length };
 }
 
 /* ============ 導覽模式（獨立 scene：舊 circulation.glb 半透明透視） ============ */
@@ -1842,6 +1977,154 @@ function updateLabels() {
   }
 }
 
+/* ============ 位置路牌（腔內懸掛標示目前位置） ============
+   每段入口與中段各掛一塊深紅金邊路牌，貼上側壁、不擋主通道；
+   一次只強調最近的一塊（當前位置），下一塊淡顯預告，其餘隱藏。
+   放置模式字幕在畫面下方、路牌在通道上方，互不打架；導覽模式不用路牌。 */
+const SIGN_DEFS = [
+  ['ra_rv', 0.06, '右心房'], ['ra_rv', 0.34, '三尖瓣'], ['ra_rv', 0.80, '右心室'],
+  ['rv_pv', 0.22, '右心室'], ['rv_pv', 0.62, '肺動脈瓣'],
+  ['pa_alv', 0.10, '肺動脈'], ['pa_alv', 0.60, '肺動脈'],
+  ['alv_exchange', 0.16, '肺泡微血管'], ['alv_exchange', 0.60, '肺泡微血管'],
+  ['pv_la', 0.12, '肺靜脈'], ['pv_la', 0.60, '肺靜脈'],
+  ['la_lv', 0.06, '左心房'], ['la_lv', 0.34, '二尖瓣'], ['la_lv', 0.80, '左心室'],
+  ['lv_av', 0.22, '左心室'], ['lv_av', 0.60, '主動脈瓣'],
+  ['aorta', 0.12, '主動脈弓・岔路'], ['aorta', 0.60, '主動脈弓・岔路'],
+  ['brain_out', 0.14, '頸動脈'], ['brain_out', 0.62, '頸動脈 → 大腦'],
+  ['brain_exchange', 0.18, '大腦微血管'], ['brain_exchange', 0.62, '大腦微血管'],
+  ['brain_return', 0.16, '上腔靜脈'], ['brain_return', 0.62, '上腔靜脈'],
+  ['muscle_out', 0.14, '動脈 → 骨骼肌'], ['muscle_out', 0.62, '動脈 → 骨骼肌'],
+  ['muscle_exchange', 0.18, '骨骼肌微血管'], ['muscle_exchange', 0.62, '骨骼肌微血管'],
+  ['muscle_return', 0.16, '下腔靜脈'], ['muscle_return', 0.62, '下腔靜脈'],
+  ['villi_out', 0.14, '動脈 → 小腸絨毛'], ['villi_out', 0.62, '動脈 → 小腸絨毛'],
+  ['villi_exchange', 0.18, '小腸絨毛微血管'], ['villi_exchange', 0.62, '小腸絨毛微血管'],
+  ['villi_return', 0.16, '靜脈回流'], ['villi_return', 0.62, '靜脈回流'],
+  ['vena_cava', 0.10, '腔靜脈'], ['vena_cava', 0.45, '腔靜脈'], ['vena_cava', 0.78, '腔靜脈 → 右心房']
+];
+const roadSigns = [];
+{
+  const texCache = {};
+  function signTexture(text) {
+    if (texCache[text]) return texCache[text];
+    const cv = document.createElement('canvas');
+    cv.width = 640; cv.height = 192;
+    const c = cv.getContext('2d');
+    const rr = (x, y, w, h, r) => {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    };
+    rr(6, 6, 628, 180, 34);
+    const grad = c.createLinearGradient(0, 0, 0, 192);
+    grad.addColorStop(0, '#6e1224'); grad.addColorStop(1, '#4a0a18');
+    c.fillStyle = grad; c.fill();
+    c.lineWidth = 7; c.strokeStyle = '#e8b34b'; c.stroke();
+    rr(24, 24, 592, 144, 24);
+    c.lineWidth = 2.5; c.strokeStyle = 'rgba(255,217,168,.65)'; c.stroke();
+    c.fillStyle = '#fff6ea';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    let fs = 84;
+    c.font = '900 ' + fs + 'px "PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+    while (c.measureText(text).width > 540 && fs > 40) {
+      fs -= 6;
+      c.font = '900 ' + fs + 'px "PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+    }
+    c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 6; c.shadowOffsetY = 3;
+    c.fillText(text, 320, 100);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    texCache[text] = tex;
+    return tex;
+  }
+  const rodMat = new THREE.MeshStandardMaterial({ color:0x3a2a30, roughness:0.7,
+    emissive:0x140a0e, emissiveIntensity:0.4, transparent:true });
+  const smTmp = { pos:new THREE.Vector3(), tan:new THREE.Vector3(),
+                  nor:new THREE.Vector3(), bin:new THREE.Vector3(), radius:2, segId:'' };
+  for (const [segId, u, text] of SIGN_DEFS) {
+    const branch = SEGMENTS[segId].branch || null;
+    const route = ROUTES[branch || 'brain'];
+    sampleAt(route, arcOfSegment(route, segId, u), smTmp);
+    const R = smTmp.radius;
+    const width = Math.min(0.95 + text.length * 0.30, R * 1.05, 2.6);
+    const height = width * 0.30;
+    // 錨點在上側壁：世界 Y 投影到切線垂直面；垂直流向段投影退化，
+    // 改用平行傳輸法向當側壁方向。牌面朝向在 updateRoadSigns 對齊相機
+    // （懸掛路牌迎著來車），垂直段也讀得到、不鏡像。
+    const up = new THREE.Vector3(0, 1, 0).addScaledVector(smTmp.tan, -smTmp.tan.y);
+    const vertical = up.lengthSq() < 0.04;
+    if (vertical) up.copy(smTmp.nor);
+    up.normalize();
+    const side = new THREE.Vector3().crossVectors(smTmp.tan, up).normalize();
+    const group = new THREE.Group();
+    group.position.copy(smTmp.pos)
+      .addScaledVector(up, R * (vertical ? 0.52 : 0.56))
+      .addScaledVector(side, R * 0.26);
+    const mat = new THREE.MeshBasicMaterial({ map:signTexture(text), transparent:true,
+      side:THREE.DoubleSide, depthWrite:false, fog:true });
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+    board.renderOrder = 5;
+    group.add(board);
+    const rods = [];
+    for (const sx of [-0.32, 0.32]) {
+      const rodLen = R * 0.26;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, rodLen, 6),
+        rodMat.clone());
+      rod.position.set(width * sx, height / 2 + rodLen / 2 - 0.02, 0);
+      group.add(rod);
+      rods.push(rod);
+    }
+    group.visible = false;
+    scene.add(group);
+    roadSigns.push({ segId, u, text, branch, group, mat,
+                     rodMats:rods.map(r => r.material), d:999 });
+  }
+}
+function updateRoadSigns() {
+  const show = S.mode === 'challenge' && S.started && S.labelsOn;
+  if (!show) { for (const s of roadSigns) s.group.visible = false; return; }
+  const route = ROUTES[S.route];
+  const cands = [];
+  for (const s of roadSigns) {
+    if (s.branch && s.branch !== S.route) { s.group.visible = false; continue; }
+    const arc = arcOfSegment(route, s.segId, s.u);
+    let d = arc - S.s;
+    d = ((d % route.total) + route.total * 1.5) % route.total - route.total / 2;
+    s.d = d;
+    if (d > -4.6 && d < 17) cands.push(s); else s.group.visible = false;
+  }
+  cands.sort((a, b) => a.d - b.d);
+  // 主牌：最接近主角前方一點（剛經過或即將到達）；次牌：再下一塊，淡顯預告
+  let primary = null, bestScore = 1e9;
+  for (const s of cands) {
+    const score = Math.abs(s.d - 1.2);
+    if (score < bestScore) { bestScore = score; primary = s; }
+  }
+  let preview = null;
+  if (primary) {
+    for (const s of cands) if (s.d > primary.d + 2.5) { preview = s; break; }
+  }
+  for (const s of cands) {
+    s.group.quaternion.copy(camera.quaternion); // 懸掛牌迎著相機，任何段落可讀
+    if (s === primary) {
+      const fade = Math.min(
+        THREE.MathUtils.clamp((17 - s.d) / 4, 0, 1),
+        THREE.MathUtils.clamp((s.d + 4.6) / 1.6, 0, 1));
+      s.group.visible = fade > 0.03;
+      s.mat.opacity = fade;
+      for (const m of s.rodMats) m.opacity = fade;
+      s.group.scale.setScalar(1);
+    } else if (s === preview) {
+      s.group.visible = true;
+      s.mat.opacity = 0.42;
+      for (const m of s.rodMats) m.opacity = 0.42;
+      s.group.scale.setScalar(0.92);
+    } else s.group.visible = false;
+  }
+}
+
 /* ============ 相機：追尾鎖定（挑戰）/ 軌道（導覽） ============
    相機在主角弧長 −5.6（直向 −6.1）的中心線點上方約 0.48（管半徑約 2.1、
    離壁 >1.6，仍在腔內）俯看主角背上方，主角呈 3/4 雙凹盤；
@@ -2014,9 +2297,9 @@ function updateVisuals(dt, time) {
                      bob * (1 + (1 - sqz) * 0.9) * comp);
   // 3/4 角度翻滾：盤面法線與視線夾角維持約 50–67°（state.heroScreen.normalDeg 可驗），
   // 緩慢擺動但永遠不正對相機（碗）也不完全側面（線）；交換擠壓時略更順流向
-  rbcTilt.rotation.x = 0.62 + Math.sin(time * 0.83) * 0.08;
-  rbcTilt.rotation.y = 0.92 + (1 - sqz) * 0.30 + Math.sin(time * 0.61 + 1.2) * 0.10;
-  rbcTilt.rotation.z = 0.65 + Math.sin(time * 0.47 + 0.8) * 0.28; // 長軸斜置，不像立幣
+  rbcTilt.rotation.x = 0.38 + Math.sin(time * 0.83) * 0.07;
+  rbcTilt.rotation.y = 0.52 + (1 - sqz) * 0.30 + Math.sin(time * 0.61 + 1.2) * 0.09;
+  rbcTilt.rotation.z = 0.55 + Math.sin(time * 0.47 + 0.8) * 0.24; // 長軸斜置，不像立幣
   rbcMat.color.copy(RBC_DEOXY).lerp(RBC_OXY, S.o2 / 4);
   rbcMat.emissive.copy(rbcMat.color).multiplyScalar(0.24); // 自發光降低，凹面陰影看得出來
   // 小分子貼近主角（軌道半徑 0.58、球半徑 ≤0.075），不像衛星散在外圍
@@ -2436,6 +2719,7 @@ function animate(now) {
   updateCamera(rawDt);
   updateVisuals(Math.min(rawDt * Math.max(S.timeScale, 1), 0.1), time);
   updateLabels();
+  updateRoadSigns();
   frameCount++;
   if (frameCount % 3 === 0 || S.mode === 'tour') updateHUD();
   if (frameCount % 6 === 0) drawMinimap();
@@ -2514,7 +2798,17 @@ Object.defineProperties(gameState, {
     protrusionFrac:+(PLAQUE_INFO.maxProtrusion / PLAQUE_INFO.tubeRadius).toFixed(3),
     volume:PLAQUE_INFO.volume }) },
   auto:{ enumerable:true, get:() => ({ loops:AUTO.loops, routes:{ ...AUTO.routes },
-    perfects:AUTO.perfects, goods:AUTO.goods }) }
+    perfects:AUTO.perfects, goods:AUTO.goods }) },
+  valves:{ enumerable:true, get:() => valves.map(v => ({ id:v.id, kind:v.kind,
+    leaflets:v.leaflets, ringR:+v.R.toFixed(2), tubeR:+v.tubeR.toFixed(2),
+    ringToTube:+(v.R / v.tubeR).toFixed(3), spanOverlap:v.spanOverlap,
+    open:+v.open.toFixed(2) })) },
+  signs:{ enumerable:true, get:() => roadSigns.filter(s => s.group.visible)
+    .map(s => ({ text:s.text, segId:s.segId, d:+s.d.toFixed(1),
+                  opacity:+s.mat.opacity.toFixed(2) })) },
+  discProfile:{ enumerable:true, get:() => ({
+    centerHalf:+rbcHalfThick(0).toFixed(3), ridgeHalf:+rbcHalfThick(0.72).toFixed(3),
+    edgeHalf:+rbcHalfThick(1).toFixed(3) }) }
 });
 window.__game = {
   state:gameState,
@@ -2536,7 +2830,8 @@ window.__game = {
     setMission:n => { startMission(n); return S.mission; }
   },
   routeInfo:() => ({ totals:Object.fromEntries(FC_ORDER.map(k => [k, +ROUTES[k].total.toFixed(2)])),
-                     forkS:+ROUTES.brain.forkS.toFixed(2) })
+                     forkS:+ROUTES.brain.forkS.toFixed(2) }),
+  ambientWallCheck
 };
 window.__gameReady = true;
 clearTimeout(window.__gameWatchdog);
