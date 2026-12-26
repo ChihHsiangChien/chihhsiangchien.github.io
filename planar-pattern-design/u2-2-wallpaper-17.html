@@ -326,6 +326,12 @@
       }
       .hint-pill { display: none; }
     }
+
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1412,6 +1418,275 @@
     applyHashFromUrl();
     setMode('draw');
     requestAnimationFrame(loop);
+
+    // =========================================================================
+    // 影片模式與程式驅動 API（《圖案的數學》第 1 集試作，2026-12-26）
+    // ?video=1 隱藏全部介面、關音效、圖案置中滿版；&safe=NN 底部字幕安全區（px，
+    // 影片模式預設 90）：主體上移 safe/2，滿版圖案仍填滿畫面，底部 safe px 只剩
+    // 圖案紋理、不壓關鍵主體，可直接燒字幕。無參數的一般模式行為與改版前一致。
+    // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖，
+    // 所有動畫都可用 progress 0..1 直接定位，不必靠即時計時。
+    // 本頁渲染不用亂數（無 Math.random），同狀態必同畫面；seed() 僅供筆畫抖動等
+    // 未來用途保留介面一致性。
+    // =========================================================================
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const isVideo = params.get('video') === '1';
+      let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+      let seedValue = 1;
+      const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+      const ease = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+
+      function applySafe() {
+        // 以「無安全區時的基準 y」為原點上移，避免重複呼叫累積偏移
+        if (applySafe.baseY === undefined) applySafe.baseY = viewport.y + safePx / 2;
+        viewport.y = applySafe.baseY - safePx / 2;
+        viewport.targetY = viewport.y;
+      }
+      function setView(v = {}) {
+        viewport.resetting = false;
+        if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+        if (v.y !== undefined) { viewport.y = viewport.targetY = Number(v.y); applySafe.baseY = viewport.y + safePx / 2; }
+        if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, Number(v.scale)));
+        render();
+        return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      }
+      function frame() {
+        render();
+        return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+      }
+      function clickText(text) {
+        const els = Array.from(document.querySelectorAll('button, a'));
+        const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+        if (!el) return false;
+        el.click();
+        render();
+        return true;
+      }
+      function rangeEls() { return Array.from(document.querySelectorAll('input[type="range"]')); }
+      function setRange(indexOrId, value) {
+        const el = typeof indexOrId === 'number' ? rangeEls()[indexOrId] : document.getElementById(indexOrId);
+        if (!el) return false;
+        el.value = String(value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        render();
+        return true;
+      }
+      // sweep 目標：'brushSize' | 'motifAngle' | 'scale' | 'panX' | 'panY' | 滑桿索引/id
+      function sweepSet(target, value) {
+        if (target === 'brushSize') return setRange('brushSizeSlider', value);
+        if (target === 'motifAngle') return setRange('motifAngleSlider', value);
+        if (target === 'scale') { setView({ scale: value }); return true; }
+        if (target === 'panX') { setView({ x: value }); return true; }
+        if (target === 'panY') { setView({ y: value }); return true; }
+        return setRange(target, value);
+      }
+      function sweepAt(target, from, to, progress, opts = {}) {
+        const p = ease(clamp01(progress), opts.ease);
+        const value = from + (to - from) * p;
+        sweepSet(target, value);
+        return value;
+      }
+      function sweep(target, from, to, opts = {}) {
+        if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+        const seconds = opts.seconds || 2;
+        const t0 = performance.now();
+        return new Promise((res) => {
+          const tick = (now) => {
+            const p = Math.min(1, (now - t0) / (seconds * 1000));
+            sweepAt(target, from, to, p, opts);
+            if (p < 1) requestAnimationFrame(tick); else res(to);
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+
+      const LAYER_KEYS = { cell: 'showCell', domain: 'showDomain', rot: 'showRot', mirror: 'showMirror', glide: 'showGlide' };
+      const LAYER_BTNS = { cell: 'togCell', domain: 'togDomain', rot: 'togRot', mirror: 'togMirror', glide: 'togGlide' };
+      function setLayers(obj = {}) {
+        for (const [k, v] of Object.entries(obj)) {
+          if (k === 'annotations') {
+            state.showAnnotations = !!v;
+            document.getElementById('btnAnnot').classList.toggle('is-active', state.showAnnotations);
+          } else if (k === 'motif') {
+            state.showMotif = !!v;
+            document.getElementById('btnToggleMotifShow').classList.toggle('active', state.showMotif);
+          } else if (LAYER_KEYS[k]) {
+            state[LAYER_KEYS[k]] = !!v;
+            document.getElementById(LAYER_BTNS[k]).classList.toggle('active', state[LAYER_KEYS[k]]);
+          }
+        }
+        render();
+        return getState().layers;
+      }
+
+      // ---- 筆畫：座標為晶格分數座標 (u, v)，與手繪筆畫同一座標系 ----
+      function normPts(points) {
+        return points.map((p) => Array.isArray(p) ? { u: Number(p[0]), v: Number(p[1]) } : { u: Number(p.u), v: Number(p.v) });
+      }
+      function truncatePts(pts, progress) {
+        if (pts.length < 2 || progress >= 1) return pts.slice();
+        const seg = [];
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].u - pts[i - 1].u, pts[i].v - pts[i - 1].v); seg.push(d); total += d; }
+        let remain = total * clamp01(progress);
+        const out = [pts[0]];
+        for (let i = 1; i < pts.length; i++) {
+          if (remain >= seg[i - 1]) { out.push(pts[i]); remain -= seg[i - 1]; }
+          else {
+            const t = seg[i - 1] > 0 ? remain / seg[i - 1] : 0;
+            out.push({ u: pts[i - 1].u + (pts[i].u - pts[i - 1].u) * t, v: pts[i - 1].v + (pts[i].v - pts[i - 1].v) * t });
+            break;
+          }
+        }
+        return out;
+      }
+      // 內建預設筆畫（確定性參數曲線，非亂數）：swoosh 弧線、petal 花瓣、hook 勾捲
+      function presetPoints(name) {
+        const pts = [];
+        const N = 90;
+        for (let i = 0; i <= N; i++) {
+          const t = i / N;
+          if (name === 'petal') {
+            const a = t * Math.PI * 1.15;
+            const r = 0.30 * Math.sin(Math.PI * Math.min(1, t * 1.08));
+            pts.push({ u: 0.10 + 0.34 * t + 0.05 * Math.sin(a * 2), v: 0.10 + r * Math.sin(a) + 0.10 * t });
+          } else if (name === 'hook') {
+            const a = -0.4 + t * Math.PI * 1.7;
+            const r = 0.05 + 0.24 * t;
+            pts.push({ u: 0.24 + r * Math.cos(a), v: 0.24 + r * Math.sin(a) });
+          } else { // swoosh
+            pts.push({
+              u: 0.05 + 0.38 * t,
+              v: 0.07 + 0.34 * Math.sin(t * Math.PI * 0.92) + 0.06 * t - 0.10 * t * t
+            });
+          }
+        }
+        return pts;
+      }
+      let replay = null; // { pts, color, width, strokeRef, progress, raf }
+      function loadStroke(pointsOrName = 'swoosh', opts = {}) {
+        const pts = typeof pointsOrName === 'string' ? presetPoints(pointsOrName) : normPts(pointsOrName);
+        if (replay && replay.strokeRef) {
+          const i = state.strokes.indexOf(replay.strokeRef);
+          if (i >= 0) state.strokes.splice(i, 1);
+        }
+        replay = {
+          pts,
+          color: opts.color || '#f59e0b',
+          width: opts.width || 5,
+          strokeRef: null,
+          progress: 0,
+          raf: 0
+        };
+        if (opts.hideMotif) setLayers({ motif: false });
+        if (opts.hideAnnotations) setLayers({ annotations: false });
+        return seekStroke(opts.progress !== undefined ? opts.progress : 0);
+      }
+      function seekStroke(progress) {
+        if (!replay) loadStroke('swoosh');
+        replay.progress = clamp01(progress);
+        const pts = truncatePts(replay.pts, replay.progress);
+        if (!replay.strokeRef) {
+          replay.strokeRef = { color: replay.color, width: replay.width, baseU: 0, baseV: 0, pts };
+          state.strokes.push(replay.strokeRef);
+        } else {
+          replay.strokeRef.pts = pts;
+          replay.strokeRef.color = replay.color;
+          replay.strokeRef.width = replay.width;
+        }
+        render();
+        return replay.progress;
+      }
+      function playStroke(opts = {}) {
+        if (!replay) loadStroke(opts.name || 'swoosh', opts);
+        const seconds = opts.seconds || 3;
+        const from = opts.from !== undefined ? clamp01(opts.from) : 0;
+        const t0 = performance.now();
+        cancelAnimationFrame(replay.raf);
+        return new Promise((res) => {
+          const tick = (now) => {
+            const p = from + (1 - from) * Math.min(1, (now - t0) / (seconds * 1000));
+            seekStroke(ease(p, opts.ease));
+            if (p < 1) replay.raf = requestAnimationFrame(tick); else res(1);
+          };
+          replay.raf = requestAnimationFrame(tick);
+        });
+      }
+      function drawStroke(points, opts = {}) {
+        const pts = truncatePts(normPts(points), opts.progress !== undefined ? opts.progress : 1);
+        state.strokes.push({ color: opts.color || state.brushColor, width: opts.width || state.brushSize, baseU: 0, baseV: 0, pts });
+        render();
+        return state.strokes.length;
+      }
+      function getState() {
+        return {
+          unit: 'u2-2', video: isVideo, safe: safePx, group: state.group, mode: state.mode,
+          motifType: state.motifType, motifAngle: state.motifAngle,
+          brushColor: state.brushColor, brushSize: state.brushSize,
+          strokeCount: state.strokes.length,
+          replayProgress: replay ? replay.progress : null,
+          layers: {
+            annotations: state.showAnnotations, motif: state.showMotif,
+            cell: state.showCell, domain: state.showDomain, rot: state.showRot,
+            mirror: state.showMirror, glide: state.showGlide
+          },
+          view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+        };
+      }
+
+      window.__patternLab = {
+        version: 1, unit: 'u2-2', ready: true, isVideo,
+        info: () => ({ unit: 'u2-2', video: isVideo, safe: safePx, groups: GROUP_ORDER.slice(), sliders: rangeEls().map((e) => e.id) }),
+        getState, frame, clickText, setRange, sweep, sweepAt, setView,
+        seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+        setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); applySafe(); render(); return safePx; },
+        groups: () => GROUP_ORDER.slice(),
+        setGroup: (code) => { if (!WALLPAPER_GROUPS[code]) return false; setGroup(code, false); render(); return state.group; },
+        setLayers,
+        setAnnotations: (on) => setLayers({ annotations: !!on }),
+        setMode: (m) => { setMode(m); render(); return state.mode; },
+        setMotif: (type) => {
+          if (!['F', 'foot', 'wing'].includes(type)) return false;
+          state.motifType = type;
+          document.querySelectorAll('.chip-btn[data-motif]').forEach((b) => b.classList.toggle('active', b.dataset.motif === type));
+          render(); return type;
+        },
+        setBrush: (o = {}) => {
+          if (o.color) state.brushColor = o.color;
+          if (o.size !== undefined) setRange('brushSizeSlider', o.size);
+          render(); return { color: state.brushColor, size: state.brushSize };
+        },
+        clear: () => { state.strokes = []; if (replay) replay.strokeRef = null; render(); return 0; },
+        undo: () => { state.strokes.pop(); render(); return state.strokes.length; },
+        drawStroke, loadStroke, seekStroke, playStroke,
+        pauseStroke: () => { if (replay) cancelAnimationFrame(replay.raf); return replay ? replay.progress : null; },
+        presetStrokeNames: () => ['swoosh', 'petal', 'hook'],
+        preset: (name) => {
+          if (name === 'clean') { setLayers({ annotations: false, motif: true }); }
+          else if (name === 'axes') { setLayers({ annotations: true, cell: true, domain: true, rot: true, mirror: true, glide: true, motif: true }); }
+          else if (name === 'wall') { setLayers({ annotations: false, motif: false }); }
+          else return false;
+          render(); return name;
+        }
+      };
+
+      if (isVideo) {
+        document.documentElement.classList.add('video-mode');
+        soundEngine.enabled = false;
+        viewport.resetting = false;
+        viewport.x = viewport.targetX = 0; // 一般模式為 -140 讓右側面板，影片模式置中
+        viewport.scale = viewport.targetScale = 1.2;
+        applySafe.baseY = 0;
+        applySafe();
+        const g = params.get('group');
+        if (g && WALLPAPER_GROUPS[g]) setGroup(g, false);
+        if (params.get('annot') === '0') setLayers({ annotations: false });
+        if (params.get('motif') === '0') setLayers({ motif: false });
+        if (params.get('scale')) setView({ scale: Number(params.get('scale')) });
+        render();
+      }
+    })();
   </script>
 </body>
 </html>

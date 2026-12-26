@@ -288,6 +288,12 @@
       }
       .hint-pill { display: none; }
     }
+
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1214,6 +1220,196 @@
   resizeCanvas();
   updateStats();
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 1 集試作，2026-12-26）
+  // ?video=1 隱藏全部介面、關音效、圖案置中並自動放大填滿 1920x1080（本單元
+  // 密鋪範圍有限，一般模式左右留黑邊）；&safe=NN 底部字幕安全區（px，影片模式
+  // 預設 90）：主體上移 safe/2，底部 safe px 不壓關鍵主體，可直接燒字幕。
+  // 無參數的一般模式行為與改版前一致。
+  // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖，
+  // 所有動畫都可用 progress 0..1 直接定位，不必靠即時計時。
+  // 本頁無 DOM 滑桿、渲染不用亂數（無 Math.random）：setRange 改驅動虛擬參數
+  // （0=扇葉角 deg、1=扇葉半徑、2=縮放），同狀態必同畫面；seed() 保留介面一致。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    let autoFit = isVideo;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const ease = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+
+    // 各狀態填滿 1920x1080 所需縮放（依本單元密鋪/簇集實際範圍估算，截圖驗證）
+    function fitScale() {
+      if (viewMode === 'single') return 1.9;
+      return { 2: 1.92, 3: 1.85, 4: 1.6, 5: 1.95, 6: 1.68, 7: 1.68, 8: 1.55 }[orderN] || 1.5;
+    }
+    function applySafe() {
+      if (applySafe.baseY === undefined) applySafe.baseY = viewport.y + safePx / 2;
+      viewport.y = applySafe.baseY - safePx / 2;
+      viewport.targetY = viewport.y;
+    }
+    function fitView() {
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      applySafe.baseY = 0;
+      applySafe();
+      viewport.scale = viewport.targetScale = fitScale();
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) { viewport.y = viewport.targetY = Number(v.y); applySafe.baseY = viewport.y + safePx / 2; }
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    // 虛擬滑桿：0/'bladeAngle' 扇葉角(deg)、1/'bladeRadius' 半徑、2/'scale' 縮放
+    function setRange(indexOrId, value) {
+      const key = { 0: 'bladeAngle', 1: 'bladeRadius', 2: 'scale' }[indexOrId] || indexOrId;
+      if (key === 'bladeAngle') state.bladeAngle = Number(value) * Math.PI / 180;
+      else if (key === 'bladeRadius') state.bladeRadius = Math.max(60, Math.min(260, Number(value)));
+      else if (key === 'scale') { setView({ scale: Number(value) }); return true; }
+      else return false;
+      render();
+      return true;
+    }
+    function sweepSet(target, value) {
+      if (target === 'panX') { setView({ x: value }); return true; }
+      if (target === 'panY') { setView({ y: value }); return true; }
+      return setRange(target, value);
+    }
+    function sweepAt(target, from, to, progress, opts = {}) {
+      const p = ease(clamp01(progress), opts.ease);
+      const value = from + (to - from) * p;
+      sweepSet(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p, opts);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+    function setOrder(n) {
+      n = parseInt(n, 10);
+      if (![2, 3, 4, 5, 6, 7, 8].includes(n)) return false;
+      orderN = n;
+      document.querySelectorAll('[data-n]').forEach((b) => b.classList.toggle('active', parseInt(b.dataset.n, 10) === n));
+      updateStats();
+      if (autoFit) fitView(); else render();
+      return orderN;
+    }
+    function setViewMode(mode) {
+      if (!['single', 'tiling'].includes(mode)) return false;
+      viewMode = mode;
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
+      document.getElementById('singleTools').style.display = mode === 'single' ? 'flex' : 'none';
+      updateCursor();
+      if (autoFit) fitView(); else render();
+      return viewMode;
+    }
+    function setSingleMode(mode) {
+      if (!['blades', 'brush'].includes(mode)) return false;
+      singleMode = mode;
+      document.querySelectorAll('[data-single]').forEach((b) => b.classList.toggle('active', b.dataset.single === mode));
+      document.getElementById('brushTools').style.display = mode === 'brush' ? 'flex' : 'none';
+      updateCursor();
+      render();
+      return singleMode;
+    }
+    function getState() {
+      return {
+        unit: 'u1-3', video: isVideo, safe: safePx, autoFit,
+        order: orderN, viewMode, singleMode,
+        legal: [2, 3, 4, 6].includes(orderN),
+        bladeAngleDeg: state.bladeAngle * 180 / Math.PI,
+        bladeRadius: state.bladeRadius,
+        annotations: showAnnotations, lightBg: isLightBg,
+        strokeCount: state.strokes.length,
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u1-3', ready: true, isVideo,
+      info: () => ({ unit: 'u1-3', video: isVideo, safe: safePx, orders: [2, 3, 4, 5, 6, 7, 8], sliders: ['bladeAngle', 'bladeRadius', 'scale'] }),
+      getState, frame, clickText, setRange, sweep, sweepAt, setView, fitView,
+      seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); applySafe(); render(); return safePx; },
+      setAutoFit: (on) => { autoFit = !!on; if (autoFit) fitView(); return autoFit; },
+      setOrder, setViewMode, setSingleMode,
+      // 依 progress 在階數序列中定位（逐格蒙太奇用）：sweepOrderAt(0.5) 取中間階
+      sweepOrderAt: (progress, sequence = [2, 3, 4, 6, 5, 7, 8]) => {
+        const i = Math.min(sequence.length - 1, Math.floor(clamp01(progress) * sequence.length));
+        return setOrder(sequence[i]);
+      },
+      setBlade: (o = {}) => {
+        if (o.angleDeg !== undefined) setRange('bladeAngle', o.angleDeg);
+        if (o.radius !== undefined) setRange('bladeRadius', o.radius);
+        render();
+        return { angleDeg: state.bladeAngle * 180 / Math.PI, radius: state.bladeRadius };
+      },
+      setAnnotations: (on) => {
+        showAnnotations = !!on;
+        document.getElementById('btnAnnotations').classList.toggle('is-active', showAnnotations);
+        render(); return showAnnotations;
+      },
+      clear: () => { state.strokes = []; render(); return 0; },
+      undo: () => { state.strokes.pop(); render(); return state.strokes.length; },
+      drawStroke: (points) => {
+        const pts = points.map((p) => Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number(p.x), y: Number(p.y) });
+        state.strokes.push(pts);
+        render();
+        return state.strokes.length;
+      },
+      preset: (name) => {
+        if (name === 'legal-6') { setViewMode('tiling'); setOrder(6); }
+        else if (name === 'forbidden-5') { setViewMode('tiling'); setOrder(5); }
+        else if (name === 'forbidden-7') { setViewMode('tiling'); setOrder(7); }
+        else if (name === 'single-6') { setViewMode('single'); setOrder(6); }
+        else if (name === 'single-5') { setViewMode('single'); setOrder(5); }
+        else return false;
+        render(); return name;
+      }
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      const vm = params.get('view');
+      if (vm === 'single' || vm === 'tiling') setViewMode(vm);
+      const n = params.get('n');
+      if (n) setOrder(parseInt(n, 10));
+      if (params.get('annot') === '0') window.__patternLab.setAnnotations(false);
+      fitView();
+      if (params.get('scale')) setView({ scale: Number(params.get('scale')) });
+      render();
+    }
+  })();
 })();
 </script>
 </body>
