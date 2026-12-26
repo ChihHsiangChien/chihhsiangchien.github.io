@@ -255,6 +255,12 @@
       max-width: calc(100vw - 400px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -1050,6 +1056,8 @@
       for (let n = nMin; n <= nMax; n++) {
         for (let m = mMin; m <= mMax; m++) {
           const isCenter = (m === 0 && n === 0);
+          // 影片模式單磚特寫（__patternLab.setLayers({single:true})）；一般模式 state.singleTile 未設定，不影響
+          if (state.singleTile && !isCenter) continue;
           ctx.save();
           // 座標系置中於 (-L/2, -L/2)
           ctx.translate(-L * 0.5, -L * 0.5);
@@ -1087,8 +1095,9 @@
           const palette = state.colorCount === 2 ? pal2 : pal3;
           ctx.fillStyle = palette[cIdx];
           ctx.fill();
-          ctx.strokeStyle = isCenter ? '#f59e0b' : strokeCol;
-          ctx.lineWidth = isCenter ? 2.6 : 1.3;
+          const centerHi = isCenter && !state.hideCenterHighlight;
+          ctx.strokeStyle = centerHi ? '#f59e0b' : strokeCol;
+          ctx.lineWidth = centerHi ? 2.6 : 1.3;
           ctx.stroke();
 
           if (state.showEye) {
@@ -1108,15 +1117,19 @@
 
       // 輔助原正方晶格與中央主磚可拖曳控制點
       if (state.showAnnotations) {
-        ctx.save();
-        ctx.translate(-L * 0.5, -L * 0.5);
-        ctx.strokeStyle = state.isLightBg ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)';
-        ctx.lineWidth = 1.3;
-        ctx.setLineDash([5, 5]);
-        ctx.strokeRect(0, 0, L, L);
-        ctx.restore();
+        // 基本域（原正方晶格）與控制點可由影片模式 API 分開開關；一般模式兩旗標未設定，照舊全畫
+        if (!state.hideDomain) {
+          ctx.save();
+          ctx.translate(-L * 0.5, -L * 0.5);
+          ctx.strokeStyle = state.isLightBg ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.45)';
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([5, 5]);
+          ctx.strokeRect(0, 0, L, L);
+          ctx.restore();
+        }
 
         // 中央主磚控制點
+        if (!state.hideHandles) {
         ctx.save();
         ctx.translate(-L * 0.5, -L * 0.5);
         handles.forEach((h, idx) => {
@@ -1131,6 +1144,7 @@
           ctx.stroke();
         });
         ctx.restore();
+        }
       }
     }
 
@@ -1144,6 +1158,483 @@
 
     applyPreset('bird');
     requestAnimationFrame(loop);
+
+    // =========================================================================
+    // 影片模式與程式驅動 API（《圖案的數學》艾雪集，2026-12-26）
+    // ?video=1 隱藏全部介面、關音效、圖案置中滿版（預設關標註與中央高亮，
+    // 只剩整面鑲嵌）；&safe=NN 底部字幕安全區（px，影片模式預設 90）：主體
+    // 上移 safe/2，滿版圖案仍填滿畫面，底部 safe px 只剩圖案紋理、不壓關鍵
+    // 主體，可直接燒字幕。無參數的一般模式行為與改版前一致。
+    // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖，
+    // 邊界拖曳以 planDrag/planMorph 設定起訖控制點、seek(progress) 插值定位，
+    // 不必靠即時計時；對邊（平移／旋轉／滑移配對）由 buildTileGeometry 即時
+    // 生成，拖一邊、配對邊自動跟著改，整面不留縫。
+    // 本頁渲染不用亂數（無 Math.random），同狀態必同畫面；seed() 僅保留介面一致。
+    // =========================================================================
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const isVideo = params.get('video') === '1';
+      let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+      let seedValue = 1;
+      const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+      const ease = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+      const clampPt = (p) => ({
+        x: Math.max(-L * 0.55, Math.min(L * 1.55, Number(p.x) || 0)),
+        y: Math.max(-L * 0.55, Math.min(L * 1.55, Number(p.y) || 0))
+      });
+
+      const MODES = ['p1', 'rot180', 'pg'];
+      const MODE_EDGES = {
+        p1: ['p1Top', 'p1Left'],
+        rot180: ['rTopHalf', 'rRightHalf', 'rBottomHalf', 'rLeftHalf'],
+        pg: ['pgTopLeft', 'pgTopRight', 'pgLeft']
+      };
+      const ALL_EDGES = [...MODE_EDGES.p1, ...MODE_EDGES.rot180, ...MODE_EDGES.pg];
+      const PRESET_NAMES = ['bird', 'fish', 'lizard'];
+      // 與 applyPreset 相同的預設資料（供 planMorph 不落地先取目標控制點）
+      const PRESET_DATA = {
+        bird: { mode: 'pg', eyePos: { x: 112, y: 52 }, points: {
+          pgTopLeft: [{ x: 22, y: -34 }, { x: 54, y: -42 }],
+          pgTopRight: [{ x: 106, y: 14 }, { x: 138, y: 20 }],
+          pgLeft: [{ x: -36, y: 38 }, { x: 26, y: 78 }, { x: -28, y: 122 }] } },
+        fish: { mode: 'p1', eyePos: { x: 118, y: 74 }, points: {
+          p1Top: [{ x: 34, y: -26 }, { x: 80, y: -34 }, { x: 124, y: 18 }],
+          p1Left: [{ x: 28, y: 42 }, { x: -34, y: 80 }, { x: 28, y: 118 }] } },
+        lizard: { mode: 'rot180', eyePos: { x: 78, y: 42 }, points: {
+          rTopHalf: [{ x: 24, y: -30 }, { x: 56, y: -12 }],
+          rRightHalf: [{ x: L + 30, y: 26 }, { x: L + 10, y: 56 }],
+          rBottomHalf: [{ x: L - 26, y: L + 28 }, { x: L - 56, y: L + 10 }],
+          rLeftHalf: [{ x: -28, y: L - 26 }, { x: -12, y: L - 56 }] } }
+      };
+      function squarePoints() {
+        return {
+          p1Top: [{ x: 40, y: 0 }, { x: 80, y: 0 }, { x: 120, y: 0 }],
+          p1Left: [{ x: 0, y: 40 }, { x: 0, y: 80 }, { x: 0, y: 120 }],
+          rTopHalf: [{ x: 26, y: 0 }, { x: 54, y: 0 }],
+          rRightHalf: [{ x: L, y: 26 }, { x: L, y: 54 }],
+          rBottomHalf: [{ x: L - 26, y: L }, { x: L - 54, y: L }],
+          rLeftHalf: [{ x: 0, y: L - 26 }, { x: 0, y: L - 54 }],
+          pgTopLeft: [{ x: 26, y: 0 }, { x: 54, y: 0 }],
+          pgTopRight: [{ x: 106, y: 0 }, { x: 134, y: 0 }],
+          pgLeft: [{ x: 0, y: 40 }, { x: 0, y: 80 }, { x: 0, y: 120 }]
+        };
+      }
+      const clonePts = (arr) => arr.map((p) => ({ x: p.x, y: p.y }));
+      function snapshotPoints(edges) {
+        const out = {};
+        (edges || ALL_EDGES).forEach((e) => { out[e] = clonePts(state[e]); });
+        return out;
+      }
+      function applyPoints(map) {
+        for (const [edge, arr] of Object.entries(map || {})) {
+          if (!ALL_EDGES.includes(edge) || !Array.isArray(arr)) return false;
+        }
+        for (const [edge, arr] of Object.entries(map || {})) state[edge] = arr.map(clampPt);
+        updateAreaReadout();
+        return true;
+      }
+
+      // ---- 復原堆疊（setPreset/setMode/setControlPoints/resetShape/planDrag 前自動存） ----
+      const history = [];
+      function pushHistory() {
+        history.push({ mode: state.mode, preset: state.preset, eyePos: { ...state.eyePos }, points: snapshotPoints() });
+        if (history.length > 50) history.shift();
+      }
+      function undo() {
+        const h = history.pop();
+        if (!h) return false;
+        setMode(h.mode, false);
+        state.preset = h.preset;
+        document.querySelectorAll('.chip-btn[data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === h.preset));
+        state.eyePos = { ...h.eyePos };
+        applyPoints(h.points);
+        render();
+        return true;
+      }
+
+      function applySafe() {
+        // 以「無安全區時的基準 y」為原點上移，避免重複呼叫累積偏移
+        if (applySafe.baseY === undefined) applySafe.baseY = viewport.y + safePx / 2;
+        viewport.y = applySafe.baseY - safePx / 2;
+        viewport.targetY = viewport.y;
+      }
+      function setView(v = {}) {
+        viewport.resetting = false;
+        if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+        if (v.y !== undefined) { viewport.y = viewport.targetY = Number(v.y); applySafe.baseY = viewport.y + safePx / 2; }
+        if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, Number(v.scale)));
+        render();
+        return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      }
+      function resetViewApi() {
+        viewport.resetting = false;
+        viewport.x = viewport.targetX = isVideo ? 0 : (viewW >= 768 ? -130 : 0);
+        viewport.scale = viewport.targetScale = isVideo ? 1.2 : 1;
+        applySafe.baseY = 0;
+        applySafe();
+        render();
+        return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      }
+      function frame() {
+        render();
+        return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+      }
+      function clickText(text) {
+        const els = Array.from(document.querySelectorAll('button, a'));
+        const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+        if (!el) return false;
+        el.click();
+        render();
+        return true;
+      }
+      // 本頁無 DOM 滑桿，setRange 為虛擬參數：0/'scale'、1/'panX'、2/'panY'、
+      // 3/'eyeX'、4/'eyeY'、5/'drag'（邊界拖曳 progress 0..1）
+      const RANGE_TARGETS = ['scale', 'panX', 'panY', 'eyeX', 'eyeY', 'drag'];
+      function setRange(indexOrId, value) {
+        const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+        const v = Number(value);
+        if (!RANGE_TARGETS.includes(target) || Number.isNaN(v)) return false;
+        if (target === 'scale') setView({ scale: v });
+        else if (target === 'panX') setView({ x: v });
+        else if (target === 'panY') setView({ y: v });
+        else if (target === 'eyeX') { state.eyePos.x = v; render(); }
+        else if (target === 'eyeY') { state.eyePos.y = v; render(); }
+        else if (target === 'drag') return seek(v) !== false;
+        return true;
+      }
+      function sweepSet(target, value) { return setRange(target, value); }
+      function sweepAt(target, from, to, progress, opts = {}) {
+        const p = ease(clamp01(progress), opts.ease);
+        const value = from + (to - from) * p;
+        sweepSet(target, value);
+        return value;
+      }
+      function sweep(target, from, to, opts = {}) {
+        if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+        const seconds = opts.seconds || 2;
+        const t0 = performance.now();
+        return new Promise((res) => {
+          const tick = (now) => {
+            const p = Math.min(1, (now - t0) / (seconds * 1000));
+            sweepAt(target, from, to, p, opts);
+            if (p < 1) requestAnimationFrame(tick); else res(to);
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+
+      function setLayers(obj = {}) {
+        if (obj.annotations !== undefined) {
+          state.showAnnotations = !!obj.annotations;
+          document.getElementById('btnAnnot').classList.toggle('is-active', state.showAnnotations);
+        }
+        // handles/domain 明確開時順手開總標註，免得設了卻看不見
+        if (obj.handles !== undefined) { state.hideHandles = !obj.handles; if (obj.handles) state.showAnnotations = true; }
+        if (obj.domain !== undefined) { state.hideDomain = !obj.domain; if (obj.domain) state.showAnnotations = true; }
+        if (obj.handles !== undefined || obj.domain !== undefined) {
+          document.getElementById('btnAnnot').classList.toggle('is-active', state.showAnnotations);
+        }
+        if (obj.eye !== undefined) {
+          state.showEye = !!obj.eye;
+          document.getElementById('btnEye').classList.toggle('active', state.showEye);
+        }
+        if (obj.single !== undefined) state.singleTile = !!obj.single;
+        if (obj.singleTile !== undefined) state.singleTile = !!obj.singleTile;
+        if (obj.centerHighlight !== undefined) state.hideCenterHighlight = !obj.centerHighlight;
+        if (obj.colors !== undefined && [2, 3].includes(Number(obj.colors))) {
+          state.colorCount = Number(obj.colors);
+          document.querySelectorAll('.chip-btn[data-colors]').forEach((b) => b.classList.toggle('active', Number(b.dataset.colors) === state.colorCount));
+        }
+        if (obj.light !== undefined || obj.lightBg !== undefined) {
+          state.isLightBg = !!(obj.light !== undefined ? obj.light : obj.lightBg);
+          document.body.style.background = state.isLightBg ? '#f6f3eb' : '#09101d';
+        }
+        render();
+        return getState().layers;
+      }
+
+      function setModeApi(mode, opts = {}) {
+        if (!MODES.includes(mode)) return false;
+        if (opts.history !== false) pushHistory();
+        setMode(mode, false);
+        updateAreaReadout();
+        render();
+        return state.mode;
+      }
+      function setPresetApi(name, opts = {}) {
+        if (!PRESET_NAMES.includes(name)) return false;
+        if (opts.history !== false) pushHistory();
+        applyPreset(name); // 同時切到該預設的對稱模式
+        render();
+        return { preset: state.preset, mode: state.mode };
+      }
+      function setControlPoints(map, opts = {}) {
+        if (opts.history !== false) pushHistory();
+        const ok = applyPoints(map);
+        render();
+        return ok ? snapshotPoints(Object.keys(map || {})) : false;
+      }
+      function resetShape(opts = {}) {
+        if (opts.history !== false) pushHistory();
+        applyPoints(squarePoints());
+        render();
+        return true;
+      }
+
+      // ---- 邊界拖曳插值：planDrag/planMorph 設定起訖，seek(progress) 逐格定位 ----
+      let dragPlan = null; // {from, to, eyeFrom, eyeTo, progress, ease, raf}
+      function resolveEndpoint(ep) {
+        if (ep === 'current' || ep === undefined) {
+          return { mode: state.mode, points: snapshotPoints(MODE_EDGES[state.mode]), eyePos: { ...state.eyePos } };
+        }
+        if (ep === 'square') return { mode: null, points: squarePoints(), eyePos: null };
+        if (PRESET_DATA[ep]) {
+          const d = PRESET_DATA[ep];
+          const points = {};
+          Object.entries(d.points).forEach(([e, arr]) => { points[e] = clonePts(arr); });
+          return { mode: d.mode, points, eyePos: { ...d.eyePos } };
+        }
+        if (ep && typeof ep === 'object') {
+          const points = {};
+          for (const [e, arr] of Object.entries(ep)) {
+            if (!ALL_EDGES.includes(e) || !Array.isArray(arr)) return null;
+            points[e] = arr.map(clampPt);
+          }
+          return { mode: null, points, eyePos: null };
+        }
+        return null;
+      }
+      function startPlan(fromPts, toPts, eyeFrom, eyeTo, opts) {
+        for (const e of Object.keys(fromPts)) {
+          if (!toPts[e] || toPts[e].length !== fromPts[e].length) return false;
+        }
+        dragPlan = { from: fromPts, to: toPts, eyeFrom, eyeTo, progress: 0, ease: opts.ease, raf: 0 };
+        return seek(opts.progress !== undefined ? opts.progress : 0);
+      }
+      // planMorph('square','bird')：正方磚長成預設輪廓；兩端須同對稱模式
+      // （square/current 可配合任一端；bird(pg) 不能直接 morph 到 fish(p1)）
+      function planMorph(from, to, opts = {}) {
+        const rf = resolveEndpoint(from);
+        const rt = resolveEndpoint(to);
+        if (!rf || !rt) return false;
+        if (rf.mode && rt.mode && rf.mode !== rt.mode) return false;
+        const mode = opts.mode || rt.mode || rf.mode || state.mode;
+        if (!MODES.includes(mode)) return false;
+        const pick = (ep) => {
+          const out = {};
+          MODE_EDGES[mode].forEach((e) => { out[e] = ep.points[e] ? clonePts(ep.points[e]) : clonePts(state[e]); });
+          return out;
+        };
+        pushHistory();
+        if (state.mode !== mode) setModeApi(mode, { history: false });
+        if (rt.mode && PRESET_NAMES.includes(to)) {
+          state.preset = to;
+          document.querySelectorAll('.chip-btn[data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === to));
+        }
+        const ok = startPlan(pick(rf), pick(rt), rf.eyePos, rt.eyePos, opts);
+        return ok === false ? false : getDragState();
+      }
+      // planDrag 形式：
+      //   {edge:'p1Top', index:1, from:{x,y}, to:{x,y}}        單一控制點
+      //   {points:[{edge,index,from,to}, ...]}                  多個控制點
+      //   {from:{p1Top:[...]}, to:{p1Top:[...]}}                整邊起訖（from 可省略=目前）
+      //   'bird' | {to:'bird'}                                  等同 planMorph('current', ...)
+      function planDrag(spec, opts = {}) {
+        if (typeof spec === 'string') return planMorph('current', spec, opts);
+        if (!spec || typeof spec !== 'object') return false;
+        if (typeof spec.to === 'string' || typeof spec.from === 'string') {
+          return planMorph(spec.from || 'current', spec.to, opts);
+        }
+        let fromPts, toPts;
+        if (spec.edge || Array.isArray(spec.points)) {
+          const list = Array.isArray(spec.points) ? spec.points : [spec];
+          fromPts = {}; toPts = {};
+          for (const item of list) {
+            if (!ALL_EDGES.includes(item.edge) || !state[item.edge][item.index]) return false;
+            if (!fromPts[item.edge]) { fromPts[item.edge] = clonePts(state[item.edge]); toPts[item.edge] = clonePts(state[item.edge]); }
+            fromPts[item.edge][item.index] = clampPt(item.from || state[item.edge][item.index]);
+            toPts[item.edge][item.index] = clampPt(item.to);
+          }
+        } else {
+          const rf = resolveEndpoint(spec.from || 'current');
+          const rt = resolveEndpoint(spec.to);
+          if (!rf || !rt) return false;
+          const edges = [...new Set([...Object.keys(rf.points), ...Object.keys(rt.points)])];
+          fromPts = {}; toPts = {};
+          edges.forEach((e) => {
+            fromPts[e] = rf.points[e] ? clonePts(rf.points[e]) : clonePts(state[e]);
+            toPts[e] = rt.points[e] ? clonePts(rt.points[e]) : clonePts(state[e]);
+          });
+        }
+        pushHistory();
+        const ok = startPlan(fromPts, toPts, null, null, opts);
+        return ok === false ? false : getDragState();
+      }
+      // 便利式：從目前位置把某控制點拖移 (dx, dy)，seek(0)=原位、seek(1)=到位
+      function dragPoint(edge, index, dx, dy, opts = {}) {
+        const cur = state[edge] && state[edge][index];
+        if (!cur) return false;
+        return planDrag({ edge, index, from: { ...cur }, to: { x: cur.x + dx, y: cur.y + dy } }, opts);
+      }
+      function seek(progress, opts = {}) {
+        if (!dragPlan) return false;
+        const raw = clamp01(progress);
+        const p = ease(raw, opts.ease || dragPlan.ease);
+        const map = {};
+        for (const [edge, fromArr] of Object.entries(dragPlan.from)) {
+          map[edge] = fromArr.map((f, i) => {
+            const t = dragPlan.to[edge][i];
+            return { x: f.x + (t.x - f.x) * p, y: f.y + (t.y - f.y) * p };
+          });
+        }
+        applyPoints(map);
+        if (dragPlan.eyeFrom && dragPlan.eyeTo) {
+          state.eyePos = {
+            x: dragPlan.eyeFrom.x + (dragPlan.eyeTo.x - dragPlan.eyeFrom.x) * p,
+            y: dragPlan.eyeFrom.y + (dragPlan.eyeTo.y - dragPlan.eyeFrom.y) * p
+          };
+        }
+        dragPlan.progress = raw;
+        render();
+        return raw;
+      }
+      function playDrag(opts = {}) {
+        if (!dragPlan) return Promise.resolve(false);
+        const seconds = opts.seconds || 2;
+        const from = opts.from !== undefined ? clamp01(opts.from) : 0;
+        const t0 = performance.now();
+        cancelAnimationFrame(dragPlan.raf);
+        return new Promise((res) => {
+          const tick = (now) => {
+            const p = from + (1 - from) * Math.min(1, (now - t0) / (seconds * 1000));
+            seek(p, opts);
+            if (p < 1) dragPlan.raf = requestAnimationFrame(tick); else res(1);
+          };
+          dragPlan.raf = requestAnimationFrame(tick);
+        });
+      }
+      function getDragState() {
+        if (!dragPlan) return null;
+        return {
+          progress: dragPlan.progress,
+          edges: Object.keys(dragPlan.from),
+          from: JSON.parse(JSON.stringify(dragPlan.from)),
+          to: JSON.parse(JSON.stringify(dragPlan.to))
+        };
+      }
+
+      function getState() {
+        const { poly } = buildTileGeometry();
+        return {
+          unit: 'u3-1', video: isVideo, safe: safePx,
+          mode: state.mode, preset: state.preset, colorCount: state.colorCount,
+          eyePos: { ...state.eyePos },
+          areaPercent: Math.round(computePolygonArea(poly) / (L * L) * 10000) / 100,
+          layers: {
+            annotations: state.showAnnotations,
+            handles: state.showAnnotations && !state.hideHandles,
+            domain: state.showAnnotations && !state.hideDomain,
+            eye: state.showEye,
+            single: !!state.singleTile,
+            centerHighlight: !state.hideCenterHighlight,
+            light: state.isLightBg
+          },
+          controlPoints: snapshotPoints(),
+          drag: dragPlan ? { progress: dragPlan.progress, edges: Object.keys(dragPlan.from) } : null,
+          view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+        };
+      }
+
+      // 場景預設：wall 滿版牆／edit 拖曳特寫（控制點+基本域）／
+      // single 單磚+基本域／single-clean 單磚淨版；也可直接傳 bird/fish/lizard
+      function preset(name, opts = {}) {
+        if (PRESET_NAMES.includes(name)) { setPresetApi(name); }
+        else if (name === 'wall') {
+          setLayers({ annotations: false, single: false, centerHighlight: false, eye: opts.eye !== false });
+          setView({ x: 0, scale: opts.scale || 1.2 });
+        } else if (name === 'edit') {
+          setLayers({ annotations: true, handles: true, domain: true, single: false, centerHighlight: true });
+          setView({ x: 0, scale: opts.scale || 1.7 });
+        } else if (name === 'single') {
+          setLayers({ annotations: true, handles: false, domain: true, single: true, centerHighlight: true });
+          setView({ x: 0, scale: opts.scale || 3.0 });
+        } else if (name === 'single-clean') {
+          setLayers({ annotations: false, single: true, centerHighlight: false });
+          setView({ x: 0, scale: opts.scale || 3.0 });
+        } else if (name === 'square') { resetShape(); }
+        else return false;
+        if (opts.eye !== undefined && name !== 'wall') setLayers({ eye: !!opts.eye });
+        if (opts.scale !== undefined && PRESET_NAMES.includes(name)) setView({ scale: opts.scale });
+        render();
+        return name;
+      }
+
+      window.__patternLab = {
+        version: 1, unit: 'u3-1', ready: true, isVideo,
+        info: () => ({
+          unit: 'u3-1', video: isVideo, safe: safePx,
+          modes: MODES.slice(), presets: PRESET_NAMES.slice(),
+          modeEdges: JSON.parse(JSON.stringify(MODE_EDGES)),
+          sliders: RANGE_TARGETS.slice(),
+          scenes: ['wall', 'edit', 'single', 'single-clean', 'square']
+        }),
+        getState, frame, clickText, setRange, sweep, sweepAt, setView, setLayers,
+        seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+        setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); applySafe(); render(); return safePx; },
+        resetView: resetViewApi,
+        modes: () => MODES.slice(),
+        setMode: setModeApi,
+        presets: () => PRESET_NAMES.slice(),
+        setPreset: setPresetApi,
+        setAnnotations: (on) => setLayers({ annotations: !!on }),
+        setEye: (on) => setLayers({ eye: !!on }),
+        setColors: (n) => setLayers({ colors: n }),
+        getControlPoints: (edges) => snapshotPoints(edges),
+        setControlPoints,
+        setControlPoint: (edge, index, x, y) => {
+          if (!state[edge] || !state[edge][index]) return false;
+          const map = {}; map[edge] = clonePts(state[edge]);
+          map[edge][index] = { x, y };
+          return setControlPoints(map);
+        },
+        squarePoints,
+        resetShape,
+        planDrag, planMorph, dragPoint,
+        seek, seekDrag: seek, playDrag,
+        pauseDrag: () => { if (dragPlan) cancelAnimationFrame(dragPlan.raf); return dragPlan ? dragPlan.progress : null; },
+        getDragState,
+        clear: () => resetShape(),
+        undo,
+        preset
+      };
+
+      if (isVideo) {
+        document.documentElement.classList.add('video-mode');
+        soundEngine.enabled = false;
+        viewport.resetting = false;
+        viewport.x = viewport.targetX = 0; // 一般模式為 -130 讓右側面板，影片模式置中
+        viewport.scale = viewport.targetScale = params.get('scale') ? Number(params.get('scale')) : 1.2;
+        applySafe.baseY = 0;
+        applySafe();
+        const pr = params.get('preset');
+        if (pr && PRESET_NAMES.includes(pr)) applyPreset(pr);
+        const md = params.get('mode');
+        if (md && MODES.includes(md)) setMode(md, false);
+        // 影片預設淨版：標註與中央高亮關（&annot=1 / &highlight=1 可開回）
+        setLayers({
+          annotations: params.get('annot') === '1',
+          centerHighlight: params.get('highlight') === '1',
+          eye: params.get('eye') !== '0',
+          single: params.get('single') === '1',
+          light: params.get('light') === '1'
+        });
+        if (params.get('colors')) setLayers({ colors: Number(params.get('colors')) });
+        if (params.get('handles') !== null) setLayers({ handles: params.get('handles') === '1' });
+        if (params.get('domain') !== null) setLayers({ domain: params.get('domain') === '1' });
+        updateAreaReadout();
+        render();
+      }
+    })();
   </script>
 </body>
 </html>
