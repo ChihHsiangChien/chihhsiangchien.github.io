@@ -283,7 +283,7 @@
     </div>
   </div>
 
-  <div id="autoBadge">放置播放中・點畫面或按任意鍵接手</div>
+  <div id="autoBadge">放置播放中・點畫面接手・拖曳環視</div>
   <div id="autoCaption"></div>
   <div id="statusLine">管腔模型載入中…</div>
 
@@ -299,6 +299,7 @@
         <li><b>岔路選擇</b>：主動脈弓前用 <span class="keyHint">←</span><span class="keyHint">↑</span><span class="keyHint">→</span>（或 A / W / D、觸控按鈕）鎖定要配送的器官；不選就自動去最缺氧的那個。</li>
         <li><b>器官氧量</b>會隨時間下降，紅燈就是在喊救命；缺氧急件及時送達有雙倍分。</li>
         <li>依序完成三個任務；通道上方的<b>路牌</b>會標示目前位置，右上角小地圖同步顯示你在雙循環的哪裡。</li>
+        <li><b>拖曳環視</b>：在畫面上拖曳可以轉頭看四周、甚至回頭看剛通過的瓣膜與路牌，放開後視線會平滑回到前方。</li>
       </ul>
       <button id="btnStart" class="bigBtn" type="button">開始配送</button>
       <button id="btnAutoStart" class="bigBtn" type="button">放置播放（自動示範）</button>
@@ -1345,7 +1346,15 @@ function updateValves(dt) {
     const nearFade = dHero > 0
       ? THREE.MathUtils.clamp((camDist - 3.0) / 1.2, 0, 1)
       : THREE.MathUtils.clamp((camDist - 1.0) / 0.9, 0, 1);
-    const op = nearFade * pastFade;
+    let op = nearFade * pastFade;
+    // 回頭看時：剛通過的瓣膜要看得到（不能隱形），淡出距離放寬；
+    // 視線轉回前方時平滑回到原本的防碎片淡出
+    const backK = lookBackAmount();
+    if (backK > 0 && dHero > 0) {
+      const backOp = THREE.MathUtils.clamp((camDist - 0.55) / 0.85, 0, 1) *
+        THREE.MathUtils.clamp(1 - Math.max(0, dHero - viewParams().camBack - 7) / 3.5, 0, 1);
+      op = op * (1 - backK) + backOp * backK;
+    }
     v.group.visible = op > 0.02;
     for (const m of v.mats) { m.opacity = op; m.depthWrite = op > 0.6; }
   }
@@ -1693,7 +1702,9 @@ function updateValveLabel() {
   const v = ahead && valves.find(v => v.id === ahead);
   if (!v) return;
   _proj.copy(v.center).project(camera);
-  if (_proj.z < 1 && _proj.z > -1) {
+  const inFront = _proj.z < 1 && _proj.z > -1 &&
+    v.center.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) > 0;
+  if (inFront) {
     ui.valveLabel.textContent = v.name;
     ui.valveLabel.style.display = '';
     ui.valveLabel.style.left = ((_proj.x * 0.5 + 0.5) * innerWidth).toFixed(1) + 'px';
@@ -1817,36 +1828,52 @@ function updateRoadSigns() {
     let d = arc - S.s;
     d = ((d % route.total) + route.total * 1.5) % route.total - route.total / 2;
     s.d = d;
-    if (d > -4.6 && d < 17) cands.push(s); else s.group.visible = false;
+    if (d > -17 && d < 17) cands.push(s); else s.group.visible = false;
   }
   cands.sort((a, b) => a.d - b.d);
-  // 主牌：最接近主角前方一點（剛經過或即將到達）；次牌：再下一塊，淡顯預告
+  // 主牌：看前方時最接近主角前方一點；回頭看時改強調身後路牌
+  // （相機在主角後方約 5.6 弧長，身後路牌 d 約 -8 附近最清楚）
+  const lookingBack = Math.abs(LOOK.yaw) > 1.2;
   let primary = null, bestScore = 1e9;
   for (const s of cands) {
-    const score = Math.abs(s.d - 1.2) + (s.d < 0 ? 3 : 0); // 優先前方路牌
+    const score = lookingBack
+      ? (s.d < -2 ? Math.abs(s.d + 10) : 1e8)
+      : Math.abs(s.d - 1.2) + (s.d < 0 ? 3 : 0);
     if (score < bestScore) { bestScore = score; primary = s; }
   }
+  if (bestScore >= 1e8) primary = null;
   let preview = null;
   if (primary) {
-    for (const s of cands) if (s.d > primary.d + 2.5) { preview = s; break; }
+    if (lookingBack) {
+      for (let i = cands.length - 1; i >= 0; i--)
+        if (cands[i].d < primary.d - 2.5 && cands[i].text !== primary.text)
+          { preview = cands[i]; break; }
+    } else {
+      for (const s of cands)
+        if (s.d > primary.d + 2.5 && s.text !== primary.text) { preview = s; break; }
+    }
   }
   for (const s of cands) {
     s.group.quaternion.copy(camera.quaternion); // 懸掛牌迎著相機，任何段落可讀
-    const nearFade = THREE.MathUtils.clamp(
-      (s.group.position.distanceTo(camera.position) - 2.6) / 1.8, 0, 1);
+    const signCamDist = s.group.position.distanceTo(camera.position);
+    const nearFade = THREE.MathUtils.clamp((signCamDist - 2.2) / 1.6, 0, 1);
+    // 路牌依距離縮放：回頭時身後牌離相機近，不縮放會變巨大擋滿畫面
+    const signScale = THREE.MathUtils.clamp(signCamDist / 7.5, 0.42, 1);
     if (s === primary) {
-      const fade = Math.min(
-        THREE.MathUtils.clamp((17 - s.d) / 4, 0, 1),
-        THREE.MathUtils.clamp((s.d + 4.6) / 1.6, 0, 1)) * nearFade;
+      const fade = (lookingBack
+        ? THREE.MathUtils.clamp((20 - signCamDist) / 6, 0, 1)
+        : Math.min(
+            THREE.MathUtils.clamp((17 - s.d) / 4, 0, 1),
+            THREE.MathUtils.clamp((s.d + 4.6) / 1.6, 0, 1))) * nearFade;
       s.group.visible = fade > 0.03;
       s.mat.opacity = fade;
       for (const m of s.rodMats) m.opacity = fade;
-      s.group.scale.setScalar(1);
+      s.group.scale.setScalar(signScale);
     } else if (s === preview) {
       s.group.visible = nearFade > 0.03;
       s.mat.opacity = 0.42 * nearFade;
       for (const m of s.rodMats) m.opacity = 0.42 * nearFade;
-      s.group.scale.setScalar(0.92);
+      s.group.scale.setScalar(0.92 * signScale);
     } else s.group.visible = false;
   }
 }
@@ -1870,6 +1897,24 @@ const _dirHero = new THREE.Vector3(), _dirAhead = new THREE.Vector3();
 const _axis0 = new THREE.Vector3(), _axisCand = new THREE.Vector3(), _smoothAxis = new THREE.Vector3(0, 0, -1);
 const _rightAxis = new THREE.Vector3(), _scrRight = new THREE.Vector3(), _scrUp = new THREE.Vector3();
 let camSnapped = false;
+/* 拖曳環視：相機位置不動、只轉視線方向（不穿牆，細微血管內也能回頭）。
+   yaw 正值看右、±180° 回頭；pitch 正值看上、限制 ±70° 不翻轉。
+   放開後 0.6 秒 ease-out 平滑回到前方。 */
+const LOOK = { yaw:0, pitch:0, dragging:false, pointerId:null,
+               startX:0, startY:0, lastX:0, lastY:0, moved:0, downAt:0,
+               returnStart:0, fromYaw:0, fromPitch:0 };
+const _forwardAxis = new THREE.Vector3(0, 0, -1);
+const _viewAxis = new THREE.Vector3(0, 0, -1);
+const _tangentAxis = new THREE.Vector3(0, 0, -1);
+const _backSample = { pos:new THREE.Vector3(), tan:new THREE.Vector3(),
+                      nor:new THREE.Vector3(), bin:new THREE.Vector3(), radius:2, segId:'' };
+function lookBackAmount() {
+  const a = Math.abs(LOOK.yaw);
+  return THREE.MathUtils.clamp((a - 0.7) / 0.9, 0, 1);
+}
+function resetLook() {
+  LOOK.yaw = 0; LOOK.pitch = 0; LOOK.returnStart = 0;
+}
 let _lookAheadUsed = 5;
 function snapCamera() { camSnapped = false; }
 function heroDownFor(radius) { return THREE.MathUtils.clamp(radius * 0.36, 0.10, 0.78); } // 細微血管內主角貼近中心線
@@ -1942,14 +1987,74 @@ function updateCamera(dt) {
   if (!camSnapped) _smoothAxis.copy(_axisCand);
   else _smoothAxis.lerp(_axisCand,
     Math.min(1, dt * (_smoothAxis.angleTo(_axisCand) > 0.08 ? 16 : 8))).normalize();
-  _lookPt.copy(camera.position).addScaledVector(_smoothAxis, 10);
+  _forwardAxis.copy(_smoothAxis);
+  // 放開後回正（用真實時間，低幀率下也約 0.6 秒完成）
+  if (!LOOK.dragging && LOOK.returnStart) {
+    const p = Math.min(1, (performance.now() - LOOK.returnStart) / 600);
+    const ease = 1 - Math.pow(1 - p, 3); // ease-out cubic
+    LOOK.yaw = LOOK.fromYaw * (1 - ease);
+    LOOK.pitch = LOOK.fromPitch * (1 - ease);
+    if (p >= 1) { LOOK.yaw = 0; LOOK.pitch = 0; LOOK.returnStart = 0; }
+  }
+  _viewAxis.copy(_smoothAxis);
+  if (LOOK.yaw || LOOK.pitch) {
+    _viewAxis.applyAxisAngle(smoothUp, -LOOK.yaw);
+    _rightAxis.crossVectors(_viewAxis, smoothUp).normalize();
+    _viewAxis.applyAxisAngle(_rightAxis, LOOK.pitch).normalize();
+    // 接近回頭時視線軸改瞄準相機後方約 3.2 弧長的中心線點：沿管腔看回去，
+    // 彎道（如主動脈弓）處不會把視線射進管壁變成一片糊牆，
+    // 剛通過的瓣膜也落在視線中央
+    sampleAt(route, S.s - vp.camBack - 3.2, _backSample);
+    _tangentAxis.copy(_backSample.pos).sub(camera.position).normalize();
+    _rightAxis.crossVectors(_tangentAxis, smoothUp).normalize();
+    _tangentAxis.applyAxisAngle(_rightAxis, LOOK.pitch).normalize();
+    const alignK = THREE.MathUtils.smoothstep(Math.abs(LOOK.yaw), 1.1, 2.9);
+    _viewAxis.lerp(_tangentAxis, alignK).normalize();
+  }
+  _lookPt.copy(camera.position).addScaledVector(_viewAxis, 10);
   camera.lookAt(_lookPt);
   camSnapped = true;
 }
-/* 放置模式點畫面接手 */
-renderer.domElement.addEventListener('pointerdown', () => {
-  if (S.autoplay) setAutoplay(false);
+/* 拖曳環視（滑鼠/觸控統一 pointer events，只綁 3D 畫布：
+   從 HUD 按鈕開始的拖曳不觸發環視，岔路按鈕照常可點）。
+   放置模式分工：點一下（位移小、短按）接手；拖曳超過門檻只是環視。 */
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (LOOK.dragging) return; // 多指不誤觸：只認第一根
+  LOOK.dragging = true;
+  LOOK.pointerId = e.pointerId;
+  LOOK.startX = LOOK.lastX = e.clientX;
+  LOOK.startY = LOOK.lastY = e.clientY;
+  LOOK.moved = 0;
+  LOOK.downAt = performance.now();
+  LOOK.returnStart = 0;
+  try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
 });
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!LOOK.dragging || e.pointerId !== LOOK.pointerId) return;
+  const dx = e.clientX - LOOK.lastX, dy = e.clientY - LOOK.lastY;
+  LOOK.lastX = e.clientX; LOOK.lastY = e.clientY;
+  LOOK.moved = Math.max(LOOK.moved,
+    Math.hypot(e.clientX - LOOK.startX, e.clientY - LOOK.startY));
+  // 一次滑動（約 62% 畫面寬）約轉 180 度回頭
+  const sens = Math.PI / (Math.min(innerWidth, 900) * 0.62);
+  LOOK.yaw = THREE.MathUtils.clamp(LOOK.yaw + dx * sens, -Math.PI, Math.PI);
+  LOOK.pitch = THREE.MathUtils.clamp(LOOK.pitch - dy * sens, -1.222, 1.222);
+});
+function endLookDrag(e, cancelled) {
+  if (!LOOK.dragging || e.pointerId !== LOOK.pointerId) return;
+  LOOK.dragging = false;
+  LOOK.pointerId = null;
+  const isTap = !cancelled && LOOK.moved < 10 &&
+    performance.now() - LOOK.downAt < 450;
+  if (isTap && S.autoplay) setAutoplay(false); // 放置模式點一下接手
+  if (LOOK.yaw || LOOK.pitch) {
+    LOOK.fromYaw = LOOK.yaw;
+    LOOK.fromPitch = LOOK.pitch;
+    LOOK.returnStart = performance.now();
+  }
+}
+renderer.domElement.addEventListener('pointerup', e => endLookDrag(e, false));
+renderer.domElement.addEventListener('pointercancel', e => endLookDrag(e, true));
 
 /* ============ 視覺同步 ============ */
 function heartPulse() {
@@ -2327,7 +2432,8 @@ $('btnExercise').addEventListener('click', e => {
 });
 $('btnResetView').addEventListener('click', () => {
   snapCamera();
-  showToast('相機鎖定中心線<small>跟著血流前進，不需要手動調整</small>', '', 1400);
+  resetLook();
+  showToast('視線回到前方<small>拖曳畫面可以環視與回頭看，放開自動回正</small>', '', 1400);
 });
 $('btnSettle').addEventListener('click', showSettlement);
 $('btnContinue').addEventListener('click', () => $('settleModal').classList.add('hide'));
@@ -2453,6 +2559,11 @@ Object.defineProperties(gameState, {
     volume:PLAQUE_INFO.volume }) },
   auto:{ enumerable:true, get:() => ({ loops:AUTO.loops, routes:{ ...AUTO.routes } }) },
   flowFactor:{ enumerable:true, get:() => +S.flowFactor.toFixed(3) },
+  look:{ enumerable:true, get:() => ({
+    yawDeg:+(LOOK.yaw * 180 / Math.PI).toFixed(1),
+    pitchDeg:+(LOOK.pitch * 180 / Math.PI).toFixed(1),
+    angleDeg:+(_viewAxis.angleTo(_forwardAxis) * 180 / Math.PI).toFixed(1),
+    dragging:LOOK.dragging }) },
   valves:{ enumerable:true, get:() => valves.map(v => ({ id:v.id, kind:v.kind,
     leaflets:v.leaflets, ringR:+v.R.toFixed(2), tubeR:+v.tubeR.toFixed(2),
     ringToTube:+(v.R / v.tubeR).toFixed(3), spanOverlap:v.spanOverlap,
