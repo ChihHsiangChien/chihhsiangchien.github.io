@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>動脈 → 微血管網 → 靜脈 3D 互動原型（含組織細胞與堵塞分流）</title>
+  <style>
+    :root {
+      --bg-dark: #0f141c;
+      --panel-bg: rgba(20, 27, 38, 0.88);
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --text-main: #f0f4f8;
+      --text-muted: #9aa7b8;
+      --accent: #38bdf8;
+      --artery: #e53935;
+      --capillary: #a855f7;
+      --vein: #4a4e9e;
+      --clot: #f59e0b;
+      --danger: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    /* 頂部標題與狀態列 */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .title-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-width: 65vw;
+    }
+
+    .title-card h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .title-card .subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .top-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: rgba(38, 49, 68, 0.95);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+
+    .btn.warn {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--clot);
+      color: #fef3c7;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .preset-btn {
+      min-height: 44px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      border-radius: 10px;
+    }
+
+    .preset-btn.danger-active {
+      background: rgba(248, 113, 113, 0.22);
+      border-color: var(--danger);
+      color: #fee2e2;
+    }
+
+    /* 視角預設膠囊 */
+    .camera-presets {
+      position: fixed;
+      top: 76px;
+      left: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .zoom-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 右側控制面板 */
+    .control-panel {
+      position: fixed;
+      top: 76px;
+      right: 12px;
+      width: 288px;
+      max-height: calc(100vh - 168px);
+      overflow-y: auto;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 14px;
+      padding: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+
+    .control-panel.collapsed {
+      transform: translateX(calc(100% + 20px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-main);
+    }
+
+    .control-label span.val {
+      color: var(--accent);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      outline: none;
+      margin: 6px 0;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f141c;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f141c;
+      cursor: pointer;
+    }
+
+    .status-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .status-box strong {
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--panel-border);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    /* 選取資訊卡 */
+    .info-card {
+      position: fixed;
+      left: 12px;
+      bottom: 84px;
+      width: min(330px, calc(100vw - 24px));
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-left: 4px solid var(--accent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 12px;
+      padding: 12px 14px;
+      z-index: 20;
+      display: none;
+    }
+
+    .info-card.visible {
+      display: block;
+    }
+
+    .info-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .info-card-header strong {
+      font-size: 14px;
+    }
+
+    .info-card-close {
+      min-width: 36px;
+      min-height: 36px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .info-card p {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #d6deea;
+    }
+
+    .info-stats {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .info-stat-box {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+
+    .info-stat-box b {
+      display: block;
+      color: var(--text-main);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+
+    /* 底部播放控制列 */
+    .bottom-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 14px;
+      z-index: 20;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+    }
+
+    .speed-group {
+      display: flex;
+      gap: 4px;
+      border-left: 1px solid var(--panel-border);
+      border-right: 1px solid var(--panel-border);
+      padding: 0 6px;
+    }
+
+    .speed-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .speed-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+
+    @media (max-width: 720px) {
+      .control-panel {
+        top: auto;
+        bottom: 80px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-height: 48vh;
+      }
+      .control-panel.collapsed {
+        transform: translateY(calc(100% + 100px));
+      }
+      .info-card {
+        top: 132px;
+        bottom: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <header class="top-bar">
+    <div class="title-card">
+      <h1>動脈 → 微血管網 → 靜脈 3D 互動模擬</h1>
+      <div class="subtitle">點擊微血管分支模擬「局部堵塞與分流」｜單指旋轉｜雙指縮放平移</div>
+    </div>
+    <div class="top-actions">
+      <button id="toggle-panel-btn" class="btn active" type="button">控制面板</button>
+    </div>
+  </header>
+
+  <nav class="camera-presets" aria-label="視角與生理情境">
+    <div class="preset-row">
+      <button class="btn active" data-preset="overview" type="button">全覽斜視</button>
+      <button class="btn" data-preset="top" type="button">正面俯視</button>
+      <button class="btn" data-preset="closeup" type="button">微血管特寫</button>
+      <button class="btn" id="reset-view-btn" type="button">重置視角</button>
+      <div class="zoom-badge" id="zoom-readout">100%</div>
+    </div>
+    <div class="preset-row" aria-label="生理狀態情境">
+      <button id="scenario-rest-btn" class="btn preset-btn active" type="button">靜息狀態</button>
+      <button id="scenario-exercise-btn" class="btn preset-btn" type="button">劇烈運動</button>
+      <button id="scenario-ischemia-btn" class="btn preset-btn" type="button">局部缺血</button>
+    </div>
+  </nav>
+
+  <aside id="control-panel" class="control-panel" aria-label="生理參數控制面板">
+    <div class="status-box" id="occlusion-status">
+      <div>暢通微血管：<strong id="open-branch-count">7 / 7</strong></div>
+      <div>代償流速倍率：<strong id="shunt-boost-val">1.00x</strong></div>
+    </div>
+
+    <div class="control-group">
+      <button id="clear-clots-btn" class="btn warn" type="button" style="width: 100%; display: none;">
+        清除所有局部堵塞
+      </button>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="bpm-slider">心率 / 血流速度</label>
+        <span class="val" id="bpm-val">75 BPM</span>
+      </div>
+      <input id="bpm-slider" type="range" min="40" max="180" step="1" value="75" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="dilation-slider">微血管擴張 / 收縮</label>
+        <span class="val" id="dilation-val">1.00x</span>
+      </div>
+      <input id="dilation-slider" type="range" min="0.5" max="1.6" step="0.05" value="1.0" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="exchange-slider">氣體交換強度 (O2/CO2)</label>
+        <span class="val" id="exchange-val">100%</span>
+      </div>
+      <input id="exchange-slider" type="range" min="0" max="100" step="1" value="100" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="opacity-slider">血管壁透明度</label>
+        <span class="val" id="opacity-val">0.38</span>
+      </div>
+      <input id="opacity-slider" type="range" min="0.15" max="0.85" step="0.01" value="0.38" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <label for="tissue-opacity-slider">組織細胞透明度</label>
+        <span class="val" id="tissue-opacity-val">0.22</span>
+      </div>
+      <input id="tissue-opacity-slider" type="range" min="0.05" max="0.60" step="0.01" value="0.22" />
+    </div>
+
+    <div class="control-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+      <button id="toggle-gas-btn" class="btn active" type="button" style="padding: 0 8px; font-size: 12px;">
+        氣體粒子：開
+      </button>
+      <button id="toggle-tissue-btn" class="btn active" type="button" style="padding: 0 8px; font-size: 12px;">
+        組織細胞：開
+      </button>
+    </div>
+
+    <div class="legend">
+      <div class="legend-row">
+        <span class="swatch" style="background: #e53935;"></span>
+        <span>動脈端（充氧血，高脈壓）</span>
+      </div>
+      <div class="legend-row">
+        <span class="swatch" style="background: linear-gradient(90deg, #e53935, #4a4e9e);"></span>
+        <span>微血管網（點擊分支可模擬堵塞）</span>
+      </div>
+      <div class="legend-row">
+        <span class="swatch" style="background: #f59e0b; border-radius: 50%;"></span>
+        <span>局部堵塞（血栓 / 血球停滯分流）</span>
+      </div>
+      <div class="legend-row">
+        <span class="swatch" style="background: #4a4e9e;"></span>
+        <span>靜脈端（減氧血，平穩回流）</span>
+      </div>
+      <div class="legend-row">
+        <span class="swatch" style="background: #6ee7b7; opacity: 0.65; border-radius: 50%;"></span>
+        <span>周圍組織細胞層（含細胞核）</span>
+      </div>
+      <div class="legend-row">
+        <span class="swatch" style="background: #6d597a; opacity: 0.85; border-radius: 50%;"></span>
+        <span>缺氧組織細胞（鄰近微血管堵塞）</span>
+      </div>
+    </div>
+  </aside>
+
+  <section id="info-card" class="info-card" aria-live="polite">
+    <div class="info-card-header">
+      <strong id="info-title">血管區段</strong>
+      <button id="info-close-btn" class="info-card-close" type="button" aria-label="關閉說明">×</button>
+    </div>
+    <p id="info-desc"></p>
+    <div class="info-stats">
+      <div class="info-stat-box">管徑 / 狀態<b id="info-diameter">-</b></div>
+      <div class="info-stat-box">血流與壓力<b id="info-pressure">-</b></div>
+    </div>
+  </section>
+
+  <footer class="bottom-bar" aria-label="播放控制列">
+    <button id="play-pause-btn" class="btn active" type="button">暫停</button>
+    <button id="step-back-btn" class="btn" type="button">後退</button>
+    <button id="step-fwd-btn" class="btn" type="button">前進</button>
+    <div class="speed-group" role="group" aria-label="播放速度倍率">
+      <button class="speed-btn" data-speed="0.25" type="button">0.25x</button>
+      <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+      <button class="speed-btn active" data-speed="1" type="button">1x</button>
+      <button class="speed-btn" data-speed="2" type="button">2x</button>
+    </div>
+    <button id="reset-all-btn" class="btn" type="button">重置</button>
+  </footer>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================
+    // 1. 狀態管理 (State)
+    // =========================================================
+    const DEFAULT_STATE = {
+      isPlaying: true,
+      speedMultiplier: 1.0,
+      bpm: 75,
+      capillaryDilation: 1.0,
+      gasExchange: 1.0,
+      vesselOpacity: 0.38,
+      tissueOpacity: 0.22,
+      showGasParticles: true,
+      showTissueCells: true,
+      selectedSegment: null
+    };
+
+    const state = { ...DEFAULT_STATE };
+    let simTime = 0;
+
+    // 7 條微血管的堵塞狀態陣列 (false = 暢通, true = 局部堵塞)
+    const BRANCH_COUNT = 7;
+    const branchBlocked = new Array(BRANCH_COUNT).fill(false);
+
+    const SEGMENT_INFO = {
+      artery: {
+        title: '動脈端（Artery）',
+        color: '#e53935',
+        desc: '承接心臟泵出的高壓充氧血，管壁較厚且富含彈性纖維，會隨心搏產生明顯的脈動擴張與收縮。',
+        diameter: '較粗（主幹）',
+        pressure: '高脈壓、流速快'
+      },
+      vein: {
+        title: '靜脈端（Vein）',
+        color: '#4a4e9e',
+        desc: '將完成氣體交換的減氧血重新匯集。脈動已幾乎衰減，血流呈現平穩連續的狀態流回心臟。',
+        diameter: '較粗（匯流主幹）',
+        pressure: '低壓、平穩回流'
+      }
+    };
+
+    const CAMERA_PRESETS = {
+      overview: { pos: new THREE.Vector3(0, 7.2, 16.5), target: new THREE.Vector3(0, 0, 0) },
+      top: { pos: new THREE.Vector3(0, 17.5, 0.2), target: new THREE.Vector3(0, 0, 0) },
+      closeup: { pos: new THREE.Vector3(0.4, 2.2, 7.2), target: new THREE.Vector3(0, 0, 0) }
+    };
+
+    // =========================================================
+    // 2. 渲染引擎 (Renderer & Scene Setup)
+    // =========================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f141c);
+    scene.fog = new THREE.FogExp2(0x0f141c, 0.017);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.copy(CAMERA_PRESETS.overview.pos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 4;
+    controls.maxDistance = 32;
+    controls.target.copy(CAMERA_PRESETS.overview.target);
+    controls.update();
+
+    const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.8);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(8, 12, 10);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+    fillLight.position.set(-10, -4, -6);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.PointLight(0xfca5a5, 0.7, 30);
+    rimLight.position.set(-6, 3, 6);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(32, 32, 0x1e293b, 0x151e2c);
+    grid.position.y = -4.2;
+    scene.add(grid);
+
+    // =========================================================
+    // 3. 血管網、血栓與組織細胞生成 (GeometryBuilder)
+    // =========================================================
+    const vesselGroup = new THREE.Group();
+    scene.add(vesselGroup);
+
+    const clickableMeshes = [];
+    const arteryCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-10.5, 0.0, 0.0),
+      new THREE.Vector3(-8.2, 0.05, 0.0),
+      new THREE.Vector3(-5.8, 0.0, 0.0),
+      new THREE.Vector3(-4.2, 0.0, 0.0)
+    ]);
+
+    const veinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(4.2, 0.0, 0.0),
+      new THREE.Vector3(5.8, 0.0, 0.0),
+      new THREE.Vector3(8.2, -0.05, 0.0),
+      new THREE.Vector3(10.5, 0.0, 0.0)
+    ]);
+
+    const branchSpecs = [
+      { y1: 2.3, z1: 0.6,  y2: 2.0, z2: -0.5, y3: 1.4, z3: 0.2 },
+      { y1: 1.4, z1: -1.4, y2: 1.7, z2: -0.8, y3: 0.9, z3: -0.4 },
+      { y1: 0.8, z1: 1.6,  y2: 0.4, z2: 1.9,  y3: 0.6, z3: 0.8 },
+      { y1: 0.0, z1: 0.0,  y2: 0.2, z2: -0.6, y3: -0.1, z3: 0.4 },
+      { y1: -0.9, z1: -1.6, y2: -0.6, z2: -1.8, y3: -0.7, z3: -0.9 },
+      { y1: -1.6, z1: 1.2,  y2: -1.9, z2: 0.6,  y3: -1.1, z3: -0.2 },
+      { y1: -2.3, z1: -0.5, y2: -2.1, z2: 0.7,  y3: -1.5, z3: 0.1 }
+    ];
+
+    // 修正吻合處：微血管起終點依分支方向微幅分散並內縮進主幹，形成自然的小動脈分岔與小靜脈匯流
+    const capillaryCurves = branchSpecs.map((b) => new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-4.55, b.y1 * 0.14, b.z1 * 0.14),
+      new THREE.Vector3(-3.65, b.y1 * 0.36, b.z1 * 0.36),
+      new THREE.Vector3(-2.55, b.y1 * 0.72, b.z1 * 0.72),
+      new THREE.Vector3(-1.0, b.y1, b.z1),
+      new THREE.Vector3(0.4, b.y2, b.z2),
+      new THREE.Vector3(2.1, b.y3, b.z3),
+      new THREE.Vector3(3.65, b.y3 * 0.38, b.z3 * 0.38),
+      new THREE.Vector3(4.55, b.y3 * 0.14, b.z3 * 0.14)
+    ]));
+
+    const fullPaths = capillaryCurves.map((capCurve) => {
+      const pts = [
+        ...arteryCurve.getPoints(12).slice(0, -1),
+        ...capCurve.getPoints(24),
+        ...veinCurve.getPoints(12).slice(1)
+      ];
+      return new THREE.CatmullRomCurve3(pts);
+    });
+
+    function createVesselMaterial(hexColor, emissiveHex = 0x000000) {
+      return new THREE.MeshPhysicalMaterial({
+        color: hexColor,
+        emissive: emissiveHex,
+        emissiveIntensity: 0.18,
+        roughness: 0.25,
+        metalness: 0.05,
+        transparent: true,
+        opacity: state.vesselOpacity,
+        depthWrite: false,
+        side: THREE.FrontSide
+      });
+    }
+
+    const arteryMat = createVesselMaterial(0xe53935, 0x450a0a);
+    const veinMat = createVesselMaterial(0x4a4e9e, 0x1e1b4b);
+
+    // 使用 LatheGeometry 一體成形建立「主幹＋平滑漸縮吻合口」，消除雙幾何重疊接縫
+    function createTaperedTrunkGeometry(isArtery) {
+      const pts = [];
+      const steps = 40;
+      const xStart = isArtery ? -10.5 : 3.55;
+      const xEnd = isArtery ? -3.55 : 10.5;
+      const mainR = isArtery ? 0.72 : 0.78;
+      const tipR = isArtery ? 0.38 : 0.40;
+
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = THREE.MathUtils.lerp(xStart, xEnd, u);
+        let r = mainR;
+
+        if (isArtery) {
+          // 右側末端 (x: -5.4 -> -3.55) 使用 smoothstep 平滑漸縮
+          const t = THREE.MathUtils.clamp((x - (-5.4)) / ((-3.55) - (-5.4)), 0, 1);
+          const smooth = t * t * (3 - 2 * t);
+          r = THREE.MathUtils.lerp(mainR, tipR, smooth);
+        } else {
+          // 左側前端 (x: 3.55 -> 5.4) 使用 smoothstep 平滑漸擴
+          const t = THREE.MathUtils.clamp((x - 3.55) / (5.4 - 3.55), 0, 1);
+          const smooth = t * t * (3 - 2 * t);
+          r = THREE.MathUtils.lerp(tipR, mainR, smooth);
+        }
+        pts.push(new THREE.Vector2(r, x));
+      }
+
+      const geo = new THREE.LatheGeometry(pts, 28);
+      geo.rotateZ(-Math.PI / 2); // 將 Lathe 的 Y 軸轉向 X 軸
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const arteryMesh = new THREE.Mesh(createTaperedTrunkGeometry(true), arteryMat);
+    arteryMesh.userData.segment = 'artery';
+    vesselGroup.add(arteryMesh);
+    clickableMeshes.push(arteryMesh);
+
+    const veinMesh = new THREE.Mesh(createTaperedTrunkGeometry(false), veinMat);
+    veinMesh.userData.segment = 'vein';
+    vesselGroup.add(veinMesh);
+    clickableMeshes.push(veinMesh);
+
+    // 微血管網 Meshes 與血栓標記
+    const capillaryMeshes = [];
+    const capillaryMaterials = [];
+    const clotMeshes = [];
+    const colArtery = new THREE.Color(0xe53935);
+    const colVein = new THREE.Color(0x4a4e9e);
+
+    const clotGeo = new THREE.SphereGeometry(0.32, 16, 16);
+    const clotMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0x92400e,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
+      metalness: 0.05
+    });
+
+    capillaryCurves.forEach((curve, idx) => {
+      const tubeGeo = new THREE.TubeGeometry(curve, 48, 0.22, 12, false);
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        emissive: 0x3b0764,
+        emissiveIntensity: 0.12,
+        roughness: 0.28,
+        transparent: true,
+        opacity: state.vesselOpacity,
+        depthWrite: false
+      });
+
+      const posAttr = tubeGeo.attributes.position;
+      const colors = new Float32Array(posAttr.count * 3);
+      const tempCol = new THREE.Color();
+      for (let i = 0; i < posAttr.count; i++) {
+        const x = posAttr.getX(i);
+        const f = THREE.MathUtils.clamp((x + 4.2) / 8.4, 0, 1);
+        tempCol.copy(colArtery).lerp(colVein, f);
+        colors[i * 3] = tempCol.r;
+        colors[i * 3 + 1] = tempCol.g;
+        colors[i * 3 + 2] = tempCol.b;
+      }
+      tubeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const mesh = new THREE.Mesh(tubeGeo, mat);
+      mesh.userData.segment = 'capillary';
+      mesh.userData.branchIndex = idx;
+      vesselGroup.add(mesh);
+      capillaryMeshes.push(mesh);
+      capillaryMaterials.push(mat);
+      clickableMeshes.push(mesh);
+
+      // 每條微血管中段預置一個隱藏的血栓（局部堵塞）標記
+      const clotAnchor = curve.getPointAt(0.5);
+      const clot = new THREE.Mesh(clotGeo, clotMat);
+      clot.position.copy(clotAnchor);
+      clot.scale.set(1.25, 0.85, 0.85);
+      clot.visible = false;
+      clot.userData.segment = 'capillary';
+      clot.userData.branchIndex = idx;
+      scene.add(clot);
+      clotMeshes.push(clot);
+      clickableMeshes.push(clot);
+    });
+
+    // =========================================================
+    // 新增：周圍半透明組織細胞層 (Tissue Cells Layer)
+    // =========================================================
+    const tissueGroup = new THREE.Group();
+    scene.add(tissueGroup);
+
+    const healthyCellColor = new THREE.Color(0x6ee7b7);
+    const healthyCellEmissive = new THREE.Color(0x064e3b);
+    const hypoxicCellColor = new THREE.Color(0x6d597a);
+    const hypoxicCellEmissive = new THREE.Color(0x2e1038);
+
+    const healthyNucColor = new THREE.Color(0x10b981);
+    const healthyNucEmissive = new THREE.Color(0x065f46);
+    const hypoxicNucColor = new THREE.Color(0x4a3556);
+    const hypoxicNucEmissive = new THREE.Color(0x1f1128);
+
+    const cellGeo = new THREE.IcosahedronGeometry(0.68, 2);
+    const nucleusGeo = new THREE.SphereGeometry(0.22, 10, 10);
+
+    // 圍繞微血管床周圍分佈 22 顆立體半透明組織細胞，避開正中心主幹
+    const tissuePositions = [
+      [-1.8, 3.1, 0.8], [0.4, 3.2, -0.4], [2.2, 2.7, 0.7],
+      [-2.1, -3.0, 0.6], [0.2, -3.1, -0.7], [2.0, -2.8, 0.9],
+      [-0.5, 2.4, -2.1], [1.2, 1.8, -2.3], [-1.5, 1.2, -2.6],
+      [-0.4, -2.2, -2.2], [1.4, -1.7, -2.4], [-1.6, -1.0, -2.5],
+      [-0.6, 2.2, 2.3], [1.5, 1.6, 2.5], [-1.9, 0.9, 2.7],
+      [-0.2, -2.1, 2.4], [1.6, -1.4, 2.6], [-1.8, -0.9, 2.6],
+      [0.0, 0.1, -2.9], [0.2, 0.2, 3.0], [-2.8, 2.0, -1.6], [2.6, -1.8, -1.7]
+    ];
+
+    const tissueCellsData = [];
+
+    tissuePositions.forEach(([x, y, z], i) => {
+      const cellMat = new THREE.MeshPhysicalMaterial({
+        color: healthyCellColor.clone(),
+        emissive: healthyCellEmissive.clone(),
+        emissiveIntensity: 0.15,
+        roughness: 0.45,
+        metalness: 0.0,
+        transparent: true,
+        opacity: state.tissueOpacity,
+        depthWrite: false
+      });
+
+      const nucleusMat = new THREE.MeshStandardMaterial({
+        color: healthyNucColor.clone(),
+        emissive: healthyNucEmissive.clone(),
+        emissiveIntensity: 0.25,
+        roughness: 0.6,
+        transparent: true,
+        opacity: Math.min(state.tissueOpacity * 1.65, 0.75),
+        depthWrite: false
+      });
+
+      const cellPos = new THREE.Vector3(x, y, z);
+      const cell = new THREE.Mesh(cellGeo, cellMat);
+      cell.position.copy(cellPos);
+      const sx = 0.85 + (i % 3) * 0.22;
+      const sy = 0.78 + ((i + 1) % 3) * 0.18;
+      const sz = 0.82 + ((i + 2) % 3) * 0.20;
+      cell.scale.set(sx, sy, sz);
+      cell.rotation.set(i * 0.5, i * 0.8, 0);
+
+      const nuc = new THREE.Mesh(nucleusGeo, nucleusMat);
+      nuc.position.set((i % 2 === 0 ? 1 : -1) * 0.12, 0.08, 0.05);
+      cell.add(nuc);
+      tissueGroup.add(cell);
+
+      // 預先計算此細胞距離哪條微血管分支最近，供缺氧變色使用
+      let nearestIdx = 0;
+      let minDist = Infinity;
+      capillaryCurves.forEach((curve, bIdx) => {
+        for (let s = 0; s <= 10; s++) {
+          const p = curve.getPointAt(s / 10);
+          const d = cellPos.distanceTo(p);
+          if (d < minDist) {
+            minDist = d;
+            nearestIdx = bIdx;
+          }
+        }
+      });
+
+      tissueCellsData.push({
+        cellMat,
+        nucleusMat,
+        nearestBranchIndex: nearestIdx,
+        hypoxia: 0 // 0 = 健康翠綠, 1 = 缺氧暗紫灰
+      });
+    });
+
+    // 雙凹圓盤紅血球幾何體
+    function createRBCGeometry() {
+      const points = [];
+      const radius = 0.19;
+      const segments = 20;
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const angle = t * Math.PI;
+        const r = Math.sin(angle) * radius;
+        const rNorm = r / radius;
+        const halfThick = 0.055 * (0.28 + 1.15 * rNorm * rNorm - 0.85 * Math.pow(rNorm, 4));
+        points.push(new THREE.Vector2(Math.max(0.002, r), Math.cos(angle) * halfThick * 1.4));
+      }
+      const geo = new THREE.LatheGeometry(points, 16);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const RBC_COUNT = 220;
+    const rbcGeo = createRBCGeometry();
+    const rbcMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.28,
+      metalness: 0.08
+    });
+    const rbcInstanced = new THREE.InstancedMesh(rbcGeo, rbcMat, RBC_COUNT);
+    rbcInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(rbcInstanced);
+
+    const rbcData = [];
+    for (let i = 0; i < RBC_COUNT; i++) {
+      rbcData.push({
+        branchIndex: i % BRANCH_COUNT,
+        t: Math.random(),
+        speedFactor: 0.88 + Math.random() * 0.24,
+        offsetAngle: Math.random() * Math.PI * 2,
+        offsetRadius: Math.random() * 0.22,
+        spinSpeed: (Math.random() - 0.5) * 3.0,
+        spinPhase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // 氣體擴散粒子系統 (O2 與 CO2)
+    const GAS_COUNT = 90;
+    const gasGroup = new THREE.Group();
+    scene.add(gasGroup);
+
+    const o2Geo = new THREE.SphereGeometry(0.065, 8, 8);
+    const o2Mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+    const co2Mat = new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85 });
+
+    const gasParticles = [];
+    for (let i = 0; i < GAS_COUNT; i++) {
+      const isO2 = i % 2 === 0;
+      const mesh = new THREE.Mesh(o2Geo, isO2 ? o2Mat : co2Mat);
+      const branchIdx = i % BRANCH_COUNT;
+      const u = 0.15 + Math.random() * 0.7;
+      const anchor = capillaryCurves[branchIdx].getPointAt(u);
+      const dir = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.8,
+        (Math.random() - 0.5) * 1.4,
+        (Math.random() - 0.5) * 1.4
+      ).normalize();
+      gasGroup.add(mesh);
+      gasParticles.push({
+        mesh,
+        branchIdx,
+        isO2,
+        anchor,
+        dir,
+        phase: Math.random(),
+        speed: 0.35 + Math.random() * 0.35,
+        maxDist: 0.9 + Math.random() * 0.9
+      });
+    }
+
+    // =========================================================
+    // 4. 局部堵塞與分流邏輯 + 互動控制 (InputHandler)
+    // =========================================================
+    function getOpenBranchIndices() {
+      const list = [];
+      for (let i = 0; i < BRANCH_COUNT; i++) {
+        if (!branchBlocked[i]) list.push(i);
+      }
+      return list;
+    }
+
+    function getShuntSpeedMultiplier() {
+      const openCount = getOpenBranchIndices().length;
+      if (openCount === 0) return 0;
+      // 當部分微血管堵塞時，其他暢通分支流速會出現代償上升
+      return Math.min(2.1, Math.pow(BRANCH_COUNT / openCount, 0.55));
+    }
+
+    function updateOcclusionUI() {
+      const openCount = getOpenBranchIndices().length;
+      const boost = getShuntSpeedMultiplier();
+      document.getElementById('open-branch-count').textContent = `${openCount} / ${BRANCH_COUNT}`;
+      document.getElementById('shunt-boost-val').textContent = openCount === 0 ? '全阻斷 (0x)' : `${boost.toFixed(2)}x`;
+      document.getElementById('clear-clots-btn').style.display = openCount < BRANCH_COUNT ? 'inline-flex' : 'none';
+
+      capillaryMaterials.forEach((m, idx) => {
+        if (branchBlocked[idx]) {
+          m.emissive.setHex(0xb45309);
+          m.emissiveIntensity = 0.55;
+        } else if (state.selectedSegment === `capillary-${idx}`) {
+          m.emissive.setHex(0x3b0764);
+          m.emissiveIntensity = 0.72;
+        } else {
+          m.emissive.setHex(0x3b0764);
+          m.emissiveIntensity = 0.12;
+        }
+      });
+    }
+
+    function toggleBranchOcclusion(branchIndex) {
+      branchBlocked[branchIndex] = !branchBlocked[branchIndex];
+      const isBlocked = branchBlocked[branchIndex];
+      clotMeshes[branchIndex].visible = isBlocked;
+
+      const card = document.getElementById('info-card');
+      document.getElementById('info-title').textContent = `微血管分支 #${branchIndex + 1}`;
+      if (isBlocked) {
+        document.getElementById('info-desc').textContent =
+          '已模擬此分支局部堵塞（血栓）。後續紅血球將在動脈分岔口自動分流至其他暢通的微血管，並使其他分支流速出現代償性上升。再次點擊即可解除。';
+        document.getElementById('info-diameter').textContent = '狀態：局部堵塞';
+        document.getElementById('info-pressure').textContent = '血流停滯 / 周邊分流';
+        card.style.borderLeftColor = '#f59e0b';
+      } else {
+        document.getElementById('info-desc').textContent =
+          '此微血管分支已恢復暢通！紅血球可重新進入進行氣體交換（O2 擴散至周圍組織細胞，CO2 進入血管）。';
+        document.getElementById('info-diameter').textContent = '狀態：暢通';
+        document.getElementById('info-pressure').textContent = '正常慢速交換';
+        card.style.borderLeftColor = '#a855f7';
+      }
+      card.classList.add('visible');
+      state.selectedSegment = `capillary-${branchIndex}`;
+      updateOcclusionUI();
+    }
+
+    function clearAllClots() {
+      for (let i = 0; i < BRANCH_COUNT; i++) {
+        branchBlocked[i] = false;
+        clotMeshes[i].visible = false;
+      }
+      updateOcclusionUI();
+      if (state.selectedSegment && state.selectedSegment.startsWith('capillary-')) {
+        document.getElementById('info-card').classList.remove('visible');
+        state.selectedSegment = null;
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let activePointers = new Set();
+    let wasMultiTouch = false;
+
+    function screenToNDC(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function selectMainSegment(segmentKey) {
+      state.selectedSegment = segmentKey;
+      const card = document.getElementById('info-card');
+      if (!segmentKey) {
+        card.classList.remove('visible');
+        arteryMat.emissiveIntensity = 0.18;
+        veinMat.emissiveIntensity = 0.18;
+        updateOcclusionUI();
+        return;
+      }
+      const info = SEGMENT_INFO[segmentKey];
+      document.getElementById('info-title').textContent = info.title;
+      document.getElementById('info-desc').textContent = info.desc;
+      document.getElementById('info-diameter').textContent = info.diameter;
+      document.getElementById('info-pressure').textContent = info.pressure;
+      card.style.borderLeftColor = info.color;
+      card.classList.add('visible');
+      arteryMat.emissiveIntensity = segmentKey === 'artery' ? 0.85 : 0.18;
+      veinMat.emissiveIntensity = segmentKey === 'vein' ? 0.85 : 0.18;
+      updateOcclusionUI();
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      activePointers.add(e.pointerId);
+      if (activePointers.size > 1) {
+        wasMultiTouch = true;
+      } else {
+        wasMultiTouch = false;
+        pointerDownPos.x = e.clientX;
+        pointerDownPos.y = e.clientY;
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      activePointers.delete(e.pointerId);
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (!wasMultiTouch && dist < 8) {
+        screenToNDC(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        if (hits.length > 0) {
+          const hitObj = hits[0].object;
+          if (hitObj.userData.segment === 'capillary') {
+            arteryMat.emissiveIntensity = 0.18;
+            veinMat.emissiveIntensity = 0.18;
+            toggleBranchOcclusion(hitObj.userData.branchIndex);
+          } else {
+            selectMainSegment(hitObj.userData.segment);
+          }
+        } else {
+          selectMainSegment(null);
+        }
+      }
+      if (activePointers.size === 0) wasMultiTouch = false;
+    });
+
+    renderer.domElement.addEventListener('pointercancel', (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) wasMultiTouch = false;
+    });
+
+    let camTransition = null;
+    function goToPreset(key) {
+      const preset = CAMERA_PRESETS[key];
+      if (!preset) return;
+      camTransition = {
+        startPos: camera.position.clone(),
+        endPos: preset.pos.clone(),
+        startTarget: controls.target.clone(),
+        endTarget: preset.target.clone(),
+        progress: 0
+      };
+      document.querySelectorAll('.camera-presets .btn[data-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.preset === key);
+      });
+    }
+
+    // =========================================================
+    // 5. 動畫排程器 (AnimationLoop)
+    // =========================================================
+    const dummy = new THREE.Object3D();
+    const tempPos = new THREE.Vector3();
+    const tempTangent = new THREE.Vector3();
+    const tempColor = new THREE.Color();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const quat = new THREE.Quaternion();
+    const spinQuat = new THREE.Quaternion();
+    const sideVec = new THREE.Vector3();
+    const colOxy = new THREE.Color(0xe53935);
+    const colDeoxy = new THREE.Color(0x4a4e9e);
+
+    let lastTimestamp = performance.now();
+
+    function updateSimulation(dt) {
+      simTime += dt;
+
+      const beatsPerSec = state.bpm / 60;
+      const pulsePhase = (simTime * beatsPerSec) % 1;
+      const systolicWave = Math.exp(-Math.pow((pulsePhase - 0.18) / 0.11, 2));
+      const arteryScaleYZ = 1.0 + systolicWave * 0.11;
+      arteryMesh.scale.set(1, arteryScaleYZ, arteryScaleYZ);
+
+      const capScale = state.capillaryDilation;
+      capillaryMeshes.forEach((m) => m.scale.set(1, capScale, capScale));
+
+      // 更新血栓標記隨微血管擴張縮放的位置
+      clotMeshes.forEach((clot, idx) => {
+        const anchor = capillaryCurves[idx].getPointAt(0.5);
+        clot.position.set(anchor.x, anchor.y * capScale, anchor.z * capScale);
+        const s = 0.8 + capScale * 0.25;
+        clot.scale.set(s * 1.25, s * 0.85, s * 0.85);
+      });
+
+      const openBranches = getOpenBranchIndices();
+      const shuntBoost = getShuntSpeedMultiplier();
+      const baseSpeed = 0.085 * (state.bpm / 75);
+      const dilationSpeedFactor = THREE.MathUtils.lerp(0.75, 1.25, (state.capillaryDilation - 0.5) / 1.1);
+
+      for (let i = 0; i < RBC_COUNT; i++) {
+        const d = rbcData[i];
+        const isBranchBlocked = branchBlocked[d.branchIndex];
+        const inCapillary = d.t > 0.25 && d.t < 0.75;
+
+        let segFactor = 1.0;
+        if (isBranchBlocked && d.t >= 0.22 && d.t <= 0.50) {
+          // 堵塞分支中段前的血球減速並停滯堆積在血栓前
+          segFactor = d.t < 0.44 ? 0.3 : 0.0;
+        } else if (d.t <= 0.25) {
+          segFactor = (1.35 + systolicWave * 0.45) * (openBranches.length > 0 ? 1.0 : 0.08);
+        } else if (inCapillary) {
+          segFactor = 0.52 * dilationSpeedFactor * shuntBoost;
+        } else {
+          segFactor = 0.92 * (openBranches.length > 0 ? 1.0 : 0.15);
+        }
+
+        const prevT = d.t;
+        d.t = d.t + dt * baseSpeed * d.speedFactor * segFactor;
+
+        // 血球剛離開動脈端準備進入微血管分岔口時，若原分支已堵塞則自動分流
+        if (prevT <= 0.22 && d.t > 0.22 && branchBlocked[d.branchIndex] && openBranches.length > 0) {
+          d.branchIndex = openBranches[Math.floor(Math.random() * openBranches.length)];
+        }
+
+        if (d.t >= 1.0) {
+          d.t -= 1.0;
+          if (openBranches.length > 0 && branchBlocked[d.branchIndex]) {
+            d.branchIndex = openBranches[Math.floor(Math.random() * openBranches.length)];
+          }
+        }
+        if (d.t < 0) d.t += 1.0;
+
+        // 避免堆積超過血栓位置 (t = 0.46)
+        if (branchBlocked[d.branchIndex] && d.t > 0.45 && d.t < 0.52) {
+          d.t = 0.45;
+        }
+
+        const path = fullPaths[d.branchIndex];
+        path.getPointAt(d.t, tempPos);
+        path.getTangentAt(d.t, tempTangent);
+
+        let radialAmp = 0.05;
+        if (d.t < 0.22) radialAmp = 0.36;
+        else if (d.t > 0.78) radialAmp = 0.40;
+
+        sideVec.crossVectors(tempTangent, upAxis).normalize();
+        if (sideVec.lengthSq() < 0.001) sideVec.set(0, 0, 1);
+        const angle = d.offsetAngle + simTime * 0.4;
+        tempPos.y += Math.sin(angle) * d.offsetRadius * radialAmp * 2.2;
+        tempPos.z += Math.cos(angle) * d.offsetRadius * radialAmp * 2.2;
+
+        if (inCapillary) {
+          tempPos.y *= capScale;
+          tempPos.z *= capScale;
+        }
+
+        dummy.position.copy(tempPos);
+        quat.setFromUnitVectors(upAxis, tempTangent);
+        const spin = (branchBlocked[d.branchIndex] && d.t >= 0.44 && d.t <= 0.46) ? 0 : d.spinSpeed;
+        spinQuat.setFromAxisAngle(tempTangent, d.spinPhase + simTime * spin);
+        dummy.quaternion.copy(spinQuat).multiply(quat);
+
+        const s = inCapillary ? 0.95 : 1.0;
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        rbcInstanced.setMatrixAt(i, dummy.matrix);
+
+        let mixRatio = 0;
+        if (d.t > 0.3 && d.t < 0.7) {
+          mixRatio = (d.t - 0.3) / 0.4;
+        } else if (d.t >= 0.7) {
+          mixRatio = 1.0;
+        }
+        tempColor.copy(colOxy).lerp(colDeoxy, mixRatio * state.gasExchange);
+        rbcInstanced.setColorAt(i, tempColor);
+      }
+
+      rbcInstanced.instanceMatrix.needsUpdate = true;
+      if (rbcInstanced.instanceColor) rbcInstanced.instanceColor.needsUpdate = true;
+
+      // 更新氣體擴散粒子（已堵塞的分支會明顯停止交換）
+      gasGroup.visible = state.showGasParticles && state.gasExchange > 0.02;
+      if (gasGroup.visible) {
+        const activeThreshold = state.gasExchange;
+        for (let i = 0; i < GAS_COUNT; i++) {
+          const p = gasParticles[i];
+          const shouldShow = (i / GAS_COUNT) <= activeThreshold && !branchBlocked[p.branchIdx];
+          p.mesh.visible = shouldShow;
+          if (!shouldShow) continue;
+
+          p.phase = (p.phase + dt * p.speed * (0.5 + state.gasExchange * 0.8)) % 1.0;
+          const dist = p.isO2 ? p.phase * p.maxDist : (1.0 - p.phase) * p.maxDist;
+
+          p.mesh.position.set(
+            p.anchor.x + p.dir.x * dist,
+            p.anchor.y * capScale + p.dir.y * dist,
+            p.anchor.z * capScale + p.dir.z * dist
+          );
+          const fade = Math.sin(p.phase * Math.PI);
+          p.mesh.scale.setScalar(0.5 + fade * 0.9);
+        }
+      }
+
+      // 更新組織細胞缺氧變色回饋
+      tissueCellsData.forEach((tc) => {
+        const targetHypoxia = branchBlocked[tc.nearestBranchIndex] ? 1.0 : 0.0;
+        const rate = targetHypoxia > tc.hypoxia ? 1.15 : 1.4;
+        tc.hypoxia = THREE.MathUtils.lerp(tc.hypoxia, targetHypoxia, Math.min(1, dt * rate));
+
+        tc.cellMat.color.copy(healthyCellColor).lerp(hypoxicCellColor, tc.hypoxia);
+        tc.cellMat.emissive.copy(healthyCellEmissive).lerp(hypoxicCellEmissive, tc.hypoxia);
+        tc.nucleusMat.color.copy(healthyNucColor).lerp(hypoxicNucColor, tc.hypoxia);
+        tc.nucleusMat.emissive.copy(healthyNucEmissive).lerp(hypoxicNucEmissive, tc.hypoxia);
+      });
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const rawDt = Math.min((now - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = now;
+
+      if (state.isPlaying) {
+        updateSimulation(rawDt * state.speedMultiplier);
+      }
+
+      if (camTransition) {
+        camTransition.progress = Math.min(camTransition.progress + rawDt * 2.4, 1);
+        const ease = 1 - Math.pow(1 - camTransition.progress, 3);
+        camera.position.lerpVectors(camTransition.startPos, camTransition.endPos, ease);
+        controls.target.lerpVectors(camTransition.startTarget, camTransition.endTarget, ease);
+        if (camTransition.progress >= 1) camTransition = null;
+      }
+
+      controls.update();
+
+      const dist = camera.position.distanceTo(controls.target);
+      const zoomPct = Math.round((18 / dist) * 100);
+      document.getElementById('zoom-readout').textContent = `${zoomPct}%`;
+
+      renderer.render(scene, camera);
+    }
+
+    updateSimulation(0.001);
+    requestAnimationFrame(animate);
+
+    // =========================================================
+    // 6. UI 綁定 (UIBinding)
+    // =========================================================
+    const panel = document.getElementById('control-panel');
+    const togglePanelBtn = document.getElementById('toggle-panel-btn');
+    togglePanelBtn.addEventListener('click', () => {
+      const isCollapsed = panel.classList.toggle('collapsed');
+      togglePanelBtn.classList.toggle('active', !isCollapsed);
+    });
+
+    if (window.innerWidth <= 720) {
+      panel.classList.add('collapsed');
+      togglePanelBtn.classList.remove('active');
+    }
+
+    document.getElementById('clear-clots-btn').addEventListener('click', clearAllClots);
+
+    const bpmSlider = document.getElementById('bpm-slider');
+    const bpmVal = document.getElementById('bpm-val');
+    bpmSlider.addEventListener('input', () => {
+      state.bpm = Number(bpmSlider.value);
+      bpmVal.textContent = `${state.bpm} BPM`;
+    });
+
+    const dilationSlider = document.getElementById('dilation-slider');
+    const dilationVal = document.getElementById('dilation-val');
+    dilationSlider.addEventListener('input', () => {
+      state.capillaryDilation = Number(dilationSlider.value);
+      dilationVal.textContent = `${state.capillaryDilation.toFixed(2)}x`;
+      if (!state.isPlaying) updateSimulation(0);
+    });
+
+    const exchangeSlider = document.getElementById('exchange-slider');
+    const exchangeVal = document.getElementById('exchange-val');
+    exchangeSlider.addEventListener('input', () => {
+      const pct = Number(exchangeSlider.value);
+      state.gasExchange = pct / 100;
+      exchangeVal.textContent = `${pct}%`;
+      if (!state.isPlaying) updateSimulation(0);
+    });
+
+    const opacitySlider = document.getElementById('opacity-slider');
+    const opacityVal = document.getElementById('opacity-val');
+    opacitySlider.addEventListener('input', () => {
+      state.vesselOpacity = Number(opacitySlider.value);
+      opacityVal.textContent = state.vesselOpacity.toFixed(2);
+      arteryMat.opacity = state.vesselOpacity;
+      veinMat.opacity = state.vesselOpacity;
+      capillaryMaterials.forEach((m) => { m.opacity = state.vesselOpacity; });
+    });
+
+    const tissueOpacitySlider = document.getElementById('tissue-opacity-slider');
+    const tissueOpacityVal = document.getElementById('tissue-opacity-val');
+    tissueOpacitySlider.addEventListener('input', () => {
+      state.tissueOpacity = Number(tissueOpacitySlider.value);
+      tissueOpacityVal.textContent = state.tissueOpacity.toFixed(2);
+      tissueCellsData.forEach((tc) => {
+        tc.cellMat.opacity = state.tissueOpacity;
+        tc.nucleusMat.opacity = Math.min(state.tissueOpacity * 1.65, 0.75);
+      });
+    });
+
+    // 生理狀態預設情境按鈕邏輯
+    const scenarioBtns = {
+      rest: document.getElementById('scenario-rest-btn'),
+      exercise: document.getElementById('scenario-exercise-btn'),
+      ischemia: document.getElementById('scenario-ischemia-btn')
+    };
+
+    function setActiveScenarioBtn(key) {
+      Object.entries(scenarioBtns).forEach(([k, btn]) => {
+        btn.classList.remove('active', 'danger-active');
+        if (k === key) {
+          btn.classList.add(key === 'ischemia' ? 'danger-active' : 'active');
+        }
+      });
+    }
+
+    function applyScenario(key) {
+      setActiveScenarioBtn(key);
+      if (key === 'rest') {
+        clearAllClots();
+        state.bpm = 70;
+        state.capillaryDilation = 1.0;
+        state.gasExchange = 0.9;
+      } else if (key === 'exercise') {
+        clearAllClots();
+        state.bpm = 155;
+        state.capillaryDilation = 1.35;
+        state.gasExchange = 1.0;
+      } else if (key === 'ischemia') {
+        clearAllClots();
+        state.bpm = 95;
+        state.capillaryDilation = 0.9;
+        state.gasExchange = 0.85;
+        [1, 3, 5].forEach((idx) => {
+          branchBlocked[idx] = true;
+          clotMeshes[idx].visible = true;
+        });
+        updateOcclusionUI();
+      }
+      bpmSlider.value = state.bpm;
+      bpmVal.textContent = `${state.bpm} BPM`;
+      dilationSlider.value = state.capillaryDilation;
+      dilationVal.textContent = `${state.capillaryDilation.toFixed(2)}x`;
+      exchangeSlider.value = Math.round(state.gasExchange * 100);
+      exchangeVal.textContent = `${Math.round(state.gasExchange * 100)}%`;
+      if (!state.isPlaying) updateSimulation(0);
+    }
+
+    scenarioBtns.rest.addEventListener('click', () => applyScenario('rest'));
+    scenarioBtns.exercise.addEventListener('click', () => applyScenario('exercise'));
+    scenarioBtns.ischemia.addEventListener('click', () => applyScenario('ischemia'));
+
+    const toggleGasBtn = document.getElementById('toggle-gas-btn');
+    toggleGasBtn.addEventListener('click', () => {
+      state.showGasParticles = !state.showGasParticles;
+      toggleGasBtn.classList.toggle('active', state.showGasParticles);
+      toggleGasBtn.textContent = `氣體粒子：${state.showGasParticles ? '開' : '關'}`;
+      gasGroup.visible = state.showGasParticles;
+    });
+
+    const toggleTissueBtn = document.getElementById('toggle-tissue-btn');
+    toggleTissueBtn.addEventListener('click', () => {
+      state.showTissueCells = !state.showTissueCells;
+      toggleTissueBtn.classList.toggle('active', state.showTissueCells);
+      toggleTissueBtn.textContent = `組織細胞：${state.showTissueCells ? '開' : '關'}`;
+      tissueGroup.visible = state.showTissueCells;
+    });
+
+    const playPauseBtn = document.getElementById('play-pause-btn');
+    function setPlaying(val) {
+      state.isPlaying = val;
+      playPauseBtn.textContent = val ? '暫停' : '播放';
+      playPauseBtn.classList.toggle('active', val);
+    }
+    playPauseBtn.addEventListener('click', () => setPlaying(!state.isPlaying));
+
+    document.getElementById('step-fwd-btn').addEventListener('click', () => {
+      setPlaying(false);
+      updateSimulation(0.18);
+    });
+    document.getElementById('step-back-btn').addEventListener('click', () => {
+      setPlaying(false);
+      updateSimulation(-0.18);
+    });
+
+    document.querySelectorAll('.speed-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.speedMultiplier = Number(btn.dataset.speed);
+        document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('.camera-presets .btn[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => goToPreset(btn.dataset.preset));
+    });
+
+    document.getElementById('reset-view-btn').addEventListener('click', () => goToPreset('overview'));
+    document.getElementById('info-close-btn').addEventListener('click', () => selectMainSegment(null));
+
+    document.getElementById('reset-all-btn').addEventListener('click', () => {
+      clearAllClots();
+      Object.assign(state, DEFAULT_STATE);
+      bpmSlider.value = state.bpm;
+      bpmVal.textContent = `${state.bpm} BPM`;
+      dilationSlider.value = state.capillaryDilation;
+      dilationVal.textContent = `${state.capillaryDilation.toFixed(2)}x`;
+      exchangeSlider.value = 100;
+      exchangeVal.textContent = '100%';
+      opacitySlider.value = state.vesselOpacity;
+      opacityVal.textContent = state.vesselOpacity.toFixed(2);
+      arteryMat.opacity = state.vesselOpacity;
+      veinMat.opacity = state.vesselOpacity;
+      capillaryMaterials.forEach((m) => { m.opacity = state.vesselOpacity; });
+      tissueOpacitySlider.value = state.tissueOpacity;
+      tissueOpacityVal.textContent = state.tissueOpacity.toFixed(2);
+      tissueCellsData.forEach((tc) => {
+        tc.cellMat.opacity = state.tissueOpacity;
+        tc.nucleusMat.opacity = Math.min(state.tissueOpacity * 1.65, 0.75);
+        tc.hypoxia = 0;
+        tc.cellMat.color.copy(healthyCellColor);
+        tc.cellMat.emissive.copy(healthyCellEmissive);
+        tc.nucleusMat.color.copy(healthyNucColor);
+        tc.nucleusMat.emissive.copy(healthyNucEmissive);
+      });
+      setActiveScenarioBtn('rest');
+      tissueGroup.visible = true;
+      toggleTissueBtn.classList.add('active');
+      toggleTissueBtn.textContent = '組織細胞：開';
+      toggleGasBtn.classList.add('active');
+      toggleGasBtn.textContent = '氣體粒子：開';
+      document.querySelectorAll('.speed-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.speed === '1');
+      });
+      setPlaying(true);
+      selectMainSegment(null);
+      goToPreset('overview');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') {
+        e.preventDefault();
+        setPlaying(!state.isPlaying);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
