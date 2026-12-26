@@ -4,6 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
 <title>紅血球快遞員 Hemoglobin Express</title>
+<script>
+  // 影片模式參數先在 head 解析並掛 class，Three.js 模組載入前就不閃開始畫面/HUD
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.get('video') === '1') {
+      document.documentElement.classList.add('video-mode');
+      if (q.get('map') === '0') document.documentElement.classList.add('video-no-map');
+      if (q.get('sub') === '1') document.documentElement.classList.add('video-sub');
+    }
+  })();
+</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%;overflow:hidden}
@@ -191,6 +202,21 @@
   #cdnError{z-index:30}
   #cdnError .card{text-align:center}
 
+  /* 影片模式（?video=1，系列影片錄製用）：隱藏 HUD/任務/器官卡/按鈕/工具列/
+     開始與結算畫面/字幕提示，只保留 3D 路牌與右上 minimap。
+     &map=0 隱藏 minimap；路牌由 JS 控制（&signs=0）。
+     &sub=1 底部預留約 90px 字幕安全區：3D 畫布縮高、內容不進安全區，
+     安全區為純黑，後製字幕壓上去不遮主角與路牌。 */
+  html.video-mode #hudStats,html.video-mode #missionCard,html.video-mode #toolbar,
+  html.video-mode #forecast,html.video-mode #urgentBanner,html.video-mode #toast,
+  html.video-mode #bottomBar,html.video-mode #autoBadge,html.video-mode #autoCaption,
+  html.video-mode #statusLine,html.video-mode #valveLabel,
+  html.video-mode #startOverlay,html.video-mode #settleModal{display:none !important}
+  html.video-mode #rightCol{pointer-events:none}
+  html.video-no-map #minimapWrap{display:none !important}
+  html.video-sub #app{background:#000}
+  html.video-sub #scene{height:calc(100dvh - 90px)}
+
   /* 無 HUD 模式（像素檢查用：截圖邊帶不被介面遮住） */
   body.noHud #hudStats,body.noHud #missionCard,body.noHud #rightCol,
   body.noHud #bottomBar,body.noHud #forecast,body.noHud #urgentBanner,
@@ -343,6 +369,41 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ============ 影片模式與錄製 API 狀態（window.__rbcLab，見 README） ============
+   ?video=1：隱藏 HUD 只留路牌+minimap、自動前進（放置邏輯）、靜音、
+   無結算彈窗中斷。&signs=0 隱藏路牌、&map=0 隱藏 minimap、
+   &sub=1 底部約 90px 字幕安全區、&seed=N 初始種子。
+   遊戲邏輯的隨機（斑塊/急件/葡萄糖/環境血球分流）全走種子 RNG，
+   __rbcLab.start(seed) 後以相同 step 序列重跑，狀態可重現。 */
+const _urlParams = new URLSearchParams(location.search);
+const VIDEO = {
+  enabled:_urlParams.get('video') === '1',
+  signs:_urlParams.get('signs') !== '0',
+  map:_urlParams.get('map') !== '0',
+  sub:_urlParams.get('video') === '1' && _urlParams.get('sub') === '1',
+  seed:_urlParams.has('seed') ? (Number(_urlParams.get('seed')) >>> 0) : null
+};
+const SUB_SAFE_PX = 90; // 字幕安全區高度（px）
+function viewHeight() {
+  return Math.max(120, innerHeight - (VIDEO.sub ? SUB_SAFE_PX : 0));
+}
+const LAB = {
+  paused:false, seed:VIDEO.seed ?? 1, forcedBranch:null,
+  heartRateOverride:null, signsVisible:VIDEO.signs, mapVisible:VIDEO.map,
+  dirty:true // 暫停時只在狀態變更後渲染一幀，不空轉 GPU（逐格錄影友善）
+};
+let _rngState = 1;
+function seedRng(seed) { _rngState = (Number(seed) >>> 0) || 1; LAB.seed = _rngState; }
+function rng() { // mulberry32：小而快、跨瀏覽器一致
+  _rngState = (_rngState + 0x6D2B79F5) >>> 0;
+  let t = _rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+seedRng(LAB.seed);
+let visualTime = 0; // 虛擬視覺時鐘：step(dt) 逐格推進，暫停時凍結（錄影可重現）
 
 /* =====================================================================
    《紅血球快遞員》重寫版：連續管腔 + 中心線相機
@@ -687,7 +748,7 @@ function onEnterSegment(id) {
   // 缺氧急件改法 A：冷卻歸零後等進入 lv_av（岔路決策點）才觸發
   if (id === 'lv_av') maybeTriggerUrgent();
   if (id === 'aorta') {
-    S.plaqueActive = Math.random() < 0.45;
+    S.plaqueActive = rng() < 0.45;
     S.plaquePassed = false;
     if (S.plaqueActive) showToast('前方分支動脈有斑塊<small>管腔變窄，血流會被卡住減速，通過後恢復</small>', 'bad', 1800);
   }
@@ -729,7 +790,7 @@ function completeExchange(kind) {
       pts *= 2;
       note = '缺氧急件及時送達' + organ.name + '，雙倍分！';
       S.urgent = null;
-      S.nextUrgentIn = 26 + Math.random() * 20;
+      S.nextUrgentIn = 26 + rng() * 20;
     }
     addScore(pts, note);
   } else {
@@ -744,7 +805,7 @@ function completeExchange(kind) {
     showToast('肌肉卸氧完成<small>回肺泡排出 CO₂ 完成這一輪</small>', 'good', 1700);
   }
   if (kind === 'villi') {
-    const gain = 1 + Math.floor(Math.random() * 3);
+    const gain = 1 + Math.floor(rng() * 3);
     S.glucose = Math.min(9, S.glucose + gain);
     addScore(gain * 50, '小腸絨毛配送完成，吸收葡萄糖 ×' + gain);
     if (S.mission === 2) {
@@ -774,6 +835,7 @@ function processCrossings() {
         showToast('連續紀錄中斷<small>任務三需要連續跑肌肉路線</small>', 'bad', 1800);
       }
       S.branch = null;
+      if (LAB.forcedBranch === key) LAB.forcedBranch = null; // 指定分支已兌現
       S.route = key; // 前綴取樣相同、弧長 s 不變，無跳位
       AUTO.routes[key] += 1;
       onStandInRouteChange();
@@ -815,7 +877,7 @@ function setArc(s) {
 function maybeTriggerUrgent() {
   if (!S.started || S.urgent || S.nextUrgentIn > 0) return;
   const keys = S.mission === 1 ? ['brain'] : Object.keys(ORGANS);
-  const organ = keys[Math.floor(Math.random() * keys.length)];
+  const organ = keys[Math.floor(rng() * keys.length)];
   const floor = (organ === 'brain' && S.mission === 1) ? 48 : 30;
   S.organs[organ] = Math.min(S.organs[organ], floor);
   S.urgent = { organ, timeLeft:15 };
@@ -827,7 +889,7 @@ function updateUrgent(dt) {
     if (S.urgent.timeLeft <= 0) {
       showToast('缺氧急件逾時<small>' + ORGANS[S.urgent.organ].name + '還在缺氧，快去配送</small>', 'bad', 2000);
       S.urgent = null;
-      S.nextUrgentIn = 26 + Math.random() * 20;
+      S.nextUrgentIn = 26 + rng() * 20;
     }
     return;
   }
@@ -849,7 +911,8 @@ function updateAutoplay() {
   if (!S.autoplay || !S.started) return;
   if ((S.segment === 'lv_av' || S.segment === 'aorta') && AUTO.decidedLoop !== AUTO.loops) {
     AUTO.decidedLoop = AUTO.loops;
-    chooseBranch(autoDecideBranch());
+    // __rbcLab.setBranch 指定的分支優先於放置邏輯的自動決策
+    chooseBranch(LAB.forcedBranch || autoDecideBranch());
   }
   if (AUTO.captionSeg !== S.segment) {
     AUTO.captionSeg = S.segment;
@@ -896,7 +959,8 @@ function flowPulseFactor(def) {
 
 /* ============ 主更新（邏輯）：沿弧長推進 ============ */
 function stepGame(dt) {
-  const targetBpm = S.mission === 3 && S.started ? 150 : S.exercise ? 160 : 70;
+  const targetBpm = LAB.heartRateOverride ??
+    (S.mission === 3 && S.started ? 150 : S.exercise ? 160 : 70);
   S.bpm += (targetBpm - S.bpm) * Math.min(1, dt * 0.8);
   S.heartTime += dt;
   const cycleFloat = S.heartTime * S.bpm / 60;
@@ -971,7 +1035,7 @@ function stepGame(dt) {
 const container = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(innerWidth, viewHeight());
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // 高光滾降，交換區不死白
 renderer.toneMappingExposure = 1.12;
 container.appendChild(renderer.domElement);
@@ -979,14 +1043,14 @@ container.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x26030f); // 深紅背景：萬一管壁露洞一眼可查
 scene.fog = new THREE.FogExp2(0x2a060d, 0.030); // 前方霧化（深紅血漿散射）
-const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.08, 90);
+const camera = new THREE.PerspectiveCamera(54, innerWidth / viewHeight(), 0.08, 90);
 /* 響應式視角：桌面 FOV 54°、相機弧長 −5.6；直向（aspect<1）FOV 加大至約 66°、
    相機後退至弧長約 −6.1，主角做表觀尺寸補償（heroComp），使主角佔畫面高度
    維持約 1/6、寬度不超過畫面寬約 1/3（舊版直向佔寬一半以上）。 */
 let bendK = 0; // 急彎程度 0–1（lv_av/rv_pv=1）：FOV 加大、相機再退，開口與主角同框
 let capK = 0; // 細微血管程度 0–1：相機跟近，擠壓變形看得清
 function viewParams() {
-  const aspect = innerWidth / innerHeight;
+  const aspect = innerWidth / viewHeight();
   let baseFov = 54, baseBack = 5.6, heroComp = 1;
   if (aspect < 1) {
     const k = THREE.MathUtils.clamp((1 - aspect) / 0.55, 0, 1);
@@ -998,7 +1062,7 @@ function viewParams() {
            camBack:baseBack + 1.3 * bendK - 2.3 * capK, heroComp, bendK, capK };
 }
 function applyViewParams() {
-  camera.aspect = innerWidth / innerHeight;
+  camera.aspect = innerWidth / viewHeight();
   camera.fov = viewParams().fov;
   camera.updateProjectionMatrix();
 }
@@ -1558,15 +1622,26 @@ let ambientRbc, ambientWbc, ambientPlt;
              laneX:Math.cos(ang) * (tier === 0 ? 0.22 : 0.85),
              laneY:Math.sin(ang) * (tier === 0 ? 0.22 : 0.85),
              bound:BOUND[kind],
-             s:(slot + 0.35 + Math.random() * 0.3) / 40 * ROUTES[routeKey].total,
-             speedK:(tier === 0 ? 1.02 : 0.94) + Math.random() * 0.02,
-             rot:new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
-             rotV:(Math.random() - 0.5) * 2.2, squeeze:1, segId:'',
+             s:(slot + 0.35 + rng() * 0.3) / 40 * ROUTES[routeKey].total,
+             speedK:(tier === 0 ? 1.02 : 0.94) + rng() * 0.02,
+             rot:new THREE.Euler(rng() * 3, rng() * 3, rng() * 3),
+             rotV:(rng() - 0.5) * 2.2, squeeze:1, segId:'', homeRoute:routeKey, homeSlot:slot,
              lastMargin:9, lastRadius:2, lastOff:0, lastBound:BOUND[kind] };
   };
   for (let i = 0; i < N_RBC; i++) ambientCells.push(mk('rbc', i));
   for (let i = 0; i < N_WBC; i++) ambientCells.push(mk('wbc', i));
   for (let i = 0; i < N_PLT; i++) ambientCells.push(mk('plt', i));
+}
+/* 種子重開時把環境血球放回確定性初始分佈（消耗 RNG 的順序與建立時相同） */
+function resetAmbientCells() {
+  for (const c of ambientCells) {
+    c.routeKey = c.homeRoute;
+    c.s = (c.homeSlot + 0.35 + rng() * 0.3) / 40 * ROUTES[c.homeRoute].total;
+    c.speedK = (c.tier === 0 ? 1.02 : 0.94) + rng() * 0.02;
+    c.rot.set(rng() * 3, rng() * 3, rng() * 3);
+    c.rotV = (rng() - 0.5) * 2.2;
+    c.squeeze = 1; c.segId = '';
+  }
 }
 const AMBIENT_COLORS = { oxy:new THREE.Color(0xe62238), deoxy:new THREE.Color(0x8e2438), mix:new THREE.Color(0xb02a40) };
 const _m4 = new THREE.Matrix4(), _q2 = new THREE.Quaternion(), _qFlow = new THREE.Quaternion(),
@@ -1598,12 +1673,12 @@ function updateAmbientCells(dt) {
     // 岔路分流：環境血球到主動脈弓岔路口時依器官需求分流入不同分支
     if (prevS < route.forkS && c.s >= route.forkS) {
       const weights = FC_ORDER.map(k => 1 + (100 - S.organs[k]) / 55);
-      let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+      let r = rng() * weights.reduce((a, b) => a + b, 0);
       for (let i = 0; i < 3; i++) { r -= weights[i]; if (r <= 0) { c.routeKey = FC_ORDER[i]; break; } }
     }
     if (c.s >= ROUTES[c.routeKey].total) { // 跨圈隨機換路線，維持全圖血流
       c.s -= ROUTES[c.routeKey].total;
-      c.routeKey = FC_ORDER[Math.floor(Math.random() * 3)];
+      c.routeKey = FC_ORDER[Math.floor(rng() * 3)];
     }
   }
   /* 沿弧長防追撞：同路線血球依 s 排序，相鄰且流線距離不足者，
@@ -1708,7 +1783,7 @@ function updateValveLabel() {
     ui.valveLabel.textContent = v.name;
     ui.valveLabel.style.display = '';
     ui.valveLabel.style.left = ((_proj.x * 0.5 + 0.5) * innerWidth).toFixed(1) + 'px';
-    ui.valveLabel.style.top = ((-_proj.y * 0.5 + 0.5) * innerHeight).toFixed(1) + 'px';
+    ui.valveLabel.style.top = ((-_proj.y * 0.5 + 0.5) * viewHeight()).toFixed(1) + 'px';
   }
 }
 
@@ -1818,7 +1893,7 @@ const roadSigns = [];
   }
 }
 function updateRoadSigns() {
-  const show = S.started && S.labelsOn;
+  const show = S.started && S.labelsOn && LAB.signsVisible;
   if (!show) { for (const s of roadSigns) s.group.visible = false; return; }
   const route = ROUTES[S.route];
   const cands = [];
@@ -1902,7 +1977,7 @@ let camSnapped = false;
    放開後 0.6 秒 ease-out 平滑回到前方。 */
 const LOOK = { yaw:0, pitch:0, dragging:false, pointerId:null,
                startX:0, startY:0, lastX:0, lastY:0, moved:0, downAt:0,
-               returnStart:0, fromYaw:0, fromPitch:0 };
+               returnStart:0, fromYaw:0, fromPitch:0, apiLock:false };
 const _forwardAxis = new THREE.Vector3(0, 0, -1);
 const _viewAxis = new THREE.Vector3(0, 0, -1);
 const _tangentAxis = new THREE.Vector3(0, 0, -1);
@@ -1913,7 +1988,7 @@ function lookBackAmount() {
   return THREE.MathUtils.clamp((a - 0.7) / 0.9, 0, 1);
 }
 function resetLook() {
-  LOOK.yaw = 0; LOOK.pitch = 0; LOOK.returnStart = 0;
+  LOOK.yaw = 0; LOOK.pitch = 0; LOOK.returnStart = 0; LOOK.apiLock = false;
 }
 let _lookAheadUsed = 5;
 function snapCamera() { camSnapped = false; }
@@ -1989,7 +2064,7 @@ function updateCamera(dt) {
     Math.min(1, dt * (_smoothAxis.angleTo(_axisCand) > 0.08 ? 16 : 8))).normalize();
   _forwardAxis.copy(_smoothAxis);
   // 放開後回正（用真實時間，低幀率下也約 0.6 秒完成）
-  if (!LOOK.dragging && LOOK.returnStart) {
+  if (!LOOK.dragging && LOOK.returnStart && !LOOK.apiLock) {
     const p = Math.min(1, (performance.now() - LOOK.returnStart) / 600);
     const ease = 1 - Math.pow(1 - p, 3); // ease-out cubic
     LOOK.yaw = LOOK.fromYaw * (1 - ease);
@@ -2020,6 +2095,7 @@ function updateCamera(dt) {
    放置模式分工：點一下（位移小、短按）接手；拖曳超過門檻只是環視。 */
 renderer.domElement.addEventListener('pointerdown', e => {
   if (LOOK.dragging) return; // 多指不誤觸：只認第一根
+  LOOK.apiLock = false; // 玩家親自拖曳接管視線，解除 API 鎖定
   LOOK.dragging = true;
   LOOK.pointerId = e.pointerId;
   LOOK.startX = LOOK.lastX = e.clientX;
@@ -2046,7 +2122,7 @@ function endLookDrag(e, cancelled) {
   LOOK.pointerId = null;
   const isTap = !cancelled && LOOK.moved < 10 &&
     performance.now() - LOOK.downAt < 450;
-  if (isTap && S.autoplay) setAutoplay(false); // 放置模式點一下接手
+  if (isTap && S.autoplay && !VIDEO.enabled) setAutoplay(false); // 放置模式點一下接手（影片模式不接手）
   if (LOOK.yaw || LOOK.pitch) {
     LOOK.fromYaw = LOOK.yaw;
     LOOK.fromPitch = LOOK.pitch;
@@ -2362,6 +2438,7 @@ function drawMinimap() {
 }
 /* ============ 結算 / 重開 ============ *//* ============ 結算 / 重開 / 模式切換 ============ */
 function showSettlement() {
+  if (VIDEO.enabled) return; // 影片模式無結算彈窗中斷
   const avg = key => S.organAvgTime > 1 ? Math.round(S.organAvg[key] / S.organAvgTime) : Math.round(S.organs[key]);
   const totalDeliveries = S.deliveries.brain + S.deliveries.muscle + S.deliveries.villi;
   let comment;
@@ -2444,31 +2521,49 @@ $('btnRestart').addEventListener('click', () => {
   showToast('重新開始<small>任務一・晨間專注</small>', '', 1800);
 });
 ui.branchBtns.forEach(btn => btn.addEventListener('click', () => {
+  LAB.forcedBranch = null; // 玩家親自選路優先於 API 指定
   if (chooseBranch(btn.dataset.branch))
     showToast('岔路鎖定：' + ORGANS[btn.dataset.branch].name, '', 1100);
 }));
 addEventListener('keydown', e => {
   if (e.repeat) return;
-  if (S.autoplay) { setAutoplay(false); return; }
+  if (S.autoplay && !VIDEO.enabled) { setAutoplay(false); return; }
+  if (VIDEO.enabled) return; // 影片模式鍵盤不接手、不改路（由 __rbcLab 控制）
   const k = e.key.toLowerCase();
   if (e.code === 'Space') { e.preventDefault(); } // 紅血球不衝刺，Space 無作用
-  else if (k === 'arrowleft' || k === 'a') chooseBranch('brain');
-  else if (k === 'arrowup' || k === 'w') chooseBranch('muscle');
-  else if (k === 'arrowright' || k === 'd') chooseBranch('villi');
+  else if (k === 'arrowleft' || k === 'a') { LAB.forcedBranch = null; chooseBranch('brain'); }
+  else if (k === 'arrowup' || k === 'w') { LAB.forcedBranch = null; chooseBranch('muscle'); }
+  else if (k === 'arrowright' || k === 'd') { LAB.forcedBranch = null; chooseBranch('villi'); }
 });
-addEventListener('resize', () => {
+function resizeRenderer() {
+  LAB.dirty = true;
   applyViewParams();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(innerWidth, innerHeight);
-});
+  renderer.setSize(innerWidth, viewHeight());
+}
+addEventListener('resize', resizeRenderer);
 
 /* ============ 主迴圈（dt 上限；timeScale 子步進供自動化驗證） ============ */
 let lastNow = performance.now();
 let frameCount = 0;
+/* 單幀渲染（相機/視覺/路牌/minimap/繪製）。__rbcLab.step 逐格錄影與
+   主迴圈共用；dt 為本幀視覺步進秒數，暫停時傳 0 凍結畫面但仍可改視角。 */
+function renderFrame(dt, forceUi = false) {
+  updateCamera(dt);
+  updateVisuals(Math.min(dt, 0.1), visualTime);
+  updateValveLabel();
+  updateRoadSigns();
+  frameCount++;
+  if (frameCount % 3 === 0 || dt === 0 || forceUi) updateHUD();
+  if ((frameCount % 6 === 0 || dt === 0 || forceUi) && LAB.mapVisible) drawMinimap();
+  renderer.render(scene, camera);
+  LAB.dirty = false;
+}
 function animate(now) {
   requestAnimationFrame(animate);
   const rawDt = Math.min((now - lastNow) / 1000, 0.05);
   lastNow = now;
+  if (LAB.paused) { if (LAB.dirty) renderFrame(0); return; } // API 暫停：全凍結，只渲染變更幀
   const overlayPaused = !$('settleModal').classList.contains('hide') ||
     (S.started && !$('startOverlay').classList.contains('hide'));
   let remain = overlayPaused ? 0 : rawDt * S.timeScale;
@@ -2479,15 +2574,8 @@ function animate(now) {
     remain -= step;
     guard += 1;
   }
-  const time = now / 1000;
-  updateCamera(rawDt);
-  updateVisuals(Math.min(rawDt * Math.max(S.timeScale, 1), 0.1), time);
-  updateValveLabel();
-  updateRoadSigns();
-  frameCount++;
-  if (frameCount % 3 === 0) updateHUD();
-  if (frameCount % 6 === 0) drawMinimap();
-  renderer.render(scene, camera);
+  visualTime += rawDt * Math.max(S.timeScale, 1);
+  renderFrame(rawDt * Math.max(S.timeScale, 1));
 }
 applyViewParams();
 onEnterSegment('ra_rv');
@@ -2601,6 +2689,174 @@ window.__game = {
                      forkS:+ROUTES.brain.forkS.toFixed(2) }),
   ambientWallCheck
 };
+
+/* ============ 錄製控制 API：window.__rbcLab（一般模式也可用） ============
+   逐格錄影典型流程：
+     __rbcLab.start(42); __rbcLab.pause();
+     每格：__rbcLab.step(1/60); 截圖
+   start(seed) 確定性重開；pause 後 rAF 不再推進，只有 step(dt) 前進，
+   同一種子 + 相同 API/step 序列可重現相同狀態與畫面。 */
+function labState() {
+  const sm = sampleAt(ROUTES[S.route], S.s,
+    { pos:new THREE.Vector3(), tan:new THREE.Vector3(),
+      nor:new THREE.Vector3(), bin:new THREE.Vector3(), radius:2, segId:'' });
+  return {
+    video:VIDEO.enabled, paused:LAB.paused, seed:LAB.seed,
+    started:S.started, autoplay:S.autoplay, soundOn:S.soundOn,
+    segment:S.segment, zone:SEGMENTS[S.segment].zone,
+    u:+S.u.toFixed(4), arc:+S.s.toFixed(3), s:+S.s.toFixed(3),
+    pos:sm.pos.toArray().map(v => +v.toFixed(2)),
+    route:S.route, branch:S.branch, forcedBranch:LAB.forcedBranch,
+    bpm:+S.bpm.toFixed(1), heartRate:+S.bpm.toFixed(1),
+    heartRateOverride:LAB.heartRateOverride, phase:+S.phase.toFixed(4),
+    o2:S.o2, co2:S.co2, glucose:S.glucose, score:S.score,
+    organs:{ brain:+S.organs.brain.toFixed(1), muscle:+S.organs.muscle.toFixed(1),
+             villi:+S.organs.villi.toFixed(1) },
+    deliveries:{ ...S.deliveries },
+    mission:{ n:S.mission, title:MISSIONS[S.mission].title,
+              timer:+Math.max(0, S.missionTimer).toFixed(1),
+              count:S.missionCount, glucose:S.missionGlucose,
+              m3Stage:S.m3Stage, m3Rounds:S.m3Rounds,
+              allDone:S.allMissionsDone },
+    urgent:S.urgent ? { organ:S.urgent.organ, timeLeft:+S.urgent.timeLeft.toFixed(2) } : null,
+    elapsed:+S.elapsed.toFixed(3), waitingGate:S.waitingGate,
+    look:{ yawDeg:+(LOOK.yaw * 180 / Math.PI).toFixed(1),
+           pitchDeg:+(LOOK.pitch * 180 / Math.PI).toFixed(1) },
+    signsVisible:LAB.signsVisible,
+    visibleSigns:roadSigns.filter(x => x.group.visible).map(x => x.text),
+    mapVisible:LAB.mapVisible, subSafe:VIDEO.sub,
+    safeBottomPx:VIDEO.sub ? SUB_SAFE_PX : 0,
+    modelStatus:S.lumenStatus
+  };
+}
+function labStart(seed) {
+  seedRng(seed ?? VIDEO.seed ?? 1);
+  LAB.forcedBranch = null;
+  LAB.heartRateOverride = null;
+  // 保留暫停狀態：pause() 後 start(seed) 再 step 逐格錄影，跨呼叫也不被 rAF 推進
+  visualTime = 0;
+  heroTumble = 0;
+  rbcGroup.userData.squeeze = 1;
+  resetAmbientCells(); // 先消耗 RNG 重排環境血球，順序與建立時一致
+  S.started = true;
+  S.exercise = false;
+  $('btnExercise').classList.remove('on');
+  S.labelsOn = true;
+  $('btnLabels').classList.add('on');
+  S.bpm = 70; S.heartTime = 0; S.phase = 0;
+  S.lastCycle = -1; S.lastDubCycle = -1; S.flowFactor = 1; S.timeScale = 1;
+  AUTO.routeIdx = 0; AUTO.decidedLoop = -1; AUTO.loops = 0;
+  AUTO.routes = { brain:0, muscle:0, villi:0 }; AUTO.captionSeg = '';
+  resetGame();
+  resetLook();
+  for (const v of valves) {
+    v.open = valvePhaseTarget(v.kind, 0);
+    v.openOverride = null; v.heroDist = 99;
+  }
+  $('startOverlay').classList.add('hide');
+  $('settleModal').classList.add('hide');
+  if (VIDEO.enabled) { // 影片模式預設：自動前進（放置邏輯）+ 靜音
+    if (!S.autoplay) setAutoplay(true);
+    S.soundOn = false;
+    $('btnSound').classList.remove('on');
+  }
+  snapCamera();
+  renderFrame(0, true);
+  return labState();
+}
+function labSetBranch(name) {
+  if (!FC_ORDER.includes(name)) return labState();
+  LAB.forcedBranch = name; // 下個岔路兌現；放置邏輯不會覆寫
+  chooseBranch(name);
+  return labState();
+}
+function labSetHeartRate(bpm) {
+  if (bpm == null) { LAB.heartRateOverride = null; return labState(); }
+  const target = THREE.MathUtils.clamp(Number(bpm) || 70, 30, 200);
+  // 立即生效且保留心動週期相位（不跳相位）：依新心率換算 heartTime
+  const cycleFloat = S.heartTime * S.bpm / 60;
+  LAB.heartRateOverride = target;
+  S.bpm = target;
+  S.heartTime = cycleFloat * 60 / target;
+  return labState();
+}
+function labTriggerEmergency(organ) {
+  const key = FC_ORDER.includes(organ) ? organ
+    : (S.mission === 1 ? 'brain' : FC_ORDER[Math.floor(rng() * 3)]);
+  const floor = (key === 'brain' && S.mission === 1) ? 48 : 30;
+  S.organs[key] = Math.min(S.organs[key], floor);
+  S.urgent = { organ:key, timeLeft:15 };
+  sfx.urgent();
+  renderFrame(0, true);
+  return labState();
+}
+function labSetLook(yawDeg, pitchDeg = 0) {
+  // yaw 0=前方、±180=回頭看剛通過的瓣膜/路牌；pitch 正值看上，限 ±70°
+  LOOK.yaw = THREE.MathUtils.clamp(Number(yawDeg) || 0, -180, 180) * Math.PI / 180;
+  LOOK.pitch = THREE.MathUtils.clamp(Number(pitchDeg) || 0, -70, 70) * Math.PI / 180;
+  LOOK.apiLock = true; // 鎖定角度不自動回正，直到玩家拖曳或 resetLook
+  LOOK.returnStart = 0;
+  renderFrame(0, true);
+  return labState();
+}
+function labStep(dtSeconds) {
+  const dt = Number(dtSeconds);
+  if (!Number.isFinite(dt) || dt <= 0) return labState();
+  if (!S.started) labStart();
+  const total = Math.min(dt, 10); // 單次上限 10 秒，避免誤傳大值卡死分頁
+  const n = Math.max(1, Math.ceil(total / 0.05));
+  const h = total / n; // 固定子步進：相同 dt 序列結果一致
+  for (let i = 0; i < n; i++) {
+    stepGame(h);
+    visualTime += h;
+    updateCamera(h);
+    updateVisuals(Math.min(h, 0.1), visualTime);
+  }
+  updateValveLabel();
+  updateRoadSigns();
+  updateHUD();
+  if (LAB.mapVisible) drawMinimap();
+  renderer.render(scene, camera);
+  LAB.dirty = false;
+  return labState();
+}
+window.__rbcLab = {
+  version:1,
+  isVideoMode:() => VIDEO.enabled,
+  start:labStart,
+  setBranch:labSetBranch,
+  setHeartRate:labSetHeartRate,
+  triggerEmergency:labTriggerEmergency,
+  setLook:labSetLook,
+  resetLook:() => { resetLook(); renderFrame(0, true); return labState(); },
+  pause:() => { LAB.paused = true; LAB.dirty = true; return labState(); },
+  resume:() => { LAB.paused = false; lastNow = performance.now(); return labState(); },
+  step:labStep,
+  state:labState,
+  setSigns:v => { LAB.signsVisible = !!v; renderFrame(0, true); return labState(); },
+  setMap:v => {
+    LAB.mapVisible = !!v;
+    document.documentElement.classList.toggle('video-no-map', !LAB.mapVisible);
+    renderFrame(0, true);
+    return labState();
+  },
+  setSub:v => {
+    VIDEO.sub = !!v;
+    document.documentElement.classList.toggle('video-sub', VIDEO.sub);
+    resizeRenderer();
+    renderFrame(0, true);
+    return labState();
+  },
+  setSound:v => {
+    S.soundOn = !!v;
+    if (S.autoplay) AUTO.prevSound = S.soundOn;
+    $('btnSound').classList.toggle('on', S.soundOn);
+    if (S.soundOn) unlockAudio();
+    return labState();
+  },
+  setAutoplay:on => { setAutoplay(!!on); return labState(); }
+};
+if (VIDEO.enabled) labStart(VIDEO.seed ?? 1); // 進頁即自動前進、靜音、無開始畫面
 window.__gameReady = true;
 clearTimeout(window.__gameWatchdog);
 document.getElementById('cdnError').classList.add('hide');
