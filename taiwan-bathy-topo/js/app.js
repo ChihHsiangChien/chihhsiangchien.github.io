@@ -17,6 +17,7 @@ class App {
     this.water = null;
     this.profile = null;
     this.landmarks = null;
+    this._datasetSwitchPromise = null;
 
     // Compass & HUD state
     this.compassNeedle = document.getElementById('compass-rose');
@@ -31,8 +32,14 @@ class App {
     this.scene.background = new THREE.Color(0x070b14);
     this.scene.fog = new THREE.FogExp2(0x070b14, 0.0035);
 
+    // Video mode (?video=1&w=1920&h=1080): fixed output size, exact pixels
+    const videoCfg = window.__seaLabConfig;
+    this.videoMode = !!(videoCfg && videoCfg.video);
+    const viewW = this.videoMode ? videoCfg.width : window.innerWidth;
+    const viewH = this.videoMode ? videoCfg.height : window.innerHeight;
+
     // 2. Camera (Perspective)
-    const aspect = window.innerWidth / window.innerHeight;
+    const aspect = viewW / viewH;
     this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 1000);
     // Initial perspective viewpoint looking across Taiwan from Southwest to Northeast
     this.camera.position.set(-30, 90, 110);
@@ -43,13 +50,15 @@ class App {
       antialias: true,
       powerPreference: "high-performance"
     });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
+    this.renderer.setSize(viewW, viewH);
+    this.renderer.setPixelRatio(this.videoMode
+      ? (videoCfg.supersample || 1.0)
+      : Math.min(window.devicePixelRatio, 2.0));
     this.renderer.shadowMap.enabled = false; // Custom shader handles directional hillshading
 
     // 4. OrbitControls with Touch-Screen Optimizations
     this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
+    this.controls.enableDamping = !this.videoMode;
     this.controls.dampingFactor = 0.08;
     this.controls.screenSpacePanning = false;
     this.controls.maxPolarAngle = Math.PI / 2 + 0.05; // Prevent flipping beneath the earth
@@ -74,7 +83,7 @@ class App {
   async initManagers() {
     try {
       // 1. Terrain Manager
-      this.terrain = new TerrainManager(this.scene);
+      this.terrain = new TerrainManager(this.scene, this.renderer);
 
       // Loading Screen Progress callback
       const loadingBar = document.getElementById('loading-bar-inner');
@@ -109,8 +118,12 @@ class App {
       // Start Render Loop
       this.animate();
 
+      // Notify the video-mode API that data and first frame are ready
+      if (window.__seaLab) window.__seaLab._attach(this);
+
     } catch (err) {
       console.error("Initialization error:", err);
+      if (window.__seaLab) window.__seaLab._fail(err);
       const loadingText = document.getElementById('loading-status-text');
       if (loadingText) {
         loadingText.textContent = "載入失敗：" + err.message;
@@ -121,6 +134,7 @@ class App {
 
   setupUI(meta) {
     this.setupTabs();
+    this.setupDatasetControls();
     this.setupWaterControls(meta.waterPresets);
     this.setupTerrainControls();
     this.setupCameraBar();
@@ -144,6 +158,127 @@ class App {
         if (targetPane) targetPane.classList.add('active');
       });
     });
+  }
+
+  setupDatasetControls() {
+    const btnTaiwan = document.getElementById('btn-dataset-taiwan');
+    const btnRegion = document.getElementById('btn-dataset-region');
+    const onClick = (name) => {
+      this.switchDataset(name).catch((err) => {
+        console.error('Dataset switch failed:', err);
+        this.updateDatasetUI(this.terrain ? this.terrain.dataset : 'taiwan');
+        const hint = document.getElementById('dataset-hint');
+        if (hint) hint.textContent = '資料集載入失敗：' + err.message;
+      });
+    };
+    if (btnTaiwan) btnTaiwan.addEventListener('click', () => onClick('taiwan'));
+    if (btnRegion) btnRegion.addEventListener('click', () => onClick('region'));
+    this.updateDatasetUI(this.terrain ? this.terrain.dataset : 'taiwan');
+  }
+
+  updateDatasetUI(name) {
+    const isRegion = name === 'region';
+    const btnTaiwan = document.getElementById('btn-dataset-taiwan');
+    const btnRegion = document.getElementById('btn-dataset-region');
+    const badge = document.getElementById('dataset-badge');
+    if (btnTaiwan) btnTaiwan.classList.toggle('active', !isRegion);
+    if (btnRegion) btnRegion.classList.toggle('active', isRegion);
+    if (badge) badge.textContent = isRegion ? '區域' : '台灣精細';
+
+    const subtitle = document.getElementById('app-subtitle');
+    const attr = document.getElementById('attr-text');
+    const footer = document.getElementById('footer-source');
+    const floodNote = document.getElementById('flood-stats-note');
+    if (isRegion) {
+      if (subtitle) subtitle.textContent = '區域模式：呂宋北部至吐噶喇海峽・GEBCO 2024（海底水深）＋ SRTM（陸地高程）・格距約 728 公尺';
+      if (attr) attr.textContent = 'GEBCO 2024（海底）＋ SRTM（陸地）・區域格距約 728m';
+      if (footer) footer.textContent = '數據來源：GEBCO_2024 (15弧秒) & AWS Terrain Tiles / SRTM・區域格距約 728m；太平島不在範圍內';
+      if (floodNote) floodNote.textContent = '區域模式格距約 728 m，淹水面積、相連陸地面積與台北盆地狀態不顯示（太粗會誤導）；請切回台灣精細模式查看。';
+    } else {
+      if (subtitle) subtitle.textContent = '資料來源：GEBCO 2024（海底水深）＋ SRTM（陸地高程）融合模型・格距約 280 公尺';
+      if (attr) attr.textContent = 'GEBCO 2024（海底）＋ SRTM（陸地）・格距約 280m';
+      if (footer) footer.textContent = '數據來源：GEBCO_2024 (15弧秒) & AWS Terrain Tiles / SRTM・格距約 280m';
+      if (floodNote) floodNote.textContent = '淹沒面積依 280 公尺格網實算（僅計台灣本島與澎湖陸地）；+1m 量級受格距與高程誤差影響，僅供示意。';
+    }
+  }
+
+  /**
+   * Switch between the fine Taiwan dataset and the regional dataset.
+   * Display settings carry over; profile markers are cleared because
+   * their world positions belong to the previous grid. Camera resets
+   * to the dataset overview unless options.resetCamera === false.
+   */
+  async switchDataset(name, options = {}) {
+    if (name !== 'taiwan' && name !== 'region') {
+      throw new Error('未知資料集: ' + name);
+    }
+    if (this._datasetSwitchPromise) {
+      await this._datasetSwitchPromise.catch(() => {});
+    }
+    if (!this.terrain) throw new Error('地形尚未載入');
+    if (this.terrain.dataset === name && this.terrain.meta) {
+      this.updateDatasetUI(name);
+      return this.terrain.meta;
+    }
+
+    const btnTaiwan = document.getElementById('btn-dataset-taiwan');
+    const btnRegion = document.getElementById('btn-dataset-region');
+    const badge = document.getElementById('dataset-badge');
+    if (btnTaiwan) btnTaiwan.disabled = true;
+    if (btnRegion) btnRegion.disabled = true;
+    if (badge) badge.textContent = '載入中';
+
+    const task = (async () => {
+      const meta = await this.terrain.loadDataset(name);
+      if (this.water) {
+        this.water.onDatasetChanged();
+        if (meta.waterPresets) this.water.setPresets(meta.waterPresets);
+        this.water.setFloodMode(this.water.floodMode);
+        this.water.setWaterLevel(this.water.waterLevel, false);
+      }
+      if (this.landmarks) {
+        this.landmarks.isFlying = false;
+        this.landmarks.setLandmarks(meta.landmarks || []);
+        this.landmarks.updateFilterVisibility();
+      }
+      if (this.profile) {
+        this.profile.cancelSelection();
+        this.profile.pointA = null;
+        this.profile.pointB = null;
+        this.profile.profileSamples = [];
+        this.profile.closePanel();
+        if (this.profile.subtitleEl) {
+          this.profile.subtitleEl.textContent = '尚未選取路徑 — 點擊「拉線剖面分析」開始取樣';
+        }
+      }
+      this.updateDatasetUI(name);
+      if (options.resetCamera !== false) {
+        const pos = name === 'region'
+          ? new THREE.Vector3(-45, 150, 175)
+          : new THREE.Vector3(-30, 90, 110);
+        if (this.videoMode || options.animateCamera === false) {
+          this.camera.position.copy(pos);
+          this.controls.target.set(0, 0, 0);
+          this.camera.lookAt(0, 0, 0);
+        } else {
+          this.smoothMoveCamera(pos, new THREE.Vector3(0, 0, 0));
+        }
+      }
+      window.dispatchEvent(new CustomEvent('datasetchange', {
+        detail: { dataset: name, meta }
+      }));
+      return meta;
+    })();
+
+    this._datasetSwitchPromise = task;
+    try {
+      return await task;
+    } finally {
+      if (this._datasetSwitchPromise === task) this._datasetSwitchPromise = null;
+      if (btnTaiwan) btnTaiwan.disabled = false;
+      if (btnRegion) btnRegion.disabled = false;
+      this.updateDatasetUI(this.terrain.dataset);
+    }
   }
 
   setupWaterControls(presets) {
@@ -480,7 +615,10 @@ class App {
         btn.classList.add('active');
 
         const cfg = camButtons[btnId];
-        this.smoothMoveCamera(new THREE.Vector3(...cfg.pos), new THREE.Vector3(...cfg.target));
+        // Region world is taller; pull the same viewpoints back.
+        const scale = (this.terrain && this.terrain.dataset === 'region') ? 1.45 : 1.0;
+        const pos = cfg.pos.map(v => v * scale);
+        this.smoothMoveCamera(new THREE.Vector3(...pos), new THREE.Vector3(...cfg.target));
       });
     });
   }
@@ -578,6 +716,7 @@ class App {
   }
 
   onWindowResize() {
+    if (this.videoMode) return; // fixed output size in video mode
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.camera.aspect = w / h;
@@ -586,6 +725,12 @@ class App {
   }
 
   animate() {
+    // Video mode renders deterministically on demand via
+    // __seaLab.renderFrame()/seek(); no free-running RAF loop.
+    if (this.videoMode) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     requestAnimationFrame(() => this.animate());
 
     const delta = this.clock.getDelta();
@@ -594,8 +739,9 @@ class App {
     // Update Controls
     this.controls.update();
 
-    // Update Water Simulation
-    if (this.water) this.water.update(delta);
+    // Update Water Simulation (disabled in video mode: state is set
+    // deterministically through __seaLab, no autonomous animation)
+    if (this.water && !this.videoMode) this.water.update(delta);
 
     // Update Landmarks (Camera Flight & Screen Projections)
     if (this.landmarks) this.landmarks.update(now);

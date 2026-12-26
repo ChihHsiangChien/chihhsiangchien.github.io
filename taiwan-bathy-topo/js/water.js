@@ -115,6 +115,21 @@ class WaterSimulation {
     }
   }
 
+  /** Rebuild the water plane for the current dataset's world size. */
+  onDatasetChanged() {
+    if (this.waterMesh) {
+      const geo = new THREE.PlaneGeometry(
+        this.terrain.worldWidth * 1.05, this.terrain.worldHeight * 1.05, 64, 64);
+      geo.rotateX(-Math.PI / 2);
+      this.waterMesh.geometry.dispose();
+      this.waterMesh.geometry = geo;
+    }
+    if (this.terrain.detailTexture) {
+      this.waterMaterial.uniforms.uDetailTex.value = this.terrain.detailTexture;
+    }
+    this.applyWaterLevel();
+  }
+
   setFloodMode(mode) {
     this.floodMode = (mode === 'bathtub') ? 'bathtub' : 'connected';
     this.terrain.setFloodMode(this.floodMode);
@@ -194,6 +209,8 @@ class WaterSimulation {
     }
 
     // Flooded Taiwan+Penghu land area from precomputed curve (build_dem.py).
+    // Region mode (~728 m cells) has no floodStats on purpose: flood-area
+    // numbers at that resolution would mislead, so they stay null.
     let floodAreaKm2 = null, floodPercent = null, exposedKm2 = null;
     const fs = this.terrain.meta && this.terrain.meta.floodStats;
     if (fs && fs.curve) {
@@ -218,6 +235,11 @@ class WaterSimulation {
     const tpThr = this.terrain.sampleThreshold(tpUv.u, tpUv.v);
     const tpElev = this.terrain.sampleElevation(tpUv.u, tpUv.v);
     let taipeiState = '乾燥盆地';
+    if (this.terrain.dataset === 'region') {
+      // Taipei basin threshold is not meaningful on the ~728 m grid.
+      return { landPercent, straitState, taipeiState: '—（區域模式）',
+               floodAreaKm2, floodPercent, exposedKm2, floodMode: this.floodMode };
+    }
     if (this.floodMode === 'connected') {
       if (this.waterLevel >= tpThr) taipeiState = '海水經淡水河口灌入盆地';
       else if (this.waterLevel >= 5) taipeiState = '河口倒灌與排水風險（盆地未直接淹沒）';

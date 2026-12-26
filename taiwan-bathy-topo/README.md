@@ -10,6 +10,14 @@
 - 幾何網格 768×640（約 98 萬三角形）；280 公尺細節以打包紋理在 fragment shader 呈現（法線 hillshade、曲率陰影、等高線、淹水著色皆逐 texel），兼顧 iPad 效能。
 - 資料檔 `data/taiwan_dem_thr.webp`（5.75 MB，無損 WebP）：高程與連通門檻以 12 位元對數編碼打包進 RGB（alpha 固定 255，避免瀏覽器 canvas 預乘 alpha 汙染數據）；低地精度約 0.1 公尺、高山約 8 公尺、深海溝約 15 公尺。
 
+### 區域模式（第二套資料集）
+
+- 控制台「資料集範圍」可切換「台灣精細（280 m）／區域（約 728 m）」。區域範圍 lon 116.4–131.0、lat 16.2–30.8，涵蓋呂宋北部與普拉格山、巴丹群島、蘭嶼、台灣、八重山、宮古、沖繩、奄美、吐噶喇群島與吐噶喇海峽、東沙島；太平島（10.37°N, 114.36°E）不在範圍內，不以假地形補齊。
+- 網格 2048×2240，格距約 728 公尺；資料檔 `data/region_dem_thr.webp` 3.70 MB。來源同主資料集：AWS Terrain Tiles terrarium zoom 9（陸地 SRTM）＋ GEBCO_2024 Grid 15 角秒海底，0 到 −5 公尺間融合，兩來源皆以輸出格面積平均降採樣，不用插值冒充解析度。
+- 幾何網格 704×768（約 108 萬三角形），與台灣精細模式 768×640（約 98 萬三角形）相近。水位滑桿、連通／浴缸模型、標籤、剖面與生物地理 overlay 在區域模式皆可用；切換時顯示設定保留、剖面標記清除。
+- 區域格距太粗，淹水面積、相連陸地面積與台北盆地狀態不顯示（介面與 `getState().stats` 皆為空值／說明），避免誤導；台灣海峽狀態與陸地出露比仍顯示。畫面來源徽章、標題副標與頁尾會同步標示區域格距。
+- 區域地標含呂宋北部、普拉格山、巴丹群島、東沙島、石垣島、宮古島、沖繩本島、奄美大島、屋久島、呂宋海峽、慶良間海峽（蜂須賀線）、渡瀨線、吐噶喇海峽、沖繩海槽與琉球海溝；座標與深度說明依文獻查證，渡瀨線位置爭論寫在地標說明中。
+
 ## 淹水模型（核心概念）
 
 - 連通淹水（預設）：每格預算「連通門檻高程」= 從該格到海洋所有路徑中，路徑最高點的最小值（priority-flood）。海平面達到門檻才淹，海水流不進去的內陸低地不誤淹；水面網格同步遮罩。
@@ -24,6 +32,7 @@
 - 地標導覽含海底峽谷：澎湖、壽山、高雄、高屏、枋寮、紅柴、花蓮、奇美、台東、棉花、基隆海谷，及恆春海脊、澎湖水道、沖繩海槽、琉球海溝、馬尼拉海溝；可分類篩選、點擊 fly-to。峽谷源頭多與陸上河流相連（高屏溪→高屏峽谷、秀姑巒溪→奇美峽谷、卑南溪→台東峽谷），是教學重點。
 - 任兩點剖面：3D 選點、2D 剖面獨立縮放平移、3D／2D 聯動探針。
 - 觸控：單指旋轉、雙指縮放平移；指北針 N 隨針旋轉，點擊重置正北。
+- 影片模式（`?video=1&w=1920&h=1080`）：乾淨畫面 + `window.__seaLab` 參數控制 API（資料集／水位／淹水模型／攝影機／標籤／剖面／數據卡／生物地理 overlay／時間軸 seek），供逐格截圖合成影片；`scripts/capture.mjs` 出單張 PNG 或 PNG 序列。詳見 `docs/VIDEO_MODE.md`。Three.js 已改本地 `lib/`，不依賴 CDN。
 
 ## 重建資料
 
@@ -31,9 +40,10 @@
 # GEBCO 象限檔（933 MB）先下載到本機任意路徑：
 # https://dap.ceda.ac.uk/bodc/gebco/global/gebco_2024/ice_surface_elevation/geotiff/gebco_2024_n90.0_s0.0_w90.0_e180.0.tif
 python3 scripts/build_dem.py --gebco /path/to/gebco_2024_n90.0_s0.0_w90.0_e180.0.tif
+python3 scripts/build_region_dem.py --gebco /path/to/gebco_2024_n90.0_s0.0_w90.0_e180.0.tif
 ```
 
-需要 numpy、Pillow、scipy、tifffile。不給 `--gebco` 時保留 terrarium 海底（ETOPO1），meta.json 會如實標明。圖磚快取在 `scripts/cache/`（已 gitignore）。
+需要 numpy、Pillow、scipy、tifffile。台灣精細資料不給 `--gebco` 時保留 terrarium 海底（ETOPO1），meta.json 會如實標明；區域資料強制使用 GEBCO，不以 ETOPO1 替代。圖磚快取在 `scripts/cache/`（已 gitignore）。
 
 ## 檔案
 
@@ -41,5 +51,10 @@ python3 scripts/build_dem.py --gebco /path/to/gebco_2024_n90.0_s0.0_w90.0_e180.0
 - `js/terrain.js`：DEM 解碼、幾何、細節紋理 shader、連通門檻
 - `js/water.js`：水面遮罩、淹水模型、面積統計
 - `js/profile.js`、`js/landmarks.js`、`js/app.js`：剖面、地標、主控制（含指北針）
-- `data/meta.json`：邊界、地標、情境、淹水面積曲線
-- `scripts/build_dem.py`：資料融合、priority-flood、統計與打包
+- `js/video-mode.js`、`docs/VIDEO_MODE.md`：影片模式 API 與說明（含生物地理擴圖評估）
+- `lib/three.min.js`、`lib/OrbitControls.js`：本地 Three.js（原 CDN 版同版本）
+- `data/meta.json`：台灣精細邊界、地標、情境、淹水面積曲線
+- `data/region_meta.json`、`data/region_dem_thr.webp`：區域邊界、地標與高程／連通門檻（無淹水面積曲線）
+- `scripts/build_dem.py`：台灣精細資料融合、priority-flood、統計與打包
+- `scripts/build_region_dem.py`：區域資料融合、priority-flood、抽查驗證與打包
+- `scripts/capture.mjs`：影片模式截圖／逐格輸出（Node + playwright-core + Chromium）

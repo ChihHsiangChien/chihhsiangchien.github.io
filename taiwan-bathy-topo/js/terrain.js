@@ -3,23 +3,52 @@
  * Terrain Module - DEM Processing, Mesh Generation & Custom Shaders
  */
 
+// Two datasets share one renderer. 'taiwan' is the fine 280 m grid;
+// 'region' is the ~728 m Luzon-to-Tokara grid for biogeography
+// (scripts/build_region_dem.py). World width stays 120 units in both;
+// height follows the Web-Mercator aspect of the bounds.
+const SEA_LAB_DATASETS = {
+  taiwan: {
+    metaUrl: 'data/meta.json',
+    demUrl: 'data/taiwan_dem_thr.webp',
+    worldWidth: 120.0,
+    worldHeight: 100.0,
+    metersPerUnit: 6670.0, // ~800 km span / 120 units
+    gridW: 768,
+    gridH: 640
+  },
+  region: {
+    metaUrl: 'data/region_meta.json',
+    demUrl: 'data/region_dem_thr.webp',
+    worldWidth: 120.0,
+    worldHeight: 130.7, // mercator aspect of lon 116.4-131, lat 16.2-30.8
+    metersPerUnit: 12400.0, // ~1490 km span / 120 units
+    gridW: 704,
+    gridH: 768
+  }
+};
+
 class TerrainManager {
-  constructor(scene) {
+  constructor(scene, renderer) {
     this.scene = scene;
+    this.renderer = renderer || null;
+    this.dataset = 'taiwan';
     this.meta = null;
-    this.demArray = null; // Float32Array elevation (m), 3072x2560
+    this.demArray = null; // Float32Array elevation (m)
     this.thrArray = null; // Float32Array connectivity threshold (m)
     this.detailTexture = null; // packed elev+threshold texture for fragment detail
+    this.elevTexture = null; // half-float elevation, linear+mipmap (anti-shimmer)
     this.floodMode = 'connected'; // 'connected' | 'bathtub'
     this.mesh = null;
     this.geometry = null;
     this.material = null;
+    this._datasetCache = {}; // name -> {meta, demArray, thrArray, detailTexture}
 
-    // World Dimensions (3D scene units)
+    // World Dimensions (3D scene units), set per dataset in loadDataset
     this.worldWidth = 120.0;
     this.worldHeight = 100.0;
-    // Real horizontal span is ~800 km, so 1 world unit = ~6670 meters
-    this.scaleFactor = 1.0 / 6670.0;
+    this.metersPerUnit = 6670.0;
+    this.scaleFactor = 1.0 / this.metersPerUnit;
 
     // Default configuration
     this.exaggeration = 10.0;
@@ -30,8 +59,8 @@ class TerrainManager {
     this.contourOpacity = 0.6;
     this.sunAngle = 315.0; // degrees (Northwest light standard in cartography)
 
-    // Geometry grid 768x640 (~983k triangles). Fine detail (280 m DEM)
-    // comes from the packed texture in the fragment shader: hillshade
+    // Geometry grid (~1M triangles in both datasets). Fine detail comes
+    // from the packed texture in the fragment shader: hillshade
     // normals, curvature, contours and flood tint are per-texel, so
     // ridges and submarine canyons stay sharp without millions of vertices.
     this.gridW = 768;
@@ -39,48 +68,130 @@ class TerrainManager {
   }
 
   async load(onProgress) {
-    if (onProgress) onProgress(0.1, "讀取高程數據庫中繼資料 (meta.json)...");
-    const metaResp = await fetch("data/meta.json");
-    if (!metaResp.ok) throw new Error("Failed to load data/meta.json");
-    this.meta = await metaResp.json();
+    return this.loadDataset('taiwan', onProgress);
+  }
 
-    if (onProgress) onProgress(0.3, "下載高程與連通門檻資料 (taiwan_dem_thr.webp, 3072×2560)...");
-    const img = await new Promise((resolve, reject) => {
-      const im = new Image();
-      im.onload = () => resolve(im);
-      im.onerror = () => reject(new Error("Failed to load data/taiwan_dem_thr.webp"));
-      im.src = "data/taiwan_dem_thr.webp";
-    });
-    const w = this.meta.width, h = this.meta.height;
-    const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0);
-    const px = ctx.getImageData(0, 0, w, h).data;
-    this.demArray = new Float32Array(w * h);
-    this.thrArray = new Float32Array(w * h);
-    const decode12 = (code) => {
-      const t = (code / 4095.0 - 0.5) * 17.0;
-      return Math.sign(t) * 2.0 * Math.expm1(Math.abs(t));
-    };
-    for (let i = 0, j = 0; i < w * h; i++, j += 4) {
-      const eCode = (px[j] << 4) | (px[j + 1] >> 4);
-      const tCode = ((px[j + 1] & 15) << 8) | px[j + 2];
-      this.demArray[i] = decode12(eCode);
-      this.thrArray[i] = decode12(tCode);
+  /**
+   * Load (or switch to) a dataset: 'taiwan' (280 m) or 'region'
+   * (~728 m, Luzon to Tokara). Decoded datasets are cached, so
+   * switching back does not re-download. Current display settings
+   * (water level, exaggeration, theme, contours, flood mode) carry over.
+   */
+  async loadDataset(name, onProgress) {
+    const cfg = SEA_LAB_DATASETS[name];
+    if (!cfg) throw new Error('未知資料集: ' + name);
+    if (name === this.dataset && this.meta) return this.meta;
+
+    let entry = this._datasetCache[name];
+    if (!entry) {
+      if (onProgress) onProgress(0.1, `讀取高程數據庫中繼資料 (${cfg.metaUrl})...`);
+      const metaResp = await fetch(cfg.metaUrl);
+      if (!metaResp.ok) throw new Error('Failed to load ' + cfg.metaUrl);
+      const meta = await metaResp.json();
+
+      if (onProgress) onProgress(0.3, `下載高程與連通門檻資料 (${cfg.demUrl})...`);
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error('Failed to load ' + cfg.demUrl));
+        im.src = cfg.demUrl;
+      });
+      const w = meta.width, h = meta.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, w, h).data;
+      const demArray = new Float32Array(w * h);
+      const thrArray = new Float32Array(w * h);
+      const decode12 = (code) => {
+        const t = (code / 4095.0 - 0.5) * 17.0;
+        return Math.sign(t) * 2.0 * Math.expm1(Math.abs(t));
+      };
+      for (let i = 0, j = 0; i < w * h; i++, j += 4) {
+        const eCode = (px[j] << 4) | (px[j + 1] >> 4);
+        const tCode = ((px[j + 1] & 15) << 8) | px[j + 2];
+        demArray[i] = decode12(eCode);
+        thrArray[i] = decode12(tCode);
+      }
+      // Packed texture sampled with NearestFilter (byte pairs must not interpolate).
+      const detailTexture = new THREE.Texture(img);
+      detailTexture.magFilter = THREE.NearestFilter;
+      detailTexture.minFilter = THREE.NearestFilter;
+      detailTexture.generateMipmaps = false;
+      detailTexture.needsUpdate = true;
+      // Smooth elevation texture for shading: the packed texture cannot be
+      // filtered, so per-texel hillshade/curvature/contours alias badly
+      // when a texel is sub-pixel (mountain shimmer while zooming).
+      // A half-float copy with linear+mipmap filtering prefilters those
+      // terms properly. The packed texture stays authoritative for the
+      // flood threshold, so inundation boundaries do not move.
+      // Half-float linear filtering + NPOT mipmaps need WebGL2; on
+      // WebGL1 the shader falls back to the packed nearest path.
+      let elevTexture = null;
+      const isWebGL2 = !!(this.renderer && this.renderer.capabilities.isWebGL2);
+      if (isWebGL2 && THREE.DataUtils && THREE.DataUtils.toHalfFloat) {
+        const half = new Uint16Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          half[i] = THREE.DataUtils.toHalfFloat(demArray[i]);
+        }
+        elevTexture = new THREE.DataTexture(
+          half, w, h, THREE.RedFormat, THREE.HalfFloatType);
+        elevTexture.magFilter = THREE.LinearFilter;
+        elevTexture.minFilter = THREE.LinearMipmapLinearFilter;
+        elevTexture.generateMipmaps = true;
+        elevTexture.wrapS = THREE.ClampToEdgeWrapping;
+        elevTexture.wrapT = THREE.ClampToEdgeWrapping;
+        elevTexture.flipY = true; // match the packed image texture
+        const maxAniso = this.renderer.capabilities.getMaxAnisotropy
+          ? this.renderer.capabilities.getMaxAnisotropy() : 1;
+        elevTexture.anisotropy = Math.min(8, maxAniso);
+        elevTexture.needsUpdate = true;
+      }
+      entry = { meta, demArray, thrArray, detailTexture, elevTexture };
+      this._datasetCache[name] = entry;
     }
-    // Packed texture sampled with NearestFilter (byte pairs must not interpolate).
-    this.detailTexture = new THREE.Texture(img);
-    this.detailTexture.magFilter = THREE.NearestFilter;
-    this.detailTexture.minFilter = THREE.NearestFilter;
-    this.detailTexture.generateMipmaps = false;
-    this.detailTexture.needsUpdate = true;
+
+    this.dataset = name;
+    this.meta = entry.meta;
+    this.demArray = entry.demArray;
+    this.thrArray = entry.thrArray;
+    this.detailTexture = entry.detailTexture;
+    this.elevTexture = entry.elevTexture || null;
+    this.worldWidth = cfg.worldWidth;
+    this.worldHeight = cfg.worldHeight;
+    this.metersPerUnit = cfg.metersPerUnit;
+    this.scaleFactor = 1.0 / cfg.metersPerUnit;
+    this.gridW = cfg.gridW;
+    this.gridH = cfg.gridH;
 
     if (onProgress) onProgress(0.7, "建構 3D 數值高程網格與著色器...");
+    if (this.mesh) {
+      this.scene.remove(this.mesh);
+      this.geometry.dispose();
+      this.material.dispose();
+      this.mesh = null;
+    }
     this.buildMesh();
+    // Re-apply display settings to the fresh material.
+    this.setWaterLevel(this.waterLevel);
+    this.setFloodMode(this.floodMode);
+    this.setTheme(this.theme);
+    this.setContours(this.contourEnabled, this.contourInterval, this.contourOpacity);
+    this.setSunAngle(this.sunAngle);
 
     if (onProgress) onProgress(1.0, "載入完成！");
     return this.meta;
+  }
+
+  get bounds() {
+    return this.meta ? this.meta.bounds
+      : { west: 116.71875, east: 125.15625, south: 20.6328, north: 27.0591 };
+  }
+
+  inBounds(lat, lon) {
+    const b = this.bounds;
+    return lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
   }
 
   buildMesh() {
@@ -124,9 +235,12 @@ class TerrainManager {
         uContourOpacity: { value: this.contourOpacity },
         uSunDirection: { value: this.computeSunDirection() },
         uDetailTex: { value: this.detailTexture },
+        uElevTex: { value: this.elevTexture },
+        uSmoothElev: { value: this.elevTexture ? 1.0 : 0.0 },
         uTexel: { value: new THREE.Vector2(1.0 / this.meta.width, 1.0 / this.meta.height) },
         uFloodMode: { value: 1.0 }, // 1 = connected, 0 = bathtub
         uExaggerationF: { value: this.exaggeration },
+        uCellMeters: { value: (this.meta && this.meta.gridCellMeters) || 280.0 },
         uProfileActive: { value: 0.0 },
         uProfileP1: { value: new THREE.Vector2(0, 0) },
         uProfileP2: { value: new THREE.Vector2(0, 0) }
@@ -162,9 +276,12 @@ class TerrainManager {
 
         uniform float uWaterLevel;
         uniform sampler2D uDetailTex;
+        uniform sampler2D uElevTex;
+        uniform float uSmoothElev;
         uniform vec2 uTexel;
         uniform float uFloodMode;
         uniform float uExaggerationF;
+        uniform float uCellMeters;
         uniform int uTheme;
         uniform float uContourEnabled;
         uniform float uContourInterval;
@@ -251,13 +368,26 @@ class TerrainManager {
 
         void main() {
           // Per-texel detail from the 280 m DEM texture (geometry is coarser).
+          // Elevation for shading comes from the mipmapped half-float copy
+          // when available: nearest-sampled texels are sub-pixel at wide
+          // zooms, so hillshade/curvature/contours shimmer while zooming.
+          // The flood threshold stays on the exact packed texture.
           vec4 packed = texture2D(uDetailTex, vUv);
-          float texElev = decodeElev(packed);
           float texThr = decodeThr(packed);
-          float eE = decodeElev(texture2D(uDetailTex, vUv + vec2(uTexel.x, 0.0)));
-          float eW = decodeElev(texture2D(uDetailTex, vUv - vec2(uTexel.x, 0.0)));
-          float eN = decodeElev(texture2D(uDetailTex, vUv + vec2(0.0, uTexel.y)));
-          float eS = decodeElev(texture2D(uDetailTex, vUv - vec2(0.0, uTexel.y)));
+          float texElev, eE, eW, eN, eS;
+          if (uSmoothElev > 0.5) {
+            texElev = texture2D(uElevTex, vUv).r;
+            eE = texture2D(uElevTex, vUv + vec2(uTexel.x, 0.0)).r;
+            eW = texture2D(uElevTex, vUv - vec2(uTexel.x, 0.0)).r;
+            eN = texture2D(uElevTex, vUv + vec2(0.0, uTexel.y)).r;
+            eS = texture2D(uElevTex, vUv - vec2(0.0, uTexel.y)).r;
+          } else {
+            texElev = decodeElev(packed);
+            eE = decodeElev(texture2D(uDetailTex, vUv + vec2(uTexel.x, 0.0)));
+            eW = decodeElev(texture2D(uDetailTex, vUv - vec2(uTexel.x, 0.0)));
+            eN = decodeElev(texture2D(uDetailTex, vUv + vec2(0.0, uTexel.y)));
+            eS = decodeElev(texture2D(uDetailTex, vUv - vec2(0.0, uTexel.y)));
+          }
 
           vec3 baseColor;
           if (uTheme == 0) {
@@ -276,8 +406,8 @@ class TerrainManager {
             baseColor = mix(vec3(0.55, 0.62, 0.38), vec3(0.42, 0.66, 0.40), t);
           }
 
-          // Detail hillshade normal from DEM gradient (cell ~280 m).
-          float slopeScale = uExaggerationF / 280.0;
+          // Detail hillshade normal from DEM gradient (per-dataset cell size).
+          float slopeScale = uExaggerationF / uCellMeters;
           vec3 detailNorm = normalize(vec3(
             -(eE - eW) * 0.5 * slopeScale,
             1.0,
@@ -308,6 +438,14 @@ class TerrainManager {
             // Crisp contours: dark olive for land, dark earth-bronze for sandy seabed
             vec3 contourColor = (texElev >= 0.0) ? vec3(0.10, 0.06, 0.02) : vec3(0.32, 0.22, 0.14);
             float lineAlpha = max(line * 0.5, indexLine * 0.85) * uContourOpacity;
+            // Fade contours out where their spacing drops below ~2 px
+            // (steep mountains at wide zoom): unresolved contour spacing
+            // is pure moire and crawls while zooming. df is contour
+            // intervals per pixel; index lines survive a bit longer.
+            float fade = 1.0 - smoothstep(0.18, 0.45, df);
+            float fade5 = 1.0 - smoothstep(0.18, 0.45, df5);
+            lineAlpha = max(line * 0.5 * fade, indexLine * 0.85 * fade5)
+              * uContourOpacity;
             shadedColor = mix(shadedColor, contourColor, lineAlpha);
           }
 
@@ -315,10 +453,13 @@ class TerrainManager {
           // level reaches its connectivity threshold (priority-flood), so
           // inland basins below sea level stay dry until water can flow in.
           // Bathtub mode: every cell below sea level floods.
+          // Flood test uses exact packed elevation so the tinted area
+          // stays consistent with the CPU grid statistics.
+          float exactElev = decodeElev(packed);
           bool flooded = (uFloodMode > 0.5) ? (texThr <= uWaterLevel)
-                                            : (texElev <= uWaterLevel);
-          if (texElev > 0.0 && uWaterLevel > 0.0 && flooded) {
-            float depth = max(uWaterLevel - texElev, 0.0);
+                                            : (exactElev <= uWaterLevel);
+          if (exactElev > 0.0 && uWaterLevel > 0.0 && flooded) {
+            float depth = max(uWaterLevel - exactElev, 0.0);
             float a = clamp(0.45 + depth / 60.0, 0.45, 0.82);
             shadedColor = mix(shadedColor, vec3(0.05, 0.42, 0.72), a);
           } else if (texElev < uWaterLevel) {
@@ -469,25 +610,22 @@ class TerrainManager {
    * Geographic conversions: (lat, lon) <-> normalized (u, v) <-> 3D world (x, y, z)
    */
   latLonToUV(lat, lon) {
-    // Web Mercator tile bounds based on zoom 8 tiles 211..216, 108..112
-    const n = Math.pow(2.0, 8.0);
-    const xtile = ((lon + 180.0) / 360.0) * n;
-    const latRad = THREE.MathUtils.degToRad(lat);
-    const ytile = (1.0 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2.0 * n;
-
-    const u = (xtile - 211.0) / 6.0;
-    const v = (ytile - 108.0) / 5.0;
+    // Web Mercator mapping over the current dataset bounds. For the
+    // taiwan dataset the bounds are the z8 tile extent (211..216,
+    // 108..112), so this matches the original tile formula exactly.
+    const b = this.bounds;
+    const mercY = (latDeg) => Math.asinh(Math.tan(THREE.MathUtils.degToRad(latDeg)));
+    const u = (lon - b.west) / (b.east - b.west);
+    const v = (mercY(b.north) - mercY(lat)) / (mercY(b.north) - mercY(b.south));
     return { u: THREE.MathUtils.clamp(u, 0, 1), v: THREE.MathUtils.clamp(v, 0, 1) };
   }
 
   uvToLatLon(u, v) {
-    const n = Math.pow(2.0, 8.0);
-    const xtile = 211.0 + u * 6.0;
-    const ytile = 108.0 + v * 5.0;
-
-    const lon = (xtile / n) * 360.0 - 180.0;
-    const latRad = Math.atan(Math.sinh(Math.PI * (1.0 - 2.0 * ytile / n)));
-    const lat = THREE.MathUtils.radToDeg(latRad);
+    const b = this.bounds;
+    const mercY = (latDeg) => Math.asinh(Math.tan(THREE.MathUtils.degToRad(latDeg)));
+    const lon = b.west + u * (b.east - b.west);
+    const y = mercY(b.north) - v * (mercY(b.north) - mercY(b.south));
+    const lat = THREE.MathUtils.radToDeg(Math.atan(Math.sinh(y)));
     return { lat, lon };
   }
 

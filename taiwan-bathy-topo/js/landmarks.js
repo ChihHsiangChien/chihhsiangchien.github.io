@@ -17,6 +17,10 @@ class LandmarkManager {
     this.listContainer = document.getElementById('landmark-list-container');
     this.isVisible = true;
     this.activeFilter = 'all';
+    // Video-mode label control (null = normal interactive behaviour)
+    this.videoLabelIds = null; // null | 'none' | 'all' | [landmarkIds]
+    this.labelOpacity = 1; // number or { landmarkId: opacity }
+    this.safeBottom = 0; // px reserved at bottom (subtitle safe area)
 
     // Camera fly-to animation state
     this.isFlying = false;
@@ -136,6 +140,28 @@ class LandmarkManager {
     this.container.style.display = visible ? 'block' : 'none';
   }
 
+  /**
+   * Video mode: show only the specified landmark labels.
+   * labels: 'none' | 'all' | array of landmark ids.
+   * opacity: number, or { landmarkId: opacity } for crossfades.
+   */
+  setVideoLabels(labels, opacity, safeBottom) {
+    this.videoLabelIds = labels;
+    if (opacity !== undefined) this.labelOpacity = opacity;
+    if (safeBottom !== undefined) this.safeBottom = safeBottom;
+    this.isVisible = labels !== 'none';
+    this.container.style.display = this.isVisible ? 'block' : 'none';
+  }
+
+  labelOpacityFor(id) {
+    if (typeof this.labelOpacity === 'number') return this.labelOpacity;
+    if (this.labelOpacity && typeof this.labelOpacity === 'object') {
+      const v = this.labelOpacity[id];
+      return (typeof v === 'number') ? v : 1;
+    }
+    return 1;
+  }
+
   flyToLandmark(lm) {
     const uv = this.terrain.latLonToUV(lm.lat, lm.lon);
     const target = this.terrain.uvToWorld(uv.u, uv.v, lm.elevation);
@@ -193,49 +219,89 @@ class LandmarkManager {
     // 2. Project 3D World Positions to Screen Pixels for DOM Pins
     if (!this.isVisible) return;
 
-    const widthHalf = window.innerWidth / 2;
-    const heightHalf = window.innerHeight / 2;
+    const viewW = this.renderer.domElement.clientWidth || window.innerWidth;
+    const viewH = this.renderer.domElement.clientHeight || window.innerHeight;
+    const widthHalf = viewW / 2;
+    const heightHalf = viewH / 2;
     const tempVec = new THREE.Vector3();
+    const videoMode = this.videoLabelIds !== null;
 
     const camDist = this.camera.position.distanceTo(this.controls.target);
+    const placed = [];
     this.pinElements.forEach(({ element, data }) => {
-      // Canyon/ridge pins only when zoomed in (or explicitly filtered),
-      // otherwise the overview gets crowded.
-      if (this.activeFilter === 'all' &&
-          (data.type === 'canyon' || data.type === 'ridge') && camDist > 95) {
-        element.style.display = 'none';
-        return;
+      if (videoMode) {
+        const show = this.videoLabelIds === 'all' ||
+          (Array.isArray(this.videoLabelIds) && this.videoLabelIds.includes(data.id));
+        if (!show) {
+          element.style.display = 'none';
+          return;
+        }
+      } else {
+        // Canyon/ridge pins only when zoomed in (or explicitly filtered),
+        // otherwise the overview gets crowded.
+        if (this.activeFilter === 'all' &&
+            (data.type === 'canyon' || data.type === 'ridge') && camDist > 95) {
+          element.style.display = 'none';
+          return;
+        }
+        if (this.activeFilter !== 'all' && data.type !== this.activeFilter &&
+            !(this.activeFilter === 'canyon' && data.type === 'ridge') &&
+            !(this.activeFilter === 'city' && data.type === 'basin')) {
+          element.style.display = 'none';
+          return;
+        }
       }
-      if (this.activeFilter !== 'all' && data.type !== this.activeFilter &&
-          !(this.activeFilter === 'canyon' && data.type === 'ridge') &&
-          !(this.activeFilter === 'city' && data.type === 'basin')) return;
 
       const uv = this.terrain.latLonToUV(data.lat, data.lon);
       const worldPos = this.terrain.uvToWorld(uv.u, uv.v, data.elevation);
       tempVec.copy(worldPos);
       tempVec.y += 1.2; // slightly above terrain surface
-
-      // Check if facing camera
       tempVec.project(this.camera);
 
-      // Behind the camera frustum or out of screen
       if (tempVec.z > 1.0) {
         element.style.display = 'none';
         return;
       }
 
-      const x = (tempVec.x * widthHalf) + widthHalf;
-      const y = -(tempVec.y * heightHalf) + heightHalf;
+      let x = (tempVec.x * widthHalf) + widthHalf;
+      let y = -(tempVec.y * heightHalf) + heightHalf;
 
-      // Check viewport bounds
-      if (x < -60 || x > window.innerWidth + 60 || y < -60 || y > window.innerHeight + 60) {
+      if (x < -60 || x > viewW + 60 || y < -60 || y > viewH + 60) {
         element.style.display = 'none';
         return;
       }
 
+      if (videoMode) {
+        // Keep the whole pin inside the frame and out of the subtitle
+        // safe area at the bottom.
+        const halfW = Math.max(60, element.offsetWidth / 2 + 6);
+        x = Math.max(halfW, Math.min(viewW - halfW, x));
+        y = Math.max(56, Math.min(viewH - this.safeBottom - 8, y));
+      }
+
       element.style.display = 'flex';
+      element.style.opacity = videoMode ? this.labelOpacityFor(data.id) : '';
       element.style.left = `${x}px`;
       element.style.top = `${y}px`;
+      if (videoMode) placed.push({ element, x, y });
     });
+
+    // Simple de-overlap for the small specified label sets used in video:
+    // nudge colliding pins upward until their bubbles clear each other.
+    if (videoMode && placed.length > 1) {
+      placed.sort((a, b) => a.y - b.y);
+      for (let i = 1; i < placed.length; i++) {
+        for (let j = 0; j < i; j++) {
+          const a = placed[j];
+          const b = placed[i];
+          const minDx = (a.element.offsetWidth + b.element.offsetWidth) / 2 + 8;
+          const minDy = Math.max(a.element.offsetHeight, b.element.offsetHeight) + 6;
+          if (Math.abs(b.x - a.x) < minDx && Math.abs(b.y - a.y) < minDy) {
+            b.y = Math.max(56, a.y - minDy);
+            b.element.style.top = `${b.y}px`;
+          }
+        }
+      }
+    }
   }
 }

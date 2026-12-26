@@ -384,6 +384,10 @@ class ProfileAnalyzer {
     group.add(ring);
 
     group.position.copy(pos);
+    // Keep pin size roughly constant in kilometres across datasets
+    // (region world units span ~1.86x more ground than taiwan units).
+    const pinScale = 6670.0 / (this.terrain.metersPerUnit || 6670.0);
+    group.scale.setScalar(pinScale);
     return group;
   }
 
@@ -514,6 +518,48 @@ class ProfileAnalyzer {
     if (this.subtitleEl) {
       this.subtitleEl.textContent = `A (${pA.lat.toFixed(2)}°N, ${pA.lon.toFixed(2)}°E) 至 B (${pB.lat.toFixed(2)}°N, ${pB.lon.toFixed(2)}°E) | 總距 ${this.totalDistanceKm.toFixed(1)} km`;
     }
+  }
+
+  /**
+   * Video mode: build a profile directly from lon/lat coordinates,
+   * without simulating clicks. Returns profile summary statistics.
+   */
+  setProfileByCoords(a, b, show = true) {
+    const makePoint = (p) => {
+      const uv = this.terrain.latLonToUV(p.lat, p.lon);
+      const elev = this.terrain.sampleElevation(uv.u, uv.v);
+      return {
+        u: uv.u, v: uv.v, lat: p.lat, lon: p.lon, elev,
+        worldPos: this.terrain.uvToWorld(uv.u, uv.v, elev)
+      };
+    };
+    this.isActive = false;
+    if (this.modeBtn) this.modeBtn.classList.remove('active');
+    this.pointA = makePoint(a);
+    this.pointB = makePoint(b);
+    this.createMarkerA(this.pointA);
+    this.createMarkerB(this.pointB);
+    this.sampleCrossSection(this.pointA, this.pointB);
+    this.build3DPathLine();
+    this.view.zoom = 1.0;
+    this.view.panX = 0;
+    this.view.panY = 0;
+    this.hoverIndex = -1;
+    if (show) this.openPanel();
+    else this.panelEl.classList.add('collapsed');
+    return {
+      a: { lon: a.lon, lat: a.lat, elev: Math.round(this.pointA.elev) },
+      b: { lon: b.lon, lat: b.lat, elev: Math.round(this.pointB.elev) },
+      totalDistanceKm: this.totalDistanceKm,
+      maxElev: Math.round(this.maxElev),
+      minElev: Math.round(this.minElev)
+    };
+  }
+
+  hidePanelOnly() {
+    this.panelEl.classList.add('collapsed');
+    if (this.probeMesh) this.probeMesh.visible = false;
+    this.hideTooltip();
   }
 
   openPanel() {
