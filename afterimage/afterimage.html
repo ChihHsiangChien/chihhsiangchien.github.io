@@ -6,6 +6,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>負片後像 AfterImage</title>
+    <script>
+        // 影片模式：?video=1 隱藏標題與設定面板，只留刺激畫布（系列影片錄製用）
+        if (new URLSearchParams(window.location.search).get('video') === '1') {
+            document.documentElement.classList.add('video-mode');
+        }
+    </script>
     <style>
         :root {
             --bg-page: #f4f6f8;
@@ -271,6 +277,35 @@
         .credit a:hover {
             text-decoration: underline;
         }
+
+        /* ===== 影片模式 (?video=1)：只留刺激畫布 ===== */
+        html.video-mode body {
+            padding: 0;
+            overflow: hidden;
+            justify-content: center;
+        }
+
+        html.video-mode header,
+        html.video-mode #setting {
+            display: none;
+        }
+
+        html.video-mode .app-layout {
+            max-width: none;
+            gap: 0;
+        }
+
+        html.video-mode #canvas {
+            width: min(100vw, calc(100dvh - var(--video-safe-bottom, 0px)));
+            height: min(100vw, calc(100dvh - var(--video-safe-bottom, 0px)));
+            border-radius: 0;
+            box-shadow: none;
+        }
+
+        html.video-mode #fixation {
+            width: 28px;
+            height: 28px;
+        }
     </style>
 </head>
 
@@ -452,6 +487,10 @@
                 const v = Number(bgSlider.value);
                 bgValueEl.textContent = v;
                 canvasEl.style.backgroundColor = `rgb(${v}, ${v}, ${v})`;
+                // 影片模式：頁面底色跟畫布一致，刺激灰底填滿整個畫面
+                if (document.documentElement.classList.contains('video-mode')) {
+                    document.body.style.backgroundColor = `rgb(${v}, ${v}, ${v})`;
+                }
                 fixationEl.style.setProperty('--fixation-color', v < 90 ? 'rgb(230, 230, 230)' : 'rgb(25, 25, 25)');
             }
 
@@ -565,6 +604,13 @@
                 }
             });
 
+            // 影片模式參數：?video=1&safe=90（底部字幕安全區 px）
+            const urlParams = new URLSearchParams(window.location.search);
+            const safeBottom = Math.max(0, Number(urlParams.get('safe') || 0));
+            if (safeBottom) {
+                document.documentElement.style.setProperty('--video-safe-bottom', safeBottom + 'px');
+            }
+
             createBalls();
             layoutBalls();
             updateBackground();
@@ -572,6 +618,23 @@
             updateSpeed();
             updateBlur();
             requestAnimationFrame(tick);
+
+            // 影片錄製控制 API
+            window.__afterimageLab = {
+                click: function (id) { const el = document.getElementById(id); if (el) el.click(); },
+                slider: function (id, value) {
+                    const el = document.getElementById(id);
+                    if (!el) return;
+                    el.value = value;
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                },
+                setBallColor: function (r, g, b) {
+                    rSlider.value = r; gSlider.value = g; bSlider.value = b;
+                    updateBallColors();
+                }
+            };
+            const clickParam = urlParams.get('click');
+            if (clickParam) clickParam.split(',').forEach(function (id) { window.__afterimageLab.click(id.trim()); });
         })();
     </script>
 </body>

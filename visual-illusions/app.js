@@ -68,13 +68,32 @@
   let rafId = null;
   let lastTs = 0;
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const VIDEO_MODE = urlParams.get('video') === '1';
+  // 影片模式底部字幕安全區（px），刺激不進這區，避免字幕壓圖
+  const VIDEO_SAFE_BOTTOM = Math.max(0, Number(urlParams.get('safe') || 0));
+
   function resizeCanvas() {
-    const wrapW = Math.max(280, canvasWrap.clientWidth - 16);
-    let cssW = Math.min(wrapW, 760);
-    let cssH = activeTab === 'color' ? Math.round(cssW * 0.54) : Math.min(540, Math.round(cssW * 0.78));
-    if (activeTab === 'color' && wrapW < 520) {
-      cssH = Math.round(cssW * 0.56);
+    let cssW;
+    let cssH;
+    if (VIDEO_MODE) {
+      // 保持各錯覺原本長寬比，放大到填滿視窗（扣字幕安全區）
+      const aspect = activeTab === 'color' ? 0.54 : 0.78;
+      const availW = window.innerWidth;
+      const availH = Math.max(200, window.innerHeight - VIDEO_SAFE_BOTTOM);
+      cssW = Math.min(availW, availH / aspect);
+      cssH = cssW * aspect;
+      canvasWrap.style.paddingBottom = `${VIDEO_SAFE_BOTTOM}px`;
+    } else {
+      const wrapW = Math.max(280, canvasWrap.clientWidth - 16);
+      cssW = Math.min(wrapW, 760);
+      cssH = activeTab === 'color' ? Math.round(cssW * 0.54) : Math.min(540, Math.round(cssW * 0.78));
+      if (activeTab === 'color' && wrapW < 520) {
+        cssH = Math.round(cssW * 0.56);
+      }
     }
+    cssW = Math.round(cssW);
+    cssH = Math.round(cssH);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.style.width = `${cssW}px`;
     canvas.style.height = `${cssH}px`;
@@ -1454,6 +1473,27 @@
   syncBgUI();
   syncSfUI();
 
-  const initialTab = new URLSearchParams(window.location.search).get('tab') || 'color';
+  const initialTab = urlParams.get('tab') || 'color';
   switchTab(initialTab);
+
+  // 影片錄製控制 API：逐格錄製時由外部腳本切換錯覺、預設與開關
+  window.__illusionLab = {
+    setTab: switchTab,
+    tab: () => activeTab,
+    click: (id) => { const el = document.getElementById(id); if (el) el.click(); },
+    preset: (name) => { const el = document.querySelector(`[data-preset="${name}"]`); if (el) el.click(); },
+    mode: (name) => { const el = document.querySelector(`[data-mode="${name}"]`); if (el) el.click(); },
+    slider: (id, value) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  };
+
+  // 網址參數預設狀態：?video=1&tab=color&preset=redgreen&click=cToggleBridge
+  const presetParam = urlParams.get('preset');
+  if (presetParam) window.__illusionLab.preset(presetParam);
+  const clickParam = urlParams.get('click');
+  if (clickParam) clickParam.split(',').forEach((id) => window.__illusionLab.click(id.trim()));
 })();
