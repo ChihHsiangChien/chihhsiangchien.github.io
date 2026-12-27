@@ -290,6 +290,12 @@
       max-width: calc(100vw - 386px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -524,6 +530,7 @@
   // walls[u, v] for interior nodes with (u + v) % 2 === 1: 0 = cross, 1 = horiz wall, 2 = vert wall
   const walls = new Map();
   let loops = []; // Array of { color, corners: [...] }
+  let traceProgress = 1; // 影片模式筆畫回放：0..1，依迴圈角點順序揭示（1 = 全部）
   let hoverNodeKey = null;
 
   function keyOf(u, v) {
@@ -1016,6 +1023,19 @@
 
     drawGridAndWalls();
 
+    // 筆畫回放：traceProgress < 1 時，只畫依序累計在預算內的角點（兩遍繪製共用同一集合）
+    let traceVisible = null;
+    if (traceProgress < 1) {
+      traceVisible = new Set();
+      let budget = Math.floor(traceProgress * loops.reduce((s, lp) => s + lp.corners.length, 0));
+      outer: for (const lp of loops) {
+        for (const c of lp.corners) {
+          if (budget-- <= 0) break outer;
+          traceVisible.add(c);
+        }
+      }
+    }
+
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const outlineCol = isLightBg ? '#1e293b' : '#020617';
@@ -1024,6 +1044,7 @@
     // Pass 1: all non-crossing arcs + UNDER strands
     for (const lp of loops) {
       for (const c of lp.corners) {
+        if (traceVisible && !traceVisible.has(c)) continue;
         if (c.wall === 0 && c.isOver) continue;
         strokeCornerSegment(c, outlineCol, ribbonWidth + 4);
         strokeCornerSegment(c, lp.color, ribbonWidth);
@@ -1034,6 +1055,7 @@
     // Pass 2: crisp over/under shadow casing + OVER strands
     for (const lp of loops) {
       for (const c of lp.corners) {
+        if (traceVisible && !traceVisible.has(c)) continue;
         if (c.wall !== 0 || !c.isOver) continue;
         strokeOverBridgeShadow(c, shadowGapCol);
         strokeCornerSegment(c, outlineCol, ribbonWidth + 4);
@@ -1203,6 +1225,220 @@
   resizeCanvas();
   applyPresetQuad();
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 4 集《不抬筆的圖案》，2026-12-27）
+  // ?video=1 隱藏全部介面、關音效、結紋自動放大滿版置中（原預設 4x4 世界寬
+  // 304px，在 1920x1080 只佔約 1/20 畫面）；&safe=NN 底部字幕安全區（px，
+  // 影片模式預設 90）：主體上移 safe/2，底部 safe px 不放主體。
+  // 無參數的一般模式行為與改版前一致（traceProgress 恆為 1）。
+  // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖；
+  // step(n)/seek(p) 依迴圈角點順序逐步揭示結紋，供步進生成逐格定位。
+  // getLoops() 回傳每條封閉迴圈的角點序列（路徑圖結構：節點 u,v、牆型、
+  // isOver 上下穿越、pIn/center/pOut 世界座標），可驗證迴圈數與閉合性。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const easeFn = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+    function mulberry32(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    function totalCorners() { return loops.reduce((s, lp) => s + lp.corners.length, 0); }
+
+    function fitView() {
+      const w = 2 * gridCols * HALF_UNIT;
+      const h = 2 * gridRows * HALF_UNIT;
+      const s = Math.min((viewW - 60) / w, (viewH - safePx - 60) / h);
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      viewport.scale = viewport.targetScale = s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetViewApi() {
+      if (isVideo) return fitView();
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = 0;
+      viewport.scale = viewport.targetScale = 1;
+      render();
+      return { x: 0, y: 0, scale: 1 };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function setGridSize(c, r) {
+      const cc = Math.min(7, Math.max(2, Math.round(Number(c))));
+      const rr = Math.min(7, Math.max(2, Math.round(Number(r))));
+      if (Number.isNaN(cc) || Number.isNaN(rr)) return false;
+      gridCols = cc; gridRows = rr;
+      document.getElementById('colsSlider').value = String(cc);
+      document.getElementById('rowsSlider').value = String(rr);
+      document.getElementById('colsVal').textContent = String(cc);
+      document.getElementById('rowsVal').textContent = String(rr);
+      rebuildKnotLoops();
+      if (isVideo) fitView(); else render();
+      return { cols: gridCols, rows: gridRows, loopCount: loops.length };
+    }
+    function setRibbon(w) {
+      const v = Math.min(24, Math.max(8, Number(w)));
+      if (Number.isNaN(v)) return false;
+      ribbonWidth = v;
+      document.getElementById('ribbonSlider').value = String(v);
+      document.getElementById('ribbonVal').textContent = `${v} px`;
+      render();
+      return ribbonWidth;
+    }
+    function preset(name, opts = {}) {
+      if (name === 'quad') { applyPresetQuad(); setActivePresetBtn('presetQuadBtn'); }
+      else if (name === 'cross') { applyPresetCross(); setActivePresetBtn('presetCrossBtn'); }
+      else if (name === 'clear') { walls.clear(); rebuildKnotLoops(); setActivePresetBtn('presetClearBtn'); }
+      else if (name === 'random') { randomizeWalls(); setActivePresetBtn(''); }
+      else return false;
+      if (opts.progress !== undefined) traceProgress = clamp01(opts.progress);
+      if (isVideo && opts.fit !== false) fitView(); else render();
+      return name;
+    }
+    function getLoops() {
+      return loops.map((lp, i) => ({
+        index: i, color: lp.color, closed: true, cornerCount: lp.corners.length,
+        corners: lp.corners.map((c) => ({
+          u: c.u, v: c.v, wall: c.wall, isOver: c.isOver,
+          center: c.center, pIn: c.pIn, pOut: c.pOut
+        }))
+      }));
+    }
+    function getState() {
+      return {
+        unit: 'u3-5', video: isVideo, safe: safePx,
+        cols: gridCols, rows: gridRows, ribbonWidth,
+        loopCount: loops.length, totalCorners: totalCorners(), traceProgress,
+        walls: Array.from(walls.entries()).map(([k, t]) => {
+          const [u, v] = k.split(',').map(Number);
+          return { u, v, type: t };
+        }),
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+    // setRange：0/'cols'=欄數、1/'rows'=列數、2/'ribbon'=緞帶寬、
+    // 3/'scale'、4/'panX'、5/'panY'、'trace'=筆畫回放進度 0..1
+    const RANGE_TARGETS = ['cols', 'rows', 'ribbon', 'scale', 'panX', 'panY'];
+    function setRange(indexOrId, value) {
+      const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+      const v = Number(value);
+      if (Number.isNaN(v)) return false;
+      if (target === 'cols') return setGridSize(v, gridRows) !== false;
+      if (target === 'rows') return setGridSize(gridCols, v) !== false;
+      if (target === 'ribbon') return setRibbon(v) !== false;
+      if (target === 'trace') { traceProgress = clamp01(v); render(); return true; }
+      if (target === 'scale') setView({ scale: v });
+      else if (target === 'panX') setView({ x: v });
+      else if (target === 'panY') setView({ y: v });
+      else return false;
+      return true;
+    }
+    function sweepAt(target, from, to, progress, opts = {}) {
+      const p = easeFn(clamp01(progress), opts.ease);
+      const value = from + (to - from) * p;
+      setRange(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p, opts);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+    function seek(p) { traceProgress = clamp01(p); render(); return traceProgress; }
+    function step(n) {
+      const t = totalCorners();
+      traceProgress = t ? Math.min(1, Math.max(0, Number(n) || 0) / t) : 1;
+      render();
+      return traceProgress;
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u3-5', ready: true, isVideo,
+      info: () => ({
+        unit: 'u3-5', video: isVideo, safe: safePx,
+        gridRange: [2, 7], gridDefault: [4, 4], halfUnit: HALF_UNIT,
+        presets: ['quad', 'cross', 'clear', 'random'],
+        sliders: RANGE_TARGETS.concat(['trace']),
+        scenes: ['quad', 'cross', 'clear', 'random']
+      }),
+      getState, frame, clickText, setRange, sweep, sweepAt,
+      setView, resetView: resetViewApi,
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; Math.random = mulberry32(seedValue); return seedValue; },
+      preset, setGridSize, setRibbon, getLoops,
+      loopCount: () => loops.length,
+      totalSteps: () => totalCorners(),
+      step, seek,
+      setWalls: (list) => {
+        walls.clear();
+        for (const w of list || []) {
+          if (w && isInteriorNode(w.u, w.v) && (w.type === 1 || w.type === 2)) walls.set(keyOf(w.u, w.v), w.type);
+        }
+        rebuildKnotLoops();
+        if (isVideo) fitView(); else render();
+        return loops.length;
+      },
+      clear: () => preset('clear'),
+      undo: () => false
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      showAnnotations = params.get('annot') === '1';
+      if (params.get('seed')) window.__patternLab.seed(Number(params.get('seed')));
+      const pr = params.get('preset');
+      if (pr && pr !== 'quad') preset(pr, { fit: false });
+      if (params.get('cols') || params.get('rows')) {
+        setGridSize(params.get('cols') ? Number(params.get('cols')) : gridCols,
+                    params.get('rows') ? Number(params.get('rows')) : gridRows);
+      }
+      if (params.get('ribbon')) setRibbon(Number(params.get('ribbon')));
+      if (params.get('progress')) traceProgress = clamp01(Number(params.get('progress')));
+      fitView();
+      render();
+    }
+  })();
 })();
 </script>
 </body>

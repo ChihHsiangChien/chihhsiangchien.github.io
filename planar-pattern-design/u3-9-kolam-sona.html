@@ -264,6 +264,12 @@
       max-width: calc(100vw - 386px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -1212,6 +1218,257 @@
   resizeCanvas();
   buildDotGrid();
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 4 集《不抬筆的圖案》，2026-12-27）
+  // ?video=1 隱藏全部介面、關音效、動畫停止自動播放（改由 step/seek 逐格
+  // 定位）、點陣放大滿版置中；&safe=NN 底部字幕安全區（px，影片模式預設
+  // 90）：主體上移 safe/2。影片模式未指定行列時預設大點陣 R=4、C=5
+  // （gcd=1，單一迴路）；可用 &rows=&cols= 或 preset('grid-5x6') 指定。
+  // 無參數的一般模式行為與改版前一致。
+  // window.__patternLab：設定狀態 -> frame() -> 截圖；step(n) 以「曲線段」
+  // 為單位逐步畫出迴路（總段數 totalSteps()），seek(p) 以 0..1 定位。
+  // getLoops() 回傳 eulerLoops 的貝茲曲線段序列（路徑圖結構），loopCount()
+  // 即實際追蹤出的封閉迴路數；sona 無隔板時迴路數 = gcd(R, C)（程式實算）。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const easeFn = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+    function mulberry32(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    function totalSegments() { return eulerLoops.reduce((s, lp) => s + lp.curves.length, 0); }
+
+    function fitView() {
+      const w = 2 * cols * HALF_STEP + HALF_STEP;
+      const h = 2 * rows * HALF_STEP + HALF_STEP;
+      const s = Math.min((viewW - 60) / w, (viewH - safePx - 60) / h);
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      viewport.scale = viewport.targetScale = s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetViewApi() {
+      if (isVideo) return fitView();
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = 0;
+      viewport.scale = viewport.targetScale = 1;
+      render();
+      return { x: 0, y: 0, scale: 1 };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function syncModeButtons() {
+      document.getElementById('geomSonaBtn').classList.toggle('active', geomMode === 'sona');
+      document.getElementById('geomKolamBtn').classList.toggle('active', geomMode === 'kolam');
+    }
+    function setGridSize(r, c, opts = {}) {
+      const rr = Math.min(9, Math.max(1, Math.round(Number(r))));
+      const cc = Math.min(9, Math.max(1, Math.round(Number(c))));
+      if (Number.isNaN(rr) || Number.isNaN(cc)) return false;
+      rows = rr; cols = cc;
+      document.getElementById('rowsSlider').value = String(rr);
+      document.getElementById('colsSlider').value = String(cc);
+      document.getElementById('rowsVal').textContent = String(rr);
+      document.getElementById('colsVal').textContent = String(cc);
+      buildDotGrid();
+      animPlaying = false;
+      if (opts.progress !== undefined) drawProgress = clamp01(opts.progress);
+      if (isVideo) fitView(); else render();
+      return { rows, cols, loopCount: eulerLoops.length, totalSegments: totalSegments() };
+    }
+    function setMode(mode) {
+      if (mode !== 'sona' && mode !== 'kolam') return false;
+      geomMode = mode;
+      syncModeButtons();
+      buildDotGrid();
+      animPlaying = false;
+      if (isVideo) fitView(); else render();
+      return geomMode;
+    }
+    function preset(name, opts = {}) {
+      const grids = {
+        'sona-3x4': [3, 4], 'grid-4x5': [4, 5], 'grid-5x6': [5, 6],
+        'grid-4x6': [4, 6], 'grid-3x3': [3, 3], 'grid-6x9': [6, 9]
+      };
+      if (name === 'kolam-5x5') {
+        setMode('kolam');
+        return setGridSize(5, 5, opts) && 'kolam-5x5';
+      }
+      if (name === 'clear-mirrors') {
+        mirrors.clear();
+        traceEulerLoops();
+        animPlaying = false;
+        if (isVideo) fitView(); else render();
+        return name;
+      }
+      if (grids[name]) {
+        setMode('sona');
+        return setGridSize(grids[name][0], grids[name][1], opts) && name;
+      }
+      if (name === 'sona' && opts.rows && opts.cols) {
+        setMode('sona');
+        return setGridSize(opts.rows, opts.cols, opts) && name;
+      }
+      return false;
+    }
+    function getLoops() {
+      return eulerLoops.map((lp, i) => ({
+        index: i, color: lp.color, closed: true, segmentCount: lp.curves.length,
+        curves: lp.curves.map((c) => ({ p0: c.p0, ctrl: c.ctrl, p1: c.p1 }))
+      }));
+    }
+    function getState() {
+      return {
+        unit: 'u3-9', video: isVideo, safe: safePx,
+        mode: geomMode, rows, cols,
+        gcd: geomMode === 'sona' ? gcd(rows, cols) : null,
+        dotCount: activeDots.length, mirrorCount: mirrors.size,
+        loopCount: eulerLoops.length, totalSegments: totalSegments(),
+        drawProgress, animPlaying,
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+    function seek(p) {
+      animPlaying = false;
+      drawProgress = clamp01(p);
+      document.getElementById('progressSlider').value = String(Math.round(drawProgress * 100));
+      document.getElementById('progressVal').textContent = `${Math.round(drawProgress * 100)}%`;
+      render();
+      return drawProgress;
+    }
+    function step(n) {
+      const t = totalSegments();
+      return seek(t ? Math.min(1, Math.max(0, Number(n) || 0) / t) : 1);
+    }
+    // setRange：0/'rows'=行數、1/'cols'=列數、2/'progress'=繪製進度 0..1、
+    // 3/'speed'=動畫速度、4/'scale'、5/'panX'、6/'panY'
+    const RANGE_TARGETS = ['rows', 'cols', 'progress', 'speed', 'scale', 'panX', 'panY'];
+    function setRange(indexOrId, value) {
+      const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+      const v = Number(value);
+      if (Number.isNaN(v)) return false;
+      if (target === 'rows') return setGridSize(v, cols) !== false;
+      if (target === 'cols') return setGridSize(rows, v) !== false;
+      if (target === 'progress') { seek(v); return true; }
+      if (target === 'speed') {
+        animSpeed = Math.min(3, Math.max(0.2, v));
+        document.getElementById('speedSlider').value = String(animSpeed);
+        document.getElementById('speedVal').textContent = `${animSpeed.toFixed(1)}x`;
+        return true;
+      }
+      if (target === 'scale') setView({ scale: v });
+      else if (target === 'panX') setView({ x: v });
+      else if (target === 'panY') setView({ y: v });
+      else return false;
+      return true;
+    }
+    function sweepAt(target, from, to, progress, opts = {}) {
+      const p = easeFn(clamp01(progress), opts.ease);
+      const value = from + (to - from) * p;
+      setRange(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p, opts);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u3-9', ready: true, isVideo,
+      info: () => ({
+        unit: 'u3-9', video: isVideo, safe: safePx,
+        modes: ['sona', 'kolam'], gridRange: [1, 9], halfStep: HALF_STEP,
+        presets: ['sona-3x4', 'grid-4x5', 'grid-5x6', 'grid-4x6', 'grid-3x3', 'grid-6x9', 'kolam-5x5', 'clear-mirrors'],
+        sliders: RANGE_TARGETS.slice(),
+        note: 'sona 無隔板時迴路數 = gcd(rows, cols)，由 traceEulerLoops 實算'
+      }),
+      getState, frame, clickText, setRange, sweep, sweepAt,
+      setView, resetView: resetViewApi,
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; Math.random = mulberry32(seedValue); return seedValue; },
+      preset, setGridSize, setMode, getLoops,
+      loopCount: () => eulerLoops.length,
+      gcdValue: () => (geomMode === 'sona' ? gcd(rows, cols) : null),
+      totalSteps: () => totalSegments(),
+      step, seek,
+      setMirrors: (list) => {
+        mirrors.clear();
+        for (const m of list || []) {
+          if (typeof m === 'string') mirrors.add(m);
+          else if (m && m.u !== undefined) mirrors.add(`${m.u},${m.v}`);
+        }
+        traceEulerLoops();
+        animPlaying = false;
+        if (isVideo) fitView(); else render();
+        return eulerLoops.length;
+      },
+      clear: () => preset('clear-mirrors'),
+      undo: () => false
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      showAnnotations = params.get('annot') === '1';
+      animPlaying = false;
+      if (params.get('seed')) window.__patternLab.seed(Number(params.get('seed')));
+      const mode = params.get('mode');
+      if (mode === 'kolam' || mode === 'sona') setMode(mode);
+      const pr = params.get('preset');
+      if (pr) preset(pr, { fit: false });
+      else if (params.get('rows') || params.get('cols')) {
+        setGridSize(params.get('rows') ? Number(params.get('rows')) : rows,
+                    params.get('cols') ? Number(params.get('cols')) : cols);
+      } else if (geomMode === 'sona') {
+        // 影片預設大點陣 4x5（gcd=1 單一迴路），點陣夠大、迴路逐步畫得出
+        setGridSize(4, 5);
+      }
+      seek(params.get('progress') ? Number(params.get('progress')) : 1);
+      fitView();
+      render();
+    }
+  })();
 })();
 </script>
 </body>
