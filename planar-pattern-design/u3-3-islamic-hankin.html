@@ -263,6 +263,12 @@
       max-width: calc(100vw - 405px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -1105,6 +1111,296 @@
 
     rebuildGeometry();
     requestAnimationFrame(loop);
+
+    // =========================================================================
+    // 影片模式與程式驅動 API（《圖案的數學》第 3 集，2026-12-27）
+    // ?video=1 隱藏全部介面、關音效、圖案置中滿版（預設關紅線骨架標註，
+    // 只剩青金八角星紋）；&safe=NN 底部字幕安全區（px，影片模式預設 90）：
+    // 主體上移 safe/2，滿版圖案仍填滿畫面，底部 safe px 只剩圖案紋理。
+    // 無參數的一般模式行為與改版前一致。
+    // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖；
+    // 接觸射線角以 sweepAt('angle', from, to, progress) 逐格定位，星紋胖瘦
+    // 連續變形（setAngle 不吸附滑桿步進，state 為任意小數角度）。
+    // 本頁渲染不用亂數（無 Math.random），同狀態必同畫面；seed() 僅保留介面一致。
+    // =========================================================================
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const isVideo = params.get('video') === '1';
+      let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+      let seedValue = 1;
+      const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+      const ease = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+
+      const GRIDS = ['square', 'hex', 'tri', '488'];
+      const PALETTES_LIST = ['lapis', 'turquoise', 'gold'];
+      const ANGLE_MIN = 15, ANGLE_MAX = 80, ANGLE_DEFAULT = 67.5;
+      // 各網格滿版視角（有限範圍鑲嵌，放大到填滿 1920 寬、邊緣出畫面；
+      // cx/cy 為鑲嵌範圍中心，用來置中，square/hex/tri 範圍中心不在原點）
+      const GRID_VIEW = {
+        '488': { scale: 1.75, cx: 0, cy: 0 },
+        square: { scale: 1.97, cx: 55, cy: 55 },
+        hex: { scale: 1.9, cx: 0, cy: 32 },
+        tri: { scale: 3.15, cx: 0, cy: 45 }
+      };
+      const GRID_SCALE = Object.fromEntries(Object.entries(GRID_VIEW).map(([k, v]) => [k, v.scale]));
+      function fitGridView(grid, scaleOverride) {
+        const gv = GRID_VIEW[grid] || GRID_VIEW['488'];
+        const scale = scaleOverride || gv.scale;
+        return setView({ x: -gv.cx * scale, y: -gv.cy * scale - safePx / 2, scale });
+      }
+
+      const history = [];
+      function snapshot() {
+        return { state: { ...state }, view: { x: viewport.x, y: viewport.y, scale: viewport.scale } };
+      }
+      function pushHistory() { history.push(snapshot()); if (history.length > 50) history.shift(); }
+      function restore(snap) {
+        Object.assign(state, snap.state);
+        syncChips();
+        setAngle(state.thetaDeg);
+        strapSlider.value = state.strapWidth;
+        document.getElementById('strapVal').textContent = state.strapWidth.toFixed(1) + ' px';
+        document.body.style.background = state.isLightBg ? '#f6f3eb' : '#09101d';
+        viewport.x = viewport.targetX = snap.view.x;
+        viewport.y = viewport.targetY = snap.view.y;
+        viewport.scale = viewport.targetScale = snap.view.scale;
+        viewport.resetting = false;
+        applySafe.baseY = viewport.y + safePx / 2;
+        render();
+      }
+      function undo() { const h = history.pop(); if (!h) return false; restore(h); return true; }
+      function syncChips() {
+        document.querySelectorAll('.chip-btn[data-grid]').forEach((b) => b.classList.toggle('active', b.dataset.grid === state.grid));
+        document.querySelectorAll('.chip-btn[data-order]').forEach((b) => b.classList.toggle('active', Number(b.dataset.order) === state.order));
+        document.querySelectorAll('.chip-btn[data-pal]').forEach((b) => b.classList.toggle('active', b.dataset.pal === state.palette));
+        document.getElementById('btnRedGrid').classList.toggle('active', state.showRedGrid);
+        document.getElementById('btnAnnot').classList.toggle('is-active', state.showAnnotations);
+      }
+
+      function applySafe() {
+        if (applySafe.baseY === undefined) applySafe.baseY = viewport.y + safePx / 2;
+        viewport.y = applySafe.baseY - safePx / 2;
+        viewport.targetY = viewport.y;
+      }
+      function setView(v = {}) {
+        viewport.resetting = false;
+        if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+        if (v.y !== undefined) { viewport.y = viewport.targetY = Number(v.y); applySafe.baseY = viewport.y + safePx / 2; }
+        if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, Number(v.scale)));
+        render();
+        return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      }
+      function resetViewApi() {
+        viewport.resetting = false;
+        if (isVideo) { fitGridView(state.grid); return { x: viewport.x, y: viewport.y, scale: viewport.scale }; }
+        viewport.x = viewport.targetX = viewW >= 768 ? -135 : 0;
+        viewport.scale = viewport.targetScale = 1;
+        applySafe.baseY = 0;
+        applySafe();
+        render();
+        return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      }
+      function frame() {
+        render();
+        return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+      }
+      function clickText(text) {
+        const els = Array.from(document.querySelectorAll('button, a'));
+        const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+        if (!el) return false;
+        el.click();
+        render();
+        return true;
+      }
+
+      function setAngleApi(deg) {
+        const v = Math.min(ANGLE_MAX, Math.max(ANGLE_MIN, Number(deg)));
+        if (Number.isNaN(v)) return false;
+        setAngle(v); // 內含 rebuildGeometry；滑桿顯示吸附 0.5 步進，state 保持小數
+        render();
+        return state.thetaDeg;
+      }
+      function setGridApi(grid, opts = {}) {
+        if (!GRIDS.includes(grid)) return false;
+        if (opts.history !== false) pushHistory();
+        state.grid = grid;
+        syncChips();
+        rebuildGeometry();
+        if (opts.fit !== false && isVideo) fitGridView(grid);
+        render();
+        return state.grid;
+      }
+      function setOrderApi(order, opts = {}) {
+        const o = Number(order);
+        if (![1, 2, 3].includes(o)) return false;
+        if (opts.history !== false) pushHistory();
+        state.order = o;
+        syncChips();
+        rebuildGeometry();
+        render();
+        return state.order;
+      }
+      function setPaletteApi(pal, opts = {}) {
+        if (!PALETTES_LIST.includes(pal)) return false;
+        if (opts.history !== false) pushHistory();
+        state.palette = pal;
+        syncChips();
+        render();
+        return state.palette;
+      }
+      function setStrapApi(w) {
+        const v = Math.min(12, Math.max(2, Number(w)));
+        if (Number.isNaN(v)) return false;
+        state.strapWidth = v;
+        strapSlider.value = v;
+        document.getElementById('strapVal').textContent = v.toFixed(1) + ' px';
+        render();
+        return state.strapWidth;
+      }
+      function setLayers(obj = {}) {
+        if (obj.annotations !== undefined) state.showAnnotations = !!obj.annotations;
+        if (obj.redGrid !== undefined) { state.showRedGrid = !!obj.redGrid; if (obj.redGrid && obj.annotations === undefined) state.showAnnotations = true; }
+        if (obj.light !== undefined || obj.lightBg !== undefined) {
+          state.isLightBg = !!(obj.light !== undefined ? obj.light : obj.lightBg);
+          document.body.style.background = state.isLightBg ? '#f6f3eb' : '#09101d';
+        }
+        syncChips();
+        render();
+        return getState().layers;
+      }
+
+      // setRange：0/'angleSlider'/'angle'/'theta'=接觸射線角(deg)、
+      // 1/'strapSlider'/'strap'=彩帶寬、2/'scale'、3/'panX'、4/'panY'
+      const RANGE_TARGETS = ['angle', 'strap', 'scale', 'panX', 'panY'];
+      const RANGE_ALIAS = { angleSlider: 'angle', theta: 'angle', strapSlider: 'strap', strapWidth: 'strap' };
+      function setRange(indexOrId, value) {
+        const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : (RANGE_ALIAS[indexOrId] || indexOrId);
+        const v = Number(value);
+        if (!RANGE_TARGETS.includes(target) || Number.isNaN(v)) return false;
+        if (target === 'angle') return setAngleApi(v) !== false;
+        if (target === 'strap') return setStrapApi(v) !== false;
+        if (target === 'scale') setView({ scale: v });
+        else if (target === 'panX') setView({ x: v });
+        else if (target === 'panY') setView({ y: v });
+        return true;
+      }
+      function sweepAt(target, from, to, progress, opts = {}) {
+        const p = ease(clamp01(progress), opts.ease);
+        const value = from + (to - from) * p;
+        setRange(target, value);
+        return value;
+      }
+      function sweep(target, from, to, opts = {}) {
+        if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+        const seconds = opts.seconds || 2;
+        const t0 = performance.now();
+        return new Promise((res) => {
+          const tick = (now) => {
+            const p = Math.min(1, (now - t0) / (seconds * 1000));
+            sweepAt(target, from, to, p, opts);
+            if (p < 1) requestAnimationFrame(tick); else res(to);
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+      // 角度掃描便利式：預設 50->67.5 度安全帶（星芒連續長大）。
+      // 注意一階裁剪在約 23-25 / 47.5 / 70 度附近射線段塌縮（第一交點貼近邊中點），
+      // 跨過塌縮點星紋會瞬間消失再長回；寬範圍掃描建議改 order 2（二階，段長連續）。
+      function sweepAngleAt(progress, from = 50, to = ANGLE_DEFAULT, opts = {}) {
+        return sweepAt('angle', from, to, progress, opts);
+      }
+
+      function getState() {
+        return {
+          unit: 'u3-3', video: isVideo, safe: safePx,
+          grid: state.grid, thetaDeg: state.thetaDeg, order: state.order,
+          strapWidth: state.strapWidth, palette: state.palette,
+          layers: { annotations: state.showAnnotations, redGrid: state.showRedGrid, light: state.isLightBg },
+          polyCount: cachedPolys.length, segmentCount: cachedSegments.length,
+          view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+        };
+      }
+
+      // 場景預設：wall 青金八角星滿版淨版／skeleton 紅線骨架＋邊中點（講接觸法）／
+      // closeup 單顆八角星特寫（角度掃描用）／rose 十六角玫瑰星
+      function preset(name, opts = {}) {
+        pushHistory();
+        if (name === 'wall') {
+          state.grid = '488'; state.order = 1; state.palette = 'lapis';
+          setLayers({ annotations: false, redGrid: false, light: false });
+          setAngleApi(opts.angle !== undefined ? opts.angle : ANGLE_DEFAULT);
+          syncChips(); rebuildGeometry();
+          fitGridView('488', opts.scale);
+        } else if (name === 'skeleton') {
+          setLayers({ annotations: true, redGrid: true });
+          fitGridView(state.grid, opts.scale);
+        } else if (name === 'closeup') {
+          setLayers({ annotations: opts.annot === true, redGrid: opts.annot === true });
+          setView({ x: 0, scale: opts.scale || 2.6 });
+        } else if (name === 'rose') {
+          state.order = 3; syncChips(); rebuildGeometry();
+          setLayers({ annotations: false, redGrid: false });
+          fitGridView(state.grid, opts.scale);
+        } else { history.pop(); return false; }
+        render();
+        return name;
+      }
+
+      window.__patternLab = {
+        version: 1, unit: 'u3-3', ready: true, isVideo,
+        info: () => ({
+          unit: 'u3-3', video: isVideo, safe: safePx,
+          grids: GRIDS.slice(), palettes: PALETTES_LIST.slice(), orders: [1, 2, 3],
+          angleRange: [ANGLE_MIN, ANGLE_MAX], angleDefault: ANGLE_DEFAULT,
+          recommendedSweep: [50, ANGLE_DEFAULT], collapseAngles488: [23, 47.5, 70],
+          gridScale: { ...GRID_SCALE },
+          sliders: RANGE_TARGETS.slice(),
+          scenes: ['wall', 'skeleton', 'closeup', 'rose']
+        }),
+        getState, frame, clickText, setRange, sweep, sweepAt, sweepAngleAt,
+        setView, setLayers,
+        seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+        setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); applySafe(); render(); return safePx; },
+        resetView: resetViewApi,
+        grids: () => GRIDS.slice(),
+        setGrid: setGridApi,
+        setAngle: setAngleApi,
+        getAngle: () => state.thetaDeg,
+        setOrder: setOrderApi,
+        palettes: () => PALETTES_LIST.slice(),
+        setPalette: setPaletteApi,
+        setStrap: setStrapApi,
+        setAnnotations: (on) => setLayers({ annotations: !!on }),
+        clear: () => preset('wall'),
+        undo,
+        preset
+      };
+
+      if (isVideo) {
+        document.documentElement.classList.add('video-mode');
+        soundEngine.enabled = false;
+        const grid = params.get('grid');
+        if (grid && GRIDS.includes(grid)) { state.grid = grid; }
+        const order = Number(params.get('order'));
+        if ([1, 2, 3].includes(order)) state.order = order;
+        const pal = params.get('pal') || params.get('palette');
+        if (pal && PALETTES_LIST.includes(pal)) state.palette = pal;
+        if (params.get('strap')) setStrapApi(Number(params.get('strap')));
+        if (params.get('angle')) setAngleApi(Number(params.get('angle')));
+        syncChips();
+        rebuildGeometry();
+        // 影片預設淨版：紅線骨架標註關（&annot=1 / &red=1 可開回）
+        setLayers({
+          annotations: params.get('annot') === '1' || params.get('red') === '1',
+          redGrid: params.get('red') !== '0',
+          light: params.get('light') === '1'
+        });
+        viewport.resetting = false;
+        // 一般模式左移 -135 讓右側面板；影片模式置中滿版（&scale 可覆寫縮放）
+        fitGridView(state.grid, params.get('scale') ? Number(params.get('scale')) : undefined);
+        render();
+      }
+    })();
   </script>
 </body>
 </html>

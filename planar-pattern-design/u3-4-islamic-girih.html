@@ -280,6 +280,12 @@
       max-width: calc(100vw - 386px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -715,6 +721,7 @@
         id: 'decagon',
         name: '正十邊形',
         colorDark: 'rgba(14, 116, 144, 0.36)',
+        solid: '#0e7490',
         colorLight: 'rgba(14, 116, 144, 0.18)',
         stroke: '#38bdf8',
         angles: [0, 36, 72, 108, 144, 180, 216, 252, 288, 324],
@@ -724,6 +731,7 @@
         id: 'hexagon',
         name: '拉長六邊形',
         colorDark: 'rgba(5, 150, 105, 0.34)',
+        solid: '#059669',
         colorLight: 'rgba(5, 150, 105, 0.16)',
         stroke: '#34d399',
         angles: [0, 36, 72, 180, 216, 252],
@@ -733,6 +741,7 @@
         id: 'bowtie',
         name: '領結形',
         colorDark: 'rgba(217, 119, 6, 0.36)',
+        solid: '#d97706',
         colorLight: 'rgba(217, 119, 6, 0.18)',
         stroke: '#fbbf24',
         angles: [0, 108, 216, 180, 288, 36],
@@ -742,6 +751,7 @@
         id: 'rhombus',
         name: '72° 菱形',
         colorDark: 'rgba(225, 29, 72, 0.34)',
+        solid: '#e11d48',
         colorLight: 'rgba(225, 29, 72, 0.16)',
         stroke: '#fb7185',
         angles: [0, 72, 180, 252],
@@ -751,6 +761,7 @@
         id: 'pentagon',
         name: '正五邊形',
         colorDark: 'rgba(124, 58, 237, 0.35)',
+        solid: '#7c3aed',
         colorLight: 'rgba(124, 58, 237, 0.18)',
         stroke: '#a78bfa',
         angles: [0, 72, 144, 216, 288],
@@ -783,6 +794,10 @@
   let showWeaveGap = true;
   let isLightBg = false;
   let showAnnotations = true;
+
+  // 影片模式呈現開關（預設值＝一般模式原行為，僅 ?video=1 或 __patternLab 會改）：
+  // solid 磚面實心分色、highlight 只亮一種磚（其餘淡出）、labels 磚名標籤、strap 星帶線開關
+  const videoRender = { solid: false, highlight: null, labels: false, labelY: null, strap: true };
 
   function transformPoint(pt, x, y, angleDeg) {
     const rad = angleDeg * DEG;
@@ -1138,20 +1153,21 @@
   function drawTileFrame(tile, isSelected, isGhost) {
     const def = TILE_DEFS[tile.type];
     const verts = getTileWorldVerts(tile);
-    if (frameAlpha <= 0.01 && !isSelected && !isGhost) return;
+    const dimmed = videoRender.highlight && tile.type !== videoRender.highlight && !isGhost;
+    if (frameAlpha <= 0.01 && !videoRender.solid && !isSelected && !isGhost) return;
 
     ctx.beginPath();
     ctx.moveTo(verts[0].x, verts[0].y);
     for (let i = 1; i < verts.length; i++) ctx.lineTo(verts[i].x, verts[i].y);
     ctx.closePath();
 
-    const alphaScale = isGhost ? 0.45 : frameAlpha;
+    const alphaScale = (isGhost ? 0.45 : (videoRender.solid ? 1 : frameAlpha)) * (dimmed ? 0.16 : 1);
     ctx.save();
     ctx.globalAlpha = alphaScale;
-    ctx.fillStyle = isLightBg ? def.colorLight : def.colorDark;
+    ctx.fillStyle = (videoRender.solid && !isGhost) ? def.solid : (isLightBg ? def.colorLight : def.colorDark);
     ctx.fill();
-    ctx.lineWidth = (isSelected ? 2.8 : 1.4) / viewport.scale;
-    ctx.strokeStyle = isSelected ? '#ffffff' : def.stroke;
+    ctx.lineWidth = (isSelected ? 2.8 : (videoRender.solid ? 2.6 : 1.4)) / viewport.scale;
+    ctx.strokeStyle = (isSelected || (videoRender.highlight && tile.type === videoRender.highlight && !isGhost)) ? '#ffffff' : def.stroke;
     if (isGhost) ctx.setLineDash([5 / viewport.scale, 4 / viewport.scale]);
     ctx.stroke();
     ctx.restore();
@@ -1166,6 +1182,7 @@
   }
 
   function drawTileStrap(tile, isGhost) {
+    if (!videoRender.strap && !isGhost) return;
     const def = TILE_DEFS[tile.type];
     const segs = def.strapSegs.map(([a, b]) => [
       transformPoint(a, tile.x, tile.y, tile.angleDeg),
@@ -1173,7 +1190,17 @@
     ]);
 
     ctx.save();
-    if (isGhost) ctx.globalAlpha = 0.65;
+    const dimmed = videoRender.highlight && tile.type !== videoRender.highlight && !isGhost;
+    ctx.globalAlpha = isGhost ? 0.65 : (dimmed ? 0.12 : 1);
+    if (videoRender.solid && !isGhost) {
+      // 影片實心模式把星帶裁在磚形內（領結形凹腰的弦原本會伸出磚外）
+      const verts = getTileWorldVerts(tile);
+      ctx.beginPath();
+      ctx.moveTo(verts[0].x, verts[0].y);
+      for (let i = 1; i < verts.length; i++) ctx.lineTo(verts[i].x, verts[i].y);
+      ctx.closePath();
+      ctx.clip();
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -1187,7 +1214,7 @@
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
-        ctx.lineWidth = strapWidth + 3.2;
+        ctx.lineWidth = strapWidth + (videoRender.solid ? 1.8 : 3.2);
         ctx.strokeStyle = bgCol;
         ctx.stroke();
 
@@ -1289,6 +1316,24 @@
     }
     for (let i = 0; i < tiles.length; i++) {
       drawTileStrap(tiles[i], false);
+    }
+
+    if (videoRender.labels) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${34 / viewport.scale}px -apple-system, "Noto Sans TC", sans-serif`;
+      for (const t of tiles) {
+        const def = TILE_DEFS[t.type];
+        const maxR = Math.max(...def.verts.map(v => Math.hypot(v.x, v.y)));
+        const ly = videoRender.labelY !== null ? videoRender.labelY : t.y + maxR + 30 / viewport.scale;
+        ctx.lineWidth = 5 / viewport.scale;
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.strokeText(def.name, t.x, ly);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(def.name, t.x, ly);
+      }
+      ctx.restore();
     }
 
     if (mode === 'place' && hoverSnap) {
@@ -1493,6 +1538,299 @@
   buildRosettePreset();
   setMode('place');
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 3 集，2026-12-27）
+  // ?video=1 隱藏全部介面、關音效、圖案置中滿版；&safe=NN 底部字幕安全區
+  // （px，影片模式預設 90）：主體上移 safe/2 落在安全區上方。
+  // 一般模式預設的 10 階星花中心磚塊半透明重疊、看不出五種磚；影片模式
+  // 改呈現（一般模式行為不變）：磚面實心分色＋粗描邊、星帶線變細、
+  // 關標註與點陣，並提供五磚一列展示（preset 'five'，含磚名標籤）與
+  // 單型高亮（setHighlight，其餘磚淡出）讓五種磚形狀可辨認。
+  // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖。
+  // 本頁渲染不用亂數（無 Math.random），同狀態必同畫面；seed() 僅保留介面一致。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const ease = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+
+    const TILE_TYPES = ['decagon', 'hexagon', 'bowtie', 'rhombus', 'pentagon'];
+    // 五磚一列（影片展示用，非一般模式的五磚大觀位置）：同邊長並排、標籤同高
+    const FIVE_LINEUP = [
+      { type: 'decagon', x: -252, y: 0, angleDeg: 0 },
+      { type: 'hexagon', x: -97, y: 0, angleDeg: 0 },
+      { type: 'bowtie', x: 48, y: 0, angleDeg: 0 },
+      { type: 'rhombus', x: 183, y: 0, angleDeg: 0 },
+      { type: 'pentagon', x: 293, y: 0, angleDeg: 0 }
+    ];
+    let currentPreset = 'rosette';
+
+    const history = [];
+    function snapshot() {
+      return {
+        tiles: tiles.map((t) => ({ ...t })), preset: currentPreset,
+        frameAlpha, strapWidth, showWeaveGap, isLightBg, showAnnotations,
+        videoRender: { ...videoRender },
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+    function pushHistory() { history.push(snapshot()); if (history.length > 50) history.shift(); }
+    function restore(snap) {
+      tiles = snap.tiles.map((t) => ({ ...t }));
+      currentPreset = snap.preset;
+      selectedTileIdx = -1;
+      frameAlpha = snap.frameAlpha; strapWidth = snap.strapWidth;
+      showWeaveGap = snap.showWeaveGap; isLightBg = snap.isLightBg; showAnnotations = snap.showAnnotations;
+      Object.assign(videoRender, snap.videoRender);
+      viewport.x = viewport.targetX = snap.view.x;
+      viewport.y = viewport.targetY = snap.view.y;
+      viewport.scale = viewport.targetScale = snap.view.scale;
+      viewport.resetting = false;
+      applySafe.baseY = viewport.y + safePx / 2;
+      syncUi(); updateStats(); render();
+    }
+    function undo() { const h = history.pop(); if (!h) return false; restore(h); return true; }
+    function syncUi() {
+      document.getElementById('frameAlphaSlider').value = Math.round(frameAlpha * 100);
+      document.getElementById('frameAlphaVal').textContent = `${Math.round(frameAlpha * 100)}%`;
+      document.getElementById('strapWidthSlider').value = strapWidth;
+      document.getElementById('strapWidthVal').textContent = `${strapWidth.toFixed(1)} px`;
+      const weaveBtn = document.getElementById('weaveToggleBtn');
+      weaveBtn.classList.toggle('active', showWeaveGap);
+      weaveBtn.textContent = showWeaveGap ? '交織斷隙：開' : '交織斷隙：關';
+      const annoBtn = document.getElementById('annoToggleBtn');
+      annoBtn.classList.toggle('is-active', showAnnotations);
+      annoBtn.textContent = showAnnotations ? '標註開' : '標註關';
+      const bgBtn = document.getElementById('bgToggleBtn');
+      bgBtn.classList.toggle('is-active', isLightBg);
+      bgBtn.textContent = isLightBg ? '淺色底' : '深色底';
+      document.getElementById('presetRosetteBtn').classList.toggle('active', currentPreset === 'rosette');
+      document.getElementById('presetTwinBtn').classList.toggle('active', currentPreset === 'showcase');
+    }
+
+    function applySafe() {
+      if (applySafe.baseY === undefined) applySafe.baseY = viewport.y + safePx / 2;
+      viewport.y = applySafe.baseY - safePx / 2;
+      viewport.targetY = viewport.y;
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) { viewport.y = viewport.targetY = Number(v.y); applySafe.baseY = viewport.y + safePx / 2; }
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(viewport.maxScale, Math.max(viewport.minScale, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetViewApi() {
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.scale = viewport.targetScale = isVideo ? (currentPreset === 'five' ? 2.6 : 1.15) : 1;
+      applySafe.baseY = 0;
+      applySafe();
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+
+    function setLayers(obj = {}) {
+      if (obj.annotations !== undefined) showAnnotations = !!obj.annotations;
+      if (obj.solid !== undefined) videoRender.solid = !!obj.solid;
+      if (obj.frameAlpha !== undefined) {
+        frameAlpha = clamp01(obj.frameAlpha);
+        if (obj.solid === undefined && frameAlpha < 1) videoRender.solid = false;
+      }
+      if (obj.strapWidth !== undefined) strapWidth = Math.min(9, Math.max(1.5, Number(obj.strapWidth) || strapWidth));
+      if (obj.strap !== undefined) videoRender.strap = !!obj.strap;
+      if (obj.weave !== undefined) showWeaveGap = !!obj.weave;
+      if (obj.labels !== undefined) videoRender.labels = !!obj.labels;
+      if (obj.highlight !== undefined) videoRender.highlight = TILE_TYPES.includes(obj.highlight) ? obj.highlight : null;
+      if (obj.light !== undefined || obj.lightBg !== undefined) isLightBg = !!(obj.light !== undefined ? obj.light : obj.lightBg);
+      syncUi();
+      render();
+      return getState().layers;
+    }
+    function setHighlight(type) {
+      if (type !== null && type !== undefined && !TILE_TYPES.includes(type)) return false;
+      videoRender.highlight = type || null;
+      render();
+      return videoRender.highlight;
+    }
+
+    // setRange：0/'frameAlphaSlider'=磚框透明度(0..100%)、1/'strapWidthSlider'/'strapWidth'、
+    // 'frameAlpha'=0..1 小數、2/'scale'、3/'panX'、4/'panY'
+    const RANGE_TARGETS = ['frameAlphaPct', 'strapWidth', 'scale', 'panX', 'panY'];
+    const RANGE_ALIAS = { frameAlphaSlider: 'frameAlphaPct', strapWidthSlider: 'strapWidth', strap: 'strapWidth' };
+    function setRange(indexOrId, value) {
+      const v = Number(value);
+      if (Number.isNaN(v)) return false;
+      if (indexOrId === 'frameAlpha') { setLayers({ frameAlpha: v }); return true; }
+      const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : (RANGE_ALIAS[indexOrId] || indexOrId);
+      if (!RANGE_TARGETS.includes(target)) return false;
+      if (target === 'frameAlphaPct') setLayers({ frameAlpha: v / 100 });
+      else if (target === 'strapWidth') setLayers({ strapWidth: v });
+      else if (target === 'scale') setView({ scale: v });
+      else if (target === 'panX') setView({ x: v });
+      else if (target === 'panY') setView({ y: v });
+      return true;
+    }
+    function sweepAt(target, from, to, progress, opts = {}) {
+      const p = ease(clamp01(progress), opts.ease);
+      const value = from + (to - from) * p;
+      setRange(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p, opts);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+
+    function countsByType() {
+      const counts = {};
+      TILE_TYPES.forEach((t) => { counts[t] = 0; });
+      tiles.forEach((t) => { counts[t.type] = (counts[t.type] || 0) + 1; });
+      return counts;
+    }
+    function getState() {
+      return {
+        unit: 'u3-4', video: isVideo, safe: safePx,
+        preset: currentPreset, mode, activeType,
+        tileCount: tiles.length, countsByType: countsByType(),
+        frameAlpha, strapWidth,
+        layers: {
+          annotations: showAnnotations, solid: videoRender.solid, strap: videoRender.strap,
+          weave: showWeaveGap, labels: videoRender.labels, highlight: videoRender.highlight,
+          light: isLightBg
+        },
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+
+    // 場景預設（影片呈現：實心分色＋粗描邊＋細星帶＋關標註）：
+    // five 五磚一列＋磚名標籤／five-clean 無標籤／rosette 10 階星花實心版／
+    // tiles-only 只看磚形（關星帶）／strap-only 只看星帶網路（磚框透明度 0）
+    function preset(name, opts = {}) {
+      if (!['five', 'five-clean', 'rosette', 'showcase', 'tiles-only', 'strap-only'].includes(name)) return false;
+      pushHistory();
+      setMode('pan'); // 影片驅動不顯示拼磚預覽幽靈磚
+      hoverSnap = null;
+      if (name === 'five' || name === 'five-clean') {
+        tiles = FIVE_LINEUP.map((t) => ({ ...t }));
+        currentPreset = 'five';
+        selectedTileIdx = -1;
+        videoRender.labelY = 118;
+        setLayers({ annotations: false, solid: true, frameAlpha: 1, strap: true, strapWidth: 3.0, labels: name === 'five', highlight: null, light: false });
+        setView({ x: 0, scale: opts.scale || 2.6 });
+      } else if (name === 'rosette') {
+        buildRosettePreset();
+        currentPreset = 'rosette';
+        videoRender.labelY = null;
+        setLayers({ annotations: false, solid: true, frameAlpha: 1, strap: true, strapWidth: 2.7, labels: false, highlight: null, light: false });
+        setView({ x: 0, scale: opts.scale || 1.15 });
+      } else if (name === 'showcase') {
+        buildFiveShowcasePreset();
+        currentPreset = 'showcase';
+        videoRender.labelY = null;
+        setLayers({ annotations: false, solid: true, frameAlpha: 1, strap: true, strapWidth: 3.0, labels: opts.labels === true, highlight: null, light: false });
+        setView({ x: 0, scale: opts.scale || 2.4 });
+      } else if (name === 'tiles-only') {
+        setLayers({ strap: false, solid: true, frameAlpha: 1, annotations: false });
+        if (opts.scale) setView({ scale: opts.scale });
+      } else if (name === 'strap-only') {
+        setLayers({ strap: true, solid: false, frameAlpha: 0, annotations: false, highlight: null });
+        if (opts.scale) setView({ scale: opts.scale });
+      }
+      syncUi(); updateStats(); render();
+      return name;
+    }
+    function setPresetApi(name, opts = {}) {
+      // 與面板按鈕對應：rosette=10 階星花、showcase/five=五磚展示
+      return preset(name, opts);
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u3-4', ready: true, isVideo,
+      info: () => ({
+        unit: 'u3-4', video: isVideo, safe: safePx,
+        tileTypes: TILE_TYPES.slice(),
+        tileNames: TILE_TYPES.map((t) => TILE_DEFS[t].name),
+        presets: ['rosette', 'five', 'showcase'],
+        sliders: RANGE_TARGETS.concat(['frameAlpha']),
+        scenes: ['five', 'five-clean', 'rosette', 'showcase', 'tiles-only', 'strap-only']
+      }),
+      getState, frame, clickText, setRange, sweep, sweepAt, setView, setLayers,
+      seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); applySafe(); render(); return safePx; },
+      resetView: resetViewApi,
+      tileTypes: () => TILE_TYPES.slice(),
+      presets: () => ['rosette', 'five', 'showcase'],
+      setPreset: setPresetApi,
+      setHighlight,
+      setAnnotations: (on) => setLayers({ annotations: !!on }),
+      setMode: (m) => { if (!['place', 'select', 'pan'].includes(m)) return false; setMode(m); render(); return mode; },
+      getTiles: () => tiles.map((t) => ({ ...t })),
+      setTiles: (arr) => {
+        if (!Array.isArray(arr) || arr.some((t) => !TILE_TYPES.includes(t.type))) return false;
+        pushHistory();
+        tiles = arr.map((t) => ({ type: t.type, x: Number(t.x) || 0, y: Number(t.y) || 0, angleDeg: Number(t.angleDeg) || 0 }));
+        selectedTileIdx = -1;
+        updateStats(); render();
+        return tiles.length;
+      },
+      addTile: (type, x = 0, y = 0, angleDeg = 0) => {
+        if (!TILE_TYPES.includes(type)) return false;
+        tiles.push({ type, x: Number(x) || 0, y: Number(y) || 0, angleDeg: Number(angleDeg) || 0 });
+        updateStats(); render();
+        return tiles.length;
+      },
+      clear: () => { pushHistory(); tiles = []; selectedTileIdx = -1; updateStats(); render(); return 0; },
+      undo,
+      preset
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      applySafe.baseY = 0;
+      applySafe();
+      const pr = params.get('preset');
+      // 影片預設：五磚一列（形狀一眼可辨）；&preset=rosette 看 10 階星花實心版
+      preset(['five', 'five-clean', 'rosette', 'showcase', 'tiles-only', 'strap-only'].includes(pr) ? pr : 'five',
+        params.get('scale') ? { scale: Number(params.get('scale')) } : {});
+      if (params.get('labels') !== null) setLayers({ labels: params.get('labels') === '1' });
+      if (params.get('annot') === '1') setLayers({ annotations: true });
+      if (params.get('light') === '1') setLayers({ light: true });
+      if (params.get('frame') !== null) setLayers({ frameAlpha: Number(params.get('frame')) / 100 });
+      if (params.get('strap')) setLayers({ strapWidth: Number(params.get('strap')) });
+      if (params.get('highlight')) setHighlight(params.get('highlight'));
+      applySafe.baseY = 0;
+      applySafe();
+      render();
+    }
+  })();
 })();
 </script>
 </body>
