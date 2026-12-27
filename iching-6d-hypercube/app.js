@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  // 影片模式（?video=1）：停用自動旋轉與指標互動、星空改固定種子，
+  // 狀態由 window.__yijingLab 同步指定，逐格截圖可重現。
+  const VIDEO = document.documentElement.classList.contains('video-mode');
+  const QUERY = new URLSearchParams(location.search);
+
   const canvas = document.getElementById('cubeCanvas');
   const ctx = canvas.getContext('2d');
 
@@ -16,6 +21,7 @@
   const hexTrigramsEl = document.getElementById('hexTrigrams');
   const hexBinaryEl = document.getElementById('hexBinary');
   const yaoControlsEl = document.getElementById('yaoControls');
+  const videoReadoutEl = document.getElementById('videoReadout');
 
   const YAO_NAMES = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
   const AXIS_COLORS = ['#fb7185', '#fbbf24', '#4ade80', '#22d3ee', '#a78bfa', '#f472b6'];
@@ -65,22 +71,26 @@
   let H = 480;
   let dim = 4; // 1..6
   let selectedVertex = 15; // bitmask 0..(2^dim - 1)
-  let autoRotate = true;
+  let autoRotate = !VIDEO; // 影片模式預設靜止，由 __yijingLab.step 逐格推進
   let showAxes = true;
   let yaw = 0.52;
   let pitch = 0.35;
   let hyperAngle = 0;
-  let zoom = 1.0;
+  let zoom = VIDEO ? 1.15 : 1.0; // 影片模式畫布較寬，預設略放大填畫面
 
   let evolving = false;
   let evolveTimer = null;
 
-  // Starfield background
+  // Starfield background（影片模式用固定種子，同一狀態截圖一致）
+  let seed = 20261226;
+  const rand = VIDEO
+    ? () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+    : Math.random;
   const stars = Array.from({ length: 70 }, () => ({
-    x: Math.random(),
-    y: Math.random(),
-    r: 0.6 + Math.random() * 1.1,
-    a: 0.2 + Math.random() * 0.5,
+    x: rand(),
+    y: rand(),
+    r: 0.6 + rand() * 1.1,
+    a: 0.2 + rand() * 0.5,
   }));
 
   // Projected screen positions for hit-testing
@@ -135,6 +145,30 @@
     };
   }
 
+  // 位序約定（全系列統一）：初爻為二進位最高位。
+  // 內部 mask 以 bit0=初爻儲存（幾何與卦表索引），對外數值 value 換算為初爻最高位，
+  // 使顯示字串（初→上由左至右）與括號數值一致，例如兌 110 = 6（舊版誤顯示 110 (3)）。
+  function maskToValue(mask, d) {
+    let v = 0;
+    for (let b = 0; b < d; b++) v = (v << 1) | ((mask >> b) & 1);
+    return v;
+  }
+  function valueToMask(value, d) {
+    let mask = 0;
+    for (let b = 0; b < d; b++) {
+      if ((value >> (d - 1 - b)) & 1) mask |= 1 << b;
+    }
+    return mask;
+  }
+  function bitsOf(mask, d) {
+    const bits = [];
+    for (let b = 0; b < d; b++) bits.push((mask >> b) & 1);
+    return bits; // [初爻, ..., 上爻]
+  }
+  function binaryString(mask, d) {
+    return bitsOf(mask, d).join(''); // 初→上，左邊為最高位
+  }
+
   function updateHexPanel() {
     const mask = selectedVertex & ((1 << dim) - 1);
     selectedVertex = mask;
@@ -150,18 +184,22 @@
       hexNameEl.textContent = `${unicodeHex} 第${info[0]}卦・${info[1]}`;
       hexTrigramsEl.textContent = `上${upTri.name}（${upTri.nature}）下${loTri.name}（${loTri.nature}）`;
     } else if (dim === 3) {
-      hexNameEl.textContent = `☰ ${loTri.name}卦（${loTri.nature}）`;
+      // 八卦符號依初爻最高位數值：乾7兌6離5震4巽3坎2艮1坤0 -> U+2630..U+2637 順序
+      const symbol = String.fromCodePoint(0x2630 + (7 - maskToValue(mask, 3)));
+      hexNameEl.textContent = `${symbol} ${loTri.name}卦（${loTri.nature}）`;
       hexTrigramsEl.textContent = '三爻八卦立方體頂點';
     } else {
-      hexNameEl.textContent = `${dim} 維頂點 #${mask}`;
+      hexNameEl.textContent = `${dim} 維頂點 #${maskToValue(mask, dim)}`;
       hexTrigramsEl.textContent = `目前顯示前 ${dim} 爻（其餘高維補 0）`;
     }
 
-    let binStr = '';
-    for (let b = 0; b < dim; b++) {
-      binStr += (mask >> b) & 1 ? '1' : '0';
+    const binStr = binaryString(mask, dim);
+    hexBinaryEl.textContent = `二進制 (初→上)：${binStr} (${maskToValue(mask, dim)})`;
+    if (videoReadoutEl) {
+      videoReadoutEl.innerHTML =
+        `<div class="vr-name">${hexNameEl.textContent}</div>` +
+        `<div class="vr-sub">${hexTrigramsEl.textContent}｜二進制 (初→上) ${binStr} (${maskToValue(mask, dim)})</div>`;
     }
-    hexBinaryEl.textContent = `二進制 (初→上)：${binStr} (${mask})`;
 
     // Draw 6-line hexagram graphic (top line at index 5 down to bottom 0)
     hexGraphic.innerHTML = '';
@@ -236,6 +274,10 @@
 
   function render(ts) {
     requestAnimationFrame(render);
+    draw(ts);
+  }
+
+  function draw(ts) {
     if (!lastTs) lastTs = ts;
     const dt = Math.min(0.05, (ts - lastTs) / 1000);
     lastTs = ts;
@@ -386,6 +428,7 @@
   });
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (VIDEO) return; // 影片模式只接受 __yijingLab 控制
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
     dragMoved = false;
@@ -441,6 +484,7 @@
   canvas.addEventListener('pointercancel', releasePointer);
 
   canvas.addEventListener('wheel', (e) => {
+    if (VIDEO) return;
     e.preventDefault();
     zoom = Math.max(0.5, Math.min(2.2, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   }, { passive: false });
@@ -449,8 +493,153 @@
     if (evolveTimer) clearInterval(evolveTimer);
   });
 
-  // Init
+  /* =========================================================================
+   * 錄製控制 API：window.__yijingLab（一般模式與影片模式皆可用）
+   * 位序：bits 陣列與 binary 字串皆為 [初爻, ..., 上爻]，初爻為最高位，
+   * value 為該二進位數值（兌 110 = 6）；vertexMask 為內部 bit0=初爻的儲存值。
+   * 所有 setter 同步套用並立即重繪，回傳 getState()；無效輸入 throw。
+   * ========================================================================= */
+  function stopEvolve() {
+    if (evolveTimer) { clearInterval(evolveTimer); evolveTimer = null; }
+    evolving = false;
+    btnEvolve.textContent = '🎬 維度演進';
+  }
+  function syncToggleButtons() {
+    btnAutoRotate.classList.toggle('active', autoRotate);
+    btnShowAxes.classList.toggle('active', showAxes);
+  }
+  function hexInfo() {
+    if (dim !== 6) return null;
+    const lower = selectedVertex & 7;
+    const upper = (selectedVertex >> 3) & 7;
+    const info = HEX_TABLE[`${upper}_${lower}`];
+    return info ? { num: info[0], name: info[1] } : null;
+  }
+  function getState() {
+    const mask = selectedVertex & ((1 << dim) - 1);
+    return {
+      video: VIDEO,
+      dim,
+      bits: bitsOf(mask, dim),
+      binary: binaryString(mask, dim),
+      value: maskToValue(mask, dim),
+      vertexMask: mask,
+      hexagram: hexInfo(),
+      yaw, pitch, hyperAngle, zoom,
+      autoRotate, showAxes,
+    };
+  }
+  function checkDim(d) {
+    if (!Number.isInteger(d) || d < 1 || d > 6) throw new Error('dim 須為 1–6 整數');
+    return d;
+  }
+  function setState(partial) {
+    if (!partial || typeof partial !== 'object') throw new Error('setState 需要物件參數');
+    stopEvolve();
+    if (partial.hexagram !== undefined || partial.gua !== undefined) {
+      const num = partial.hexagram !== undefined ? partial.hexagram : partial.gua;
+      if (!Number.isInteger(num) || num < 1 || num > 64) throw new Error('gua 須為 1–64 整數');
+      let found = null;
+      for (const key of Object.keys(HEX_TABLE)) {
+        if (HEX_TABLE[key][0] === num) {
+          const [upper, lower] = key.split('_').map(Number);
+          found = (upper << 3) | lower;
+          break;
+        }
+      }
+      dim = 6;
+      selectedVertex = found;
+    }
+    if (partial.dim !== undefined) dim = checkDim(partial.dim);
+    if (partial.bits !== undefined) {
+      const bits = partial.bits;
+      if (!Array.isArray(bits) || bits.length < 1 || bits.length > 6 ||
+          bits.some((b) => b !== 0 && b !== 1)) throw new Error('bits 須為 1–6 個 0/1，順序 [初爻..上爻]');
+      dim = bits.length;
+      selectedVertex = bits.reduce((m, b, i) => m | (b << i), 0);
+    }
+    if (partial.binary !== undefined) {
+      const bin = String(partial.binary);
+      if (!/^[01]{1,6}$/.test(bin)) throw new Error('binary 須為 1–6 位 0/1 字串，左邊為初爻（最高位）');
+      dim = bin.length;
+      selectedVertex = valueToMask(parseInt(bin, 2), dim);
+    }
+    if (partial.value !== undefined) {
+      const max = (1 << dim) - 1;
+      if (!Number.isInteger(partial.value) || partial.value < 0 || partial.value > max) {
+        throw new Error(`value 須為 0–${max} 整數（初爻為最高位）`);
+      }
+      selectedVertex = valueToMask(partial.value, dim);
+    }
+    if (partial.vertexMask !== undefined) {
+      const max = (1 << dim) - 1;
+      if (!Number.isInteger(partial.vertexMask) || partial.vertexMask < 0 || partial.vertexMask > max) {
+        throw new Error(`vertexMask 須為 0–${max} 整數（bit0=初爻）`);
+      }
+      selectedVertex = partial.vertexMask;
+    }
+    if (partial.flipYao !== undefined) {
+      const pos = partial.flipYao; // 1=初爻 ... 6=上爻
+      if (!Number.isInteger(pos) || pos < 1 || pos > dim) throw new Error(`flipYao 須為 1–${dim}（1=初爻）`);
+      selectedVertex ^= 1 << (pos - 1);
+    }
+    for (const k of ['yaw', 'pitch', 'hyperAngle', 'zoom']) {
+      if (partial[k] !== undefined) {
+        if (!Number.isFinite(partial[k])) throw new Error(`${k} 須為有限數值`);
+        if (k === 'yaw') yaw = partial[k];
+        else if (k === 'pitch') pitch = Math.max(-1.45, Math.min(1.45, partial[k]));
+        else if (k === 'hyperAngle') hyperAngle = partial[k];
+        else zoom = Math.max(0.5, Math.min(2.2, partial[k]));
+      }
+    }
+    if (partial.autoRotate !== undefined) autoRotate = Boolean(partial.autoRotate);
+    if (partial.showAxes !== undefined) showAxes = Boolean(partial.showAxes);
+    setDimension(dim);
+    syncToggleButtons();
+    draw(performance.now());
+    return getState();
+  }
+
+  window.__yijingLab = {
+    ready: false,
+    isVideoMode: () => VIDEO,
+    getState,
+    setState,
+    setDimension: (d) => setState({ dim: d }),
+    setValue: (v) => setState({ value: v }),
+    setBinary: (bin) => setState({ binary: bin }),
+    setBits: (bits) => setState({ bits }),
+    setHexagram: (num) => setState({ gua: num }),
+    flipYao: (pos) => setState({ flipYao: pos }),
+    setView: (view) => setState(view || {}),
+    pause: () => setState({ autoRotate: false }),
+    resume: () => setState({ autoRotate: true }),
+    // 逐格推進旋轉（與自動旋轉同速率），回傳新狀態；影片模式預設靜止靠此驅動
+    step: (dtSeconds) => {
+      const dt = Number(dtSeconds);
+      if (!Number.isFinite(dt) || dt < 0) throw new Error('step 需要非負秒數');
+      yaw += dt * 0.34;
+      if (dim >= 4) hyperAngle += dt * 0.35;
+      draw(performance.now());
+      return getState();
+    },
+  };
+
+  // Init（URL 參數：dim=1..6、value=數值、binary=110、gua=1..64、yaw/pitch/zoom）
   resizeCanvas();
   setDimension(4);
+  syncToggleButtons();
+  const initState = {};
+  if (QUERY.has('dim')) initState.dim = Number(QUERY.get('dim'));
+  if (QUERY.has('gua')) initState.gua = Number(QUERY.get('gua'));
+  if (QUERY.has('binary')) initState.binary = QUERY.get('binary');
+  if (QUERY.has('value')) initState.value = Number(QUERY.get('value'));
+  for (const k of ['yaw', 'pitch', 'hyperAngle', 'zoom']) {
+    if (QUERY.has(k)) initState[k] = Number(QUERY.get(k));
+  }
+  if (Object.keys(initState).length) {
+    try { setState(initState); } catch (e) { console.warn('URL 參數無效，忽略：', e.message); }
+  }
+  window.__yijingLab.ready = true;
   requestAnimationFrame(render);
 })();

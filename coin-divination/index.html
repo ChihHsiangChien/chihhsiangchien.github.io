@@ -54,6 +54,14 @@
 
     #mainCanvas.dragging { cursor: grabbing; }
 
+    /* 影片模式 (?video=1)：隱藏所有介面（含解卦彈窗），底部預留字幕安全區 */
+    body.video-mode .top-bar,
+    body.video-mode .control-panel,
+    body.video-mode .guide-modal-backdrop {
+      display: none !important;
+    }
+    body.video-mode #mainCanvas { cursor: default; }
+
     .top-bar {
       position: fixed;
       top: calc(10px + var(--safe-top));
@@ -472,6 +480,42 @@
     (() => {
       "use strict";
 
+      /* 影片模式參數：?video=1 隱藏介面、凍結動畫、底部預留字幕安全區；
+       * &safe=110 安全區高度(px，預設 110，範圍 0–240)；&mode=toss|stats；
+       * &values=977888（初爻到上爻 6/7/8/9，可只給前幾爻）；&seed=整數；
+       * &stats=10000（機率統計模擬次數）；&labels=0；&grid=0。
+       * 位序約定（全系列統一）：初爻為二進位最高位，binary/bits 皆初爻→上爻。 */
+      const urlParams = new URLSearchParams(window.location.search);
+      const VIDEO_MODE = urlParams.get("video") === "1";
+      const VIDEO_SAFE = (() => {
+        const raw = parseInt(urlParams.get("safe"), 10);
+        return Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 240) : 110;
+      })();
+      if (VIDEO_MODE) document.body.classList.add("video-mode");
+      let videoFrozen = VIDEO_MODE;
+
+      /* 確定性隨機：指定 seed（或影片模式預設種子）後擲幣與統計皆可重現；
+       * 一般模式未指定 seed 時維持 Math.random，行為不變。 */
+      const DEFAULT_SEED = 20261227;
+      let labSeed = VIDEO_MODE ? DEFAULT_SEED : null;
+      let labRng = null;
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a = (a + 0x6D2B79F5) >>> 0;
+          let t = a;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      function setSeed(seed) {
+        labSeed = seed;
+        labRng = seed === null ? null : mulberry32(seed);
+      }
+      if (labSeed !== null) setSeed(labSeed);
+      function rand() { return labRng ? labRng() : Math.random(); }
+
       /* =========================================================================
        * 1. 八卦、六十四卦查表與完整卦義字典
        * ========================================================================= */
@@ -649,6 +693,7 @@
         }
       }
       const sound = new SoundEngine();
+      if (VIDEO_MODE) sound.enabled = false;
 
       /* =========================================================================
        * 3. 畫布、DOM 宣告與視口狀態 (所有 DOM 變數先宣告避免 TDZ)
@@ -677,13 +722,25 @@
         ],
         hexagram: [], // 0..6 entries of 6|7|8|9
         lastResult: null,
+        lastThrowCount: null, // 目前三枚對應第幾擲（API 只設 coins 顯示時為 null）
         statsTotal: 0,
         statsPending: 0,
         statsCounts: { 6: 0, 7: 0, 8: 0, 9: 0 },
         displayRatios: { 6: 0, 7: 0, 8: 0, 9: 0 }
       };
 
+      /* 影片模式主視覺世界座標範圍：擲幣盤+卦象面板 / 統計圖 */
+      function videoWorldBounds() {
+        return state.mode === "stats"
+          ? { w: 720, h: 460, cx: 0 }
+          : { w: 890, h: 480, cx: 55 };
+      }
+
       function getDefaultScale() {
+        if (VIDEO_MODE) {
+          const b = videoWorldBounds();
+          return Math.min((viewW - 40) / b.w, (viewH - VIDEO_SAFE - 40) / b.h);
+        }
         if (viewW > 820) {
           const availW = Math.max(320, viewW - 356);
           const availH = Math.max(300, viewH - 110);
@@ -703,13 +760,15 @@
       let viewH = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+      let labViewOverride = false; // API 指定 view/zoom 後，resize 不再自動 fit
+
       function resizeCanvas(isInit = false) {
         viewW = window.innerWidth;
         viewH = window.innerHeight;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = Math.floor(viewW * dpr);
         canvas.height = Math.floor(viewH * dpr);
-        if (isInit) {
+        if (isInit || (VIDEO_MODE && !labViewOverride)) {
           viewport.scale = getDefaultScale();
           viewport.targetScale = viewport.scale;
         }
@@ -719,6 +778,10 @@
 
       function getWorldCenter() {
         const s = viewport.scale;
+        if (VIDEO_MODE) {
+          /* 主視覺置中於字幕安全區以上，底部 VIDEO_SAFE px 淨空 */
+          return { x: viewW * 0.5 - videoWorldBounds().cx * s, y: (viewH - VIDEO_SAFE) * 0.5 };
+        }
         if (viewW > 820) {
           const leftClear = 336;
           const availW = viewW - leftClear - 20;
@@ -753,6 +816,7 @@
       const drag = { mode: null, sx: 0, sy: 0, lastDist: 0, lastMid: { x: 0, y: 0 } };
 
       canvas.addEventListener("pointerdown", (e) => {
+        if (VIDEO_MODE) return; // 影片模式停用指標互動，只接受 API 控制
         sound.unlock();
         viewport.resetting = false;
         canvas.setPointerCapture(e.pointerId);
@@ -811,6 +875,7 @@
       canvas.addEventListener("pointercancel", onPointerEnd);
 
       canvas.addEventListener("wheel", (e) => {
+        if (VIDEO_MODE) return;
         e.preventDefault();
         viewport.resetting = false;
         const factor = Math.exp(-e.deltaY * 0.0012);
@@ -831,11 +896,13 @@
         if (state.hexagram.length >= 6) {
           state.hexagram = [];
           state.lastResult = null;
+          state.lastThrowCount = null;
         }
         state.coins.forEach((c, idx) => {
-          c.isBack = Math.random() < 0.5;
-          c.spin = (Math.random() * 4 + 6) * Math.PI * (Math.random() < 0.5 ? 1 : -1);
+          c.isBack = rand() < 0.5;
+          c.spin = (rand() * 4 + 6) * Math.PI * (rand() < 0.5 ? 1 : -1);
           c.bounceH = 0;
+          if (instant) c.angle = 0;
           if (!instant) sound.playCoinClink(0.06 + idx * 0.09, 2100 + idx * 180);
         });
 
@@ -844,6 +911,7 @@
           state.tossing = false;
           state.hexagram.push(sum);
           state.lastResult = sum;
+          state.lastThrowCount = state.hexagram.length;
           renderPanel();
         } else {
           state.tossing = true;
@@ -856,6 +924,7 @@
       function quickCompleteHexagram() {
         state.hexagram = [];
         state.lastResult = null;
+        state.lastThrowCount = null;
         for (let i = 0; i < 6; i++) {
           throwThreeCoins(true);
         }
@@ -939,16 +1008,17 @@
             state.tossing = false;
             state.hexagram.push(state.pendingValue);
             state.lastResult = state.pendingValue;
+            state.lastThrowCount = state.hexagram.length;
             if (state.hexagram.length === 6) sound.playChime(528);
             else sound.playChime(400 + state.hexagram.length * 36);
             renderPanel();
           }
         }
 
-        if (state.statsPending > 0) {
+        if (dt > 0 && state.statsPending > 0) {
           const batch = Math.min(300, state.statsPending);
           for (let i = 0; i < batch; i++) {
-            const sum = (Math.random() < 0.5 ? 3 : 2) + (Math.random() < 0.5 ? 3 : 2) + (Math.random() < 0.5 ? 3 : 2);
+            const sum = (rand() < 0.5 ? 3 : 2) + (rand() < 0.5 ? 3 : 2) + (rand() < 0.5 ? 3 : 2);
             state.statsCounts[sum]++;
           }
           state.statsTotal += batch;
@@ -1091,7 +1161,9 @@
           const m = YAO_META[state.lastResult];
           ctx.fillStyle = m.color;
           ctx.font = '700 20px "Noto Serif TC", serif';
-          ctx.fillText(`第 ${state.hexagram.length} 擲：${m.short}（${m.markName}・${m.symbol}）`, -130, 138);
+          ctx.fillText(state.lastThrowCount !== null
+            ? `第 ${state.lastThrowCount} 擲：${m.short}（${m.markName}・${m.symbol}）`
+            : `${m.short}（${m.markName}・${m.symbol}）`, -130, 138);
           ctx.fillStyle = "#67594a";
           ctx.font = '500 13px "Noto Sans TC", sans-serif';
           const backCount = state.coins.filter(c => c.isBack).length;
@@ -1100,7 +1172,7 @@
           ctx.fillStyle = "#b63d2c";
           ctx.font = '700 18px "Noto Serif TC", serif';
           ctx.fillText("銅錢翻轉落盤中…", -130, 148);
-        } else {
+        } else if (!VIDEO_MODE) {
           ctx.fillStyle = "#67594a";
           ctx.font = '500 14px "Noto Serif TC", serif';
           ctx.fillText("點擊左側「擲出三枚銅錢」開始起卦", -130, 148);
@@ -1174,6 +1246,8 @@
           }
 
           // 互卦、錯卦、綜卦小卡 (全部收在 y <= 226，不超出底框 y = 240)
+          // 影片模式不呈現解卦延伸（互/錯/綜），只留本卦與之卦
+          if (!VIDEO_MODE) {
           const huBits = [origBits[1], origBits[2], origBits[3], origBits[2], origBits[3], origBits[4]];
           const cuoBits = origBits.map(b => b ^ 1);
           const zongBits = [...origBits].reverse();
@@ -1200,6 +1274,7 @@
             ctx.fillStyle = "#241d16";
             ctx.font = '700 12px "Noto Serif TC", serif';
             ctx.fillText(d.name, d.x, cardY + 64);
+          }
           }
         }
 
@@ -1330,7 +1405,7 @@
           document.getElementById("btnThrowCoins").onclick = () => throwThreeCoins(false);
           document.getElementById("btnQuickHex").onclick = quickCompleteHexagram;
           document.getElementById("btnResetHex").onclick = () => {
-            state.tossing = false; state.hexagram = []; state.lastResult = null; renderPanel();
+            state.tossing = false; state.hexagram = []; state.lastResult = null; state.lastThrowCount = null; renderPanel();
           };
           document.getElementById("btnOpenReading").onclick = openReadingModal;
           if (done && window.IChing64Card) {
@@ -1394,18 +1469,19 @@
         readingBody.scrollTop = 0;
       }
 
-      document.getElementById("btnModeToss").onclick = () => {
-        state.mode = "toss";
-        document.getElementById("btnModeToss").classList.add("active");
-        document.getElementById("btnModeStats").classList.remove("active");
+      function setMode(mode) {
+        state.mode = mode;
+        document.getElementById("btnModeToss").classList.toggle("active", mode === "toss");
+        document.getElementById("btnModeStats").classList.toggle("active", mode === "stats");
+        if (VIDEO_MODE && !labViewOverride) {
+          viewport.scale = getDefaultScale();
+          viewport.targetScale = viewport.scale;
+          viewport.x = 0; viewport.y = 0;
+        }
         renderPanel();
-      };
-      document.getElementById("btnModeStats").onclick = () => {
-        state.mode = "stats";
-        document.getElementById("btnModeStats").classList.add("active");
-        document.getElementById("btnModeToss").classList.remove("active");
-        renderPanel();
-      };
+      }
+      document.getElementById("btnModeToss").onclick = () => setMode("toss");
+      document.getElementById("btnModeStats").onclick = () => setMode("stats");
 
       document.getElementById("btnSound").onclick = (e) => {
         sound.enabled = !sound.enabled;
@@ -1438,13 +1514,281 @@
         }
       });
 
+      /* =========================================================================
+       * 8. 影片模式 API（window.__yijingLab，逐格截圖驅動）
+       *    位序：初爻為二進位最高位，values/bits/binary 皆初爻→上爻，陽 1 陰 0。
+       * ========================================================================= */
+      const COIN_CANONICAL = { 6: [false, false, false], 7: [true, false, false], 8: [true, true, false], 9: [true, true, true] };
+
+      function parseCoin(v) {
+        if (v === true || v === "背" || v === 3) return true;
+        if (v === false || v === "字" || v === 2) return false;
+        throw new Error("銅錢結果須為 true/false、「背」/「字」或 3/2（背=陽=3、字=陰=2）");
+      }
+      function parseCoinThrow(v) {
+        if (!Array.isArray(v) || v.length !== 3) throw new Error("每爻銅錢結果須為長度 3 的陣列");
+        return v.map(parseCoin);
+      }
+      function parseValues(v) {
+        let arr = v;
+        if (typeof v === "string") {
+          if (!/^[6-9]{0,6}$/.test(v)) throw new Error("values 字串須為 0–6 個 6/7/8/9（初爻到上爻）");
+          arr = v.split("").map(Number);
+        }
+        if (!Array.isArray(arr) || arr.length > 6 || arr.some(x => ![6, 7, 8, 9].includes(x))) {
+          throw new Error("values 須為長度 0–6、元素為 6/7/8/9 的陣列（初爻到上爻）");
+        }
+        return arr.slice();
+      }
+      function applyCoinDisplay(backs) {
+        state.coins.forEach((c, i) => { c.isBack = backs[i]; c.angle = 0; c.bounceH = 0; c.spin = 0; });
+        state.tossing = false;
+      }
+      function applyValues(values) {
+        state.hexagram = values.slice();
+        if (values.length) {
+          state.lastResult = values[values.length - 1];
+          state.lastThrowCount = values.length;
+          applyCoinDisplay(COIN_CANONICAL[state.lastResult]);
+        } else {
+          state.lastResult = null;
+          state.lastThrowCount = null;
+          applyCoinDisplay([true, true, false]);
+        }
+      }
+      function runStatsSimulation(n) {
+        for (let i = 0; i < n; i++) {
+          const sum = (rand() < 0.5 ? 3 : 2) + (rand() < 0.5 ? 3 : 2) + (rand() < 0.5 ? 3 : 2);
+          state.statsCounts[sum]++;
+        }
+        state.statsTotal += n;
+        state.statsPending = 0;
+        for (const k of [6, 7, 8, 9]) {
+          state.displayRatios[k] = state.statsTotal > 0 ? state.statsCounts[k] / state.statsTotal : 0;
+        }
+      }
+
+      function labGetState() {
+        const bits = state.hexagram.map(v => YAO_META[v].isYang ? 1 : 0);
+        const full = bits.length === 6;
+        return {
+          video: VIDEO_MODE,
+          paused: videoFrozen,
+          mode: state.mode,
+          seed: labSeed,
+          values: state.hexagram.slice(),
+          coins: state.coins.map(c => c.isBack),
+          lastResult: state.lastResult,
+          bits,
+          binary: bits.join(""),
+          value: full ? parseInt(bits.join(""), 2) : null,
+          name: full ? lookupHexagramName(bits) : null,
+          showLabels: state.showLabels,
+          showGrid: state.showGrid,
+          stats: {
+            total: state.statsTotal,
+            counts: { ...state.statsCounts },
+            ratios: Object.fromEntries([6, 7, 8, 9].map(k => [k, state.statsTotal > 0 ? state.statsCounts[k] / state.statsTotal : 0]))
+          },
+          view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+        };
+      }
+
+      function labSetState(partial = {}) {
+        if (!partial || typeof partial !== "object" || Array.isArray(partial)) throw new Error("setState 參數須為物件");
+        const KNOWN = ["mode", "seed", "values", "coinThrows", "coins", "stats", "simulate", "showLabels", "showGrid", "view", "zoom"];
+        for (const k of Object.keys(partial)) {
+          if (!KNOWN.includes(k)) throw new Error(`未知欄位「${k}」，可用欄位：${KNOWN.join("、")}`);
+        }
+        /* 先全部驗證，通過才套用（無效輸入不留半套狀態） */
+        let mode = null;
+        if (partial.mode !== undefined) {
+          if (!["toss", "stats"].includes(partial.mode)) throw new Error("mode 須為 toss（擲幣起卦）或 stats（機率統計對比）");
+          mode = partial.mode;
+        }
+        let seed; let hasSeed = false;
+        if (partial.seed !== undefined) {
+          if (partial.seed !== null && !Number.isInteger(partial.seed)) throw new Error("seed 須為整數（或 null 回復一般隨機）");
+          seed = partial.seed; hasSeed = true;
+        }
+        if (partial.values !== undefined && partial.coinThrows !== undefined) {
+          throw new Error("values 與 coinThrows 只能擇一指定");
+        }
+        const values = partial.values !== undefined ? parseValues(partial.values) : null;
+        let throwsValues = null; let throwsLastCoins = null;
+        if (partial.coinThrows !== undefined) {
+          if (!Array.isArray(partial.coinThrows) || partial.coinThrows.length > 6) {
+            throw new Error("coinThrows 須為長度 0–6 的陣列，每元素為一爻的三枚銅錢結果");
+          }
+          const throws = partial.coinThrows.map(parseCoinThrow);
+          throwsValues = throws.map(t => t.reduce((a, b) => a + (b ? 3 : 2), 0));
+          throwsLastCoins = throws.length ? throws[throws.length - 1] : null;
+        }
+        const coins = partial.coins !== undefined ? parseCoinThrow(partial.coins) : null;
+        let statsTotal = null; let statsCounts = null;
+        if (partial.stats !== undefined) {
+          const s = partial.stats;
+          if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("stats 須為物件：{total: 次數} 或 {counts: {6,7,8,9}}");
+          if (s.total !== undefined && s.counts !== undefined) throw new Error("stats.total 與 stats.counts 只能擇一指定");
+          if (s.total !== undefined) {
+            if (!Number.isInteger(s.total) || s.total < 0 || s.total > 1000000) throw new Error("stats.total 須為 0–1000000 整數");
+            statsTotal = s.total;
+          } else if (s.counts !== undefined) {
+            statsCounts = { 6: 0, 7: 0, 8: 0, 9: 0 };
+            for (const k of [6, 7, 8, 9]) {
+              const v = s.counts[k] === undefined ? 0 : s.counts[k];
+              if (!Number.isInteger(v) || v < 0) throw new Error("stats.counts 各爻次數須為非負整數");
+              statsCounts[k] = v;
+            }
+          } else {
+            throw new Error("stats 須指定 total 或 counts");
+          }
+        }
+        let simulate = null;
+        if (partial.simulate !== undefined) {
+          if (!Number.isInteger(partial.simulate) || partial.simulate < 0 || partial.simulate > 1000000) {
+            throw new Error("simulate 須為 0–1000000 整數（追加模擬次數）");
+          }
+          simulate = partial.simulate;
+        }
+        let view = null;
+        if (partial.view !== undefined) {
+          const v = partial.view;
+          if (!v || typeof v !== "object") throw new Error("view 須為物件 {x, y, scale}");
+          view = {};
+          for (const k of ["x", "y", "scale"]) {
+            if (v[k] !== undefined) {
+              if (!Number.isFinite(Number(v[k]))) throw new Error(`view.${k} 須為有限數值`);
+              view[k] = Number(v[k]);
+            }
+          }
+          if (view.scale !== undefined && view.scale <= 0) throw new Error("view.scale 須大於 0");
+        }
+        let zoom = null;
+        if (partial.zoom !== undefined) {
+          if (!Number.isFinite(Number(partial.zoom)) || Number(partial.zoom) <= 0) throw new Error("zoom 須為大於 0 的倍率（相對預設 fit）");
+          zoom = Number(partial.zoom);
+        }
+
+        /* 套用：seed 先重置隨機流，stats/simulate 因此可重現 */
+        if (hasSeed) setSeed(seed);
+        if (mode === null && (statsTotal !== null || statsCounts !== null || simulate !== null)) mode = "stats";
+        if (mode === null && (values !== null || throwsValues !== null || coins !== null)) mode = "toss";
+        if (mode !== null && mode !== state.mode) setMode(mode);
+        if (values !== null) applyValues(values);
+        if (throwsValues !== null) {
+          applyValues(throwsValues);
+          if (throwsLastCoins) applyCoinDisplay(throwsLastCoins);
+        }
+        if (coins !== null) {
+          applyCoinDisplay(coins);
+          state.lastResult = coins.reduce((a, b) => a + (b ? 3 : 2), 0);
+          state.lastThrowCount = null;
+        }
+        if (statsTotal !== null) {
+          state.statsTotal = 0;
+          state.statsCounts = { 6: 0, 7: 0, 8: 0, 9: 0 };
+          runStatsSimulation(statsTotal);
+        }
+        if (statsCounts !== null) {
+          state.statsCounts = statsCounts;
+          state.statsTotal = [6, 7, 8, 9].reduce((a, k) => a + statsCounts[k], 0);
+          state.statsPending = 0;
+          for (const k of [6, 7, 8, 9]) {
+            state.displayRatios[k] = state.statsTotal > 0 ? statsCounts[k] / state.statsTotal : 0;
+          }
+        }
+        if (simulate !== null) runStatsSimulation(simulate);
+        if (partial.showLabels !== undefined) state.showLabels = Boolean(partial.showLabels);
+        if (partial.showGrid !== undefined) state.showGrid = Boolean(partial.showGrid);
+        if (view !== null) {
+          if (view.x !== undefined) viewport.x = view.x;
+          if (view.y !== undefined) viewport.y = view.y;
+          if (view.scale !== undefined) viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, view.scale));
+          viewport.resetting = false;
+          labViewOverride = true;
+        }
+        if (zoom !== null) {
+          viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, getDefaultScale() * zoom));
+          viewport.x = 0; viewport.y = 0;
+          viewport.resetting = false;
+          labViewOverride = true;
+        }
+        renderPanel();
+        render();
+        return labGetState();
+      }
+
+      window.__yijingLab = {
+        ready: false,
+        isVideoMode: () => VIDEO_MODE,
+        getState: labGetState,
+        setState: labSetState,
+        setMode: (m) => labSetState({ mode: m }),
+        setValues: (v) => labSetState({ values: v }),
+        setCoins: (c) => labSetState({ coins: c }),
+        setCoinThrows: (t) => labSetState({ coinThrows: t }),
+        toss: (coins) => {
+          if (coins !== undefined) {
+            const backs = parseCoinThrow(coins);
+            if (state.hexagram.length >= 6) state.hexagram = [];
+            const sum = backs.reduce((a, b) => a + (b ? 3 : 2), 0);
+            state.hexagram.push(sum);
+            state.lastResult = sum;
+            state.lastThrowCount = state.hexagram.length;
+            applyCoinDisplay(backs);
+            if (state.mode !== "toss") setMode("toss");
+            renderPanel(); render();
+            return labGetState();
+          }
+          if (VIDEO_MODE) {
+            if (state.hexagram.length >= 6) state.hexagram = [];
+            throwThreeCoins(true);
+            render();
+            return labGetState();
+          }
+          throwThreeCoins(false);
+          return labGetState();
+        },
+        clear: () => labSetState({ values: [] }),
+        showStats: (total) => labSetState(total === undefined ? { mode: "stats" } : { stats: { total } }),
+        simulate: (n) => labSetState({ simulate: n }),
+        setView: (v) => labSetState({ view: v }),
+        resetView: () => {
+          labViewOverride = false;
+          viewport.x = 0; viewport.y = 0;
+          viewport.scale = getDefaultScale();
+          viewport.targetScale = viewport.scale;
+          viewport.resetting = false;
+          render();
+          return labGetState();
+        },
+        pause: () => { videoFrozen = true; return labGetState(); },
+        resume: () => { videoFrozen = false; return labGetState(); },
+        step: (dtSeconds) => { update(Math.max(0, Number(dtSeconds) || 0)); render(); return labGetState(); }
+      };
+
       renderPanel();
+      {
+        const init = {};
+        if (urlParams.get("mode")) init.mode = urlParams.get("mode");
+        if (urlParams.get("seed") !== null) init.seed = parseInt(urlParams.get("seed"), 10);
+        if (urlParams.get("values") !== null) init.values = urlParams.get("values");
+        if (urlParams.get("stats") !== null) init.stats = { total: parseInt(urlParams.get("stats"), 10) };
+        if (urlParams.get("labels") !== null) init.showLabels = urlParams.get("labels") !== "0";
+        if (urlParams.get("grid") !== null) init.showGrid = urlParams.get("grid") !== "0";
+        if (Object.keys(init).length) {
+          try { labSetState(init); } catch (err) { console.error("URL 參數無效：" + err.message); }
+        }
+      }
+      render();
+      window.__yijingLab.ready = true;
 
       let lastTime = performance.now();
       function loop(now) {
         const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
         lastTime = now;
-        update(dt);
+        update(videoFrozen ? 0 : dt);
         render();
         requestAnimationFrame(loop);
       }

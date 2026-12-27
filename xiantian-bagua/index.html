@@ -4,6 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>先天八卦視覺化與口訣模擬器</title>
+  <script>
+    // 影片模式：?video=1 隱藏控制面板、底部預留字幕安全區（系列影片錄製用）
+    // 可加 &safe=110 指定字幕安全區高度 px（預設 110，範圍 0–240）
+    (function () {
+      var q = new URLSearchParams(location.search);
+      if (q.get('video') === '1') {
+        document.documentElement.classList.add('video-mode');
+        var safe = parseInt(q.get('safe'), 10);
+        if (!isFinite(safe)) safe = 110;
+        safe = Math.max(0, Math.min(240, safe));
+        document.documentElement.style.setProperty('--subtitle-safe', safe + 'px');
+      }
+    })();
+  </script>
   <style>
     :root {
       --bg-deep: #0b0f17;
@@ -724,6 +738,17 @@
       border-top: 1px solid rgba(255, 255, 255, 0.08);
       flex-wrap: wrap;
     }
+
+    /* 影片模式（?video=1）：隱藏頂欄/左右面板/導覽彈窗，只留羅盤主畫布；
+       畫布高度扣除 --subtitle-safe（預設 110px），底部字幕區淨空。 */
+    html.video-mode .top-bar,
+    html.video-mode .side-panel,
+    html.video-mode .inspector-panel,
+    html.video-mode .guide-backdrop { display: none !important; }
+    html.video-mode #mainCanvas {
+      height: calc(100dvh - var(--subtitle-safe, 110px));
+      cursor: default;
+    }
   </style>
 </head>
 <body>
@@ -1047,6 +1072,16 @@
 
       const sound = new SoundEngine();
 
+      // 影片模式（?video=1）：靜音、時間軸預設凍結、微粒固定種子，
+      // 狀態由 window.__yijingLab 同步指定，逐格截圖可重現。
+      const VIDEO = document.documentElement.classList.contains("video-mode");
+      const QUERY = new URLSearchParams(location.search);
+      const VIDEO_SAFE = VIDEO
+        ? Math.max(0, Math.min(240, parseInt(QUERY.get("safe"), 10) || 110))
+        : 0;
+      if (VIDEO) sound.enabled = false;
+      let videoPaused = VIDEO;
+
       /* =========================================================================
        * 3. 應用程式狀態與視口變換 (Viewport Transform)
        * ========================================================================= */
@@ -1106,14 +1141,20 @@
         targetScale: 1
       };
 
-      // 初始化背景微粒
+      // 初始化背景微粒（影片模式用固定種子，同一狀態截圖一致）
+      let particleSeed = 20261226;
+      const particleRand = VIDEO
+        ? () => { particleSeed = (particleSeed * 1664525 + 1013904223) >>> 0; return particleSeed / 4294967296; }
+        : Math.random;
       for (let i = 0; i < 64; i++) {
+        const angle0 = particleRand() * Math.PI * 2;
         state.particles.push({
-          angle: Math.random() * Math.PI * 2,
-          radius: 40 + Math.random() * 340,
-          speed: (Math.random() * 0.18 + 0.04) * (Math.random() < 0.5 ? 1 : -1),
-          size: 1 + Math.random() * 2.2,
-          alpha: 0.15 + Math.random() * 0.45
+          angle: angle0,
+          angle0,
+          radius: 40 + particleRand() * 340,
+          speed: (particleRand() * 0.18 + 0.04) * (particleRand() < 0.5 ? 1 : -1),
+          size: 1 + particleRand() * 2.2,
+          alpha: 0.15 + particleRand() * 0.45
         });
       }
 
@@ -1123,16 +1164,29 @@
 
       function resizeCanvas() {
         canvasWidth = window.innerWidth;
-        canvasHeight = window.innerHeight;
+        canvasHeight = window.innerHeight - VIDEO_SAFE;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = Math.floor(canvasWidth * dpr);
         canvas.height = Math.floor(canvasHeight * dpr);
       }
 
+      // 影片模式羅盤外圈半徑約 320 世界單位，縮放至填滿字幕區以上畫面
+      function videoFitScale() {
+        return Math.max(0.5, Math.min(canvasHeight / 700, canvasWidth / 780));
+      }
+
       window.addEventListener("resize", resizeCanvas);
       resizeCanvas();
+      if (VIDEO) {
+        viewport.scale = videoFitScale();
+        viewport.targetScale = viewport.scale;
+      }
 
       function getWorldCenter() {
+        // 影片模式無面板，羅盤置中於字幕區以上畫面
+        if (VIDEO) {
+          return { x: canvasWidth * 0.5, y: canvasHeight * 0.5 };
+        }
         // 桌面版略為置中偏右/上，避開左下角面板；手機版置於上半中央
         if (canvasWidth > 820) {
           return { x: canvasWidth * 0.52, y: canvasHeight * 0.52 };
@@ -1201,6 +1255,7 @@
       }
 
       canvas.addEventListener("pointerdown", (e) => {
+        if (VIDEO) return; // 影片模式只接受 __yijingLab 控制
         sound.unlock();
         viewport.resetting = false;
         canvas.setPointerCapture(e.pointerId);
@@ -1310,6 +1365,7 @@
       canvas.addEventListener("pointercancel", handlePointerEnd);
 
       canvas.addEventListener("wheel", (e) => {
+        if (VIDEO) return;
         e.preventDefault();
         viewport.resetting = false;
         const factor = Math.exp(-e.deltaY * 0.0012);
@@ -1347,7 +1403,9 @@
         state.quizLocked = false;
         state.quizFeedback = "";
         state.quizFeedbackClass = "";
-        const target = TRIGRAMS[Math.floor(Math.random() * TRIGRAMS.length)];
+        const target = VIDEO
+          ? TRIGRAM_MAP[state.selectedId]
+          : TRIGRAMS[Math.floor(Math.random() * TRIGRAMS.length)];
         state.quizTarget = target;
 
         if (state.quizType === "locate") {
@@ -1357,7 +1415,8 @@
             { q: `「${target.pairVerse}」中，屬於「${target.nature}」的卦位於何處？`, h: `提示：與${TRIGRAM_MAP[target.pairId].name}卦相對。` },
             { q: `先天數序第 ${target.number} 卦位於何處？`, h: `提示：口訣「乾一兌二離三震四，巽五坎六艮七坤八」。` }
           ];
-          const pick = promptVariants[Math.floor(Math.random() * promptVariants.length)];
+          const pick = VIDEO ? promptVariants[0]
+            : promptVariants[Math.floor(Math.random() * promptVariants.length)];
           state.quizPrompt = pick.q;
           state.quizHint = pick.h;
         } else {
@@ -1421,6 +1480,7 @@
        * 6. 物理/動畫狀態更新 update(dt)
        * ========================================================================= */
       function update(dt) {
+        if (videoPaused) return; // 影片模式凍結：太極旋轉/微粒/S 曲線粒子皆靜止
         state.time += dt;
 
         // 視角重置平滑插值
@@ -1459,7 +1519,7 @@
         }
 
         // S 型逆數軌跡相位
-        state.sCurvePhase = (state.sCurvePhase + dt * 0.22) % 1;
+        state.sCurvePhase = ((state.sCurvePhase + dt * 0.22) % 1 + 1) % 1;
 
         // 背景微粒旋轉
         for (const p of state.particles) {
@@ -1747,7 +1807,7 @@
         ctx.stroke();
 
         // 沿著路徑移動的太極順逆粒子
-        const segIdx = Math.min(6, Math.floor(state.sCurvePhase * 7));
+        const segIdx = Math.max(0, Math.min(6, Math.floor(state.sCurvePhase * 7)));
         const localT = state.sCurvePhase * 7 - segIdx;
         const p0 = pts[segIdx];
         const p1 = pts[segIdx + 1];
@@ -2303,9 +2363,167 @@
         if (btn) btn.click();
       });
 
+      /* =========================================================================
+       * 錄製控制 API：window.__yijingLab（一般模式與影片模式皆可用）
+       * mode：'evolution' 太極演生 / 'imagery' 取象口訣 / 'polarity' 對待與順逆 / 'quiz' 口訣測驗
+       * evoStep：0 道生無極、1 無極生太極、2 太極生兩儀、3 兩儀生四象、4 四象生八卦、5 定南北東西
+       * selectedId：qian/dui/li/zhen/xun/kan/gen/kun（也可傳卦名、先天數序 1–8、二進位字串如 '110'）
+       * 位序：binary 初爻為最高位（兌 110 = 6），與全系列約定一致。
+       * 所有 setter 同步套用並立即重繪，回傳 getState()；無效輸入 throw。
+       * 影片模式時間軸預設凍結，用 step(dt) 逐格推進或 setTime(t) 跳到指定時刻。
+       * ========================================================================= */
+      const LAB_MODES = ["evolution", "imagery", "polarity", "quiz"];
+      function resolveTrigram(ref) {
+        if (typeof ref === "number") {
+          const t = TRIGRAMS.find(x => x.number === ref);
+          if (t) return t;
+        } else if (typeof ref === "string") {
+          const t = TRIGRAM_MAP[ref] ||
+            TRIGRAMS.find(x => x.name === ref || x.binary === ref);
+          if (t) return t;
+        }
+        throw new Error("卦象須為 id（qian/dui/li/zhen/xun/kan/gen/kun）、卦名、先天數序 1–8 或二進位字串");
+      }
+      function labGetState() {
+        const t = TRIGRAM_MAP[state.selectedId];
+        return {
+          video: VIDEO,
+          paused: videoPaused,
+          mode: state.mode,
+          evoStep: state.evoStep,
+          evoProgress: state.evoProgress,
+          selectedId: state.selectedId,
+          selectedName: t.name,
+          binary: t.binary,
+          value: parseInt(t.binary, 2),
+          modernNorthUp: state.modernNorthUp,
+          showLabels: state.showLabels,
+          showNumbers: state.showNumbers,
+          showSCurve: state.showSCurve,
+          showPairs: state.showPairs,
+          showGrid: state.showGrid,
+          time: state.time,
+          view: { x: viewport.x, y: viewport.y, scale: viewport.scale },
+        };
+      }
+      function labSyncUI() {
+        document.querySelectorAll(".mode-btn").forEach(btn => {
+          btn.classList.toggle("active", btn.dataset.mode === state.mode);
+        });
+        document.getElementById("lblOrientation").textContent =
+          state.modernNorthUp ? "北上南下" : "南上北下";
+        document.getElementById("btnOrientation").classList.toggle("active", state.modernNorthUp);
+        renderSidePanel();
+        renderInspector();
+      }
+      function labSetTime(t) {
+        if (!Number.isFinite(t) || t < 0) throw new Error("time 須為非負秒數");
+        state.time = t;
+        state.sCurvePhase = ((t * 0.22) % 1 + 1) % 1;
+        for (const pt of state.particles) pt.angle = pt.angle0 + pt.speed * t;
+      }
+      function labSetState(partial) {
+        if (!partial || typeof partial !== "object") throw new Error("setState 需要物件參數");
+        state.evoPlaying = false;
+        if (partial.mode !== undefined) {
+          if (!LAB_MODES.includes(partial.mode)) throw new Error("mode 須為 " + LAB_MODES.join(" | "));
+          state.mode = partial.mode;
+          if (state.mode === "quiz") startNewQuiz();
+        }
+        if (partial.evoStep !== undefined || partial.step !== undefined) {
+          const step = partial.evoStep !== undefined ? partial.evoStep : partial.step;
+          if (!Number.isInteger(step) || step < 0 || step > 5) throw new Error("evoStep 須為 0–5 整數");
+          state.evoStep = step;
+          state.evoTimer = 0;
+          state.evoProgress = partial.evoProgress !== undefined ? partial.evoProgress : 1;
+        } else if (partial.evoProgress !== undefined) {
+          state.evoProgress = partial.evoProgress;
+        }
+        if (partial.evoProgress !== undefined &&
+            (!Number.isFinite(partial.evoProgress) || partial.evoProgress < 0 || partial.evoProgress > 1)) {
+          throw new Error("evoProgress 須為 0–1");
+        }
+        const guaRef = partial.selectedId !== undefined ? partial.selectedId
+          : (partial.gua !== undefined ? partial.gua : partial.trigram);
+        if (guaRef !== undefined) state.selectedId = resolveTrigram(guaRef).id;
+        if (partial.modernNorthUp !== undefined || partial.orientation !== undefined) {
+          let northUp;
+          if (partial.orientation !== undefined) {
+            if (partial.orientation === "north-up") northUp = true;
+            else if (partial.orientation === "south-up") northUp = false;
+            else throw new Error("orientation 須為 'south-up' | 'north-up'");
+          } else {
+            northUp = Boolean(partial.modernNorthUp);
+          }
+          state.modernNorthUp = northUp;
+          state.orientationAngle = northUp ? Math.PI : 0; // 同步到位，不等插值
+        }
+        for (const k of ["showLabels", "showNumbers", "showSCurve", "showPairs", "showGrid"]) {
+          if (partial[k] !== undefined) state[k] = Boolean(partial[k]);
+        }
+        if (partial.activePairIndex !== undefined) {
+          const idx = partial.activePairIndex;
+          if (!Number.isInteger(idx) || idx < -1 || idx > 3) throw new Error("activePairIndex 須為 -1–3");
+          state.activePairIndex = idx;
+        }
+        if (partial.time !== undefined) labSetTime(partial.time);
+        if (partial.view !== undefined) {
+          const v = partial.view || {};
+          if (v.x !== undefined) viewport.x = v.x;
+          if (v.y !== undefined) viewport.y = v.y;
+          if (v.scale !== undefined) {
+            if (!Number.isFinite(v.scale) || v.scale <= 0) throw new Error("view.scale 須為正數");
+            viewport.scale = Math.max(viewport.minScale, Math.min(viewport.maxScale, v.scale));
+          }
+          viewport.resetting = false;
+        }
+        if (partial.paused !== undefined) videoPaused = Boolean(partial.paused);
+        labSyncUI();
+        render();
+        return labGetState();
+      }
+      window.__yijingLab = {
+        ready: false,
+        isVideoMode: () => VIDEO,
+        getState: labGetState,
+        setState: labSetState,
+        setMode: (mode) => labSetState({ mode }),
+        setStep: (step, progress) =>
+          labSetState(progress === undefined ? { evoStep: step } : { evoStep: step, evoProgress: progress }),
+        selectTrigram: (ref) => labSetState({ gua: ref }),
+        setOrientation: (o) => labSetState({ orientation: o }),
+        setView: (view) => labSetState({ view }),
+        resetView: () => labSetState({ view: { x: 0, y: 0, scale: VIDEO ? videoFitScale() : 1 } }),
+        pause: () => labSetState({ paused: true }),
+        resume: () => labSetState({ paused: false }),
+        setTime: (t) => labSetState({ time: t }),
+        // 逐格推進 dt 秒（太極旋轉、微粒、S 曲線粒子、演生過渡），推進後仍凍結
+        step: (dtSeconds) => {
+          const dt = Number(dtSeconds);
+          if (!Number.isFinite(dt) || dt < 0) throw new Error("step 需要非負秒數");
+          const wasPaused = videoPaused;
+          videoPaused = false;
+          update(dt);
+          videoPaused = wasPaused;
+          render();
+          return labGetState();
+        },
+      };
+
       // 初始化面板
       renderSidePanel();
       renderInspector();
+
+      // URL 參數：mode=imagery、step=0..5、gua=qian|乾|1|111、orientation=north-up
+      const initState = {};
+      if (QUERY.has("mode")) initState.mode = QUERY.get("mode");
+      if (QUERY.has("step")) initState.evoStep = Number(QUERY.get("step"));
+      if (QUERY.has("gua")) initState.gua = QUERY.get("gua");
+      if (QUERY.has("orientation")) initState.orientation = QUERY.get("orientation");
+      if (Object.keys(initState).length) {
+        try { labSetState(initState); } catch (e) { console.warn("URL 參數無效，忽略：", e.message); }
+      }
+      window.__yijingLab.ready = true;
 
       /* =========================================================================
        * 10. requestAnimationFrame 主迴圈 (含 dt 上限保護)
@@ -2314,7 +2532,9 @@
       function loop(now) {
         const rawDt = (now - lastTime) / 1000;
         lastTime = now;
-        const dt = Math.min(rawDt, 0.05);
+        // 首幀 rAF 時間戳可能早於 performance.now()，負 dt 會讓 sCurvePhase 變負、
+        // drawSCurvePath 取到 pts[-1] 崩潰並中斷主迴圈（卦象節點畫不出來），故下限夾 0。
+        const dt = Math.max(0, Math.min(rawDt, 0.05));
         update(dt);
         render();
         requestAnimationFrame(loop);

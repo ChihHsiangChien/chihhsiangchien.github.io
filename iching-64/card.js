@@ -61,8 +61,10 @@
   }
 
   function cardHTML(g, base, moving) {
+    // 影片模式（?video=1）圖片改 eager，避免逐格截圖時主圖未載入
+    var loading = document.documentElement.classList.contains('video-mode') ? 'eager' : 'lazy';
     return '<div class="ic64-card">' +
-      '<img class="ic64-hero" src="' + base + g.image + '" alt="' + esc(g.name) + '自然場景示意圖" loading="lazy">' +
+      '<img class="ic64-hero" src="' + base + g.image + '" alt="' + esc(g.name) + '自然場景示意圖" loading="' + loading + '">' +
       '<div class="ic64-body">' +
       linesHTML(g.bits, moving) +
       '<span style="display:inline-block;vertical-align:middle">' +
@@ -76,8 +78,9 @@
   }
 
   function miniHTML(kind, g, base) {
+    var loading = document.documentElement.classList.contains('video-mode') ? 'eager' : 'lazy';
     return '<button type="button" class="ic64-mini" data-ic64-num="' + g.n + '">' +
-      '<img src="' + base + g.image + '" alt="' + esc(g.name) + '示意圖" loading="lazy">' +
+      '<img src="' + base + g.image + '" alt="' + esc(g.name) + '示意圖" loading="' + loading + '">' +
       '<span class="ic64-mini-body" style="display:block">' +
       '<span class="ic64-mini-kind">' + kind + '</span>' +
       '<span class="ic64-mini-name" style="display:block">第' + g.n + '卦 ' + esc(g.name) + '</span>' +
