@@ -288,6 +288,12 @@
       }
       .hint-pill { display: none; }
     }
+
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圓盤置中放大；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1129,6 +1135,308 @@
       resizeCanvas();
       buildTiling();
       requestAnimationFrame(loop);
+
+      // =========================================================================
+      // 影片模式與程式驅動 API（《圖案的數學》本集，2026-12-28）
+      // ?video=1 隱藏全部介面、關音效、圓盤置中放大；&safe=NN 底部字幕安全區
+      // （px，影片模式預設 90）：圓盤中心上移 safe/2。
+      // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖。
+      // setPQ(p,q) 切施萊夫利符號、setLayers(n) 展開層數、setStyle 切雙色/魚紋、
+      // setCenter(z)/roamTo 雙曲漫遊（莫比烏斯平移）、setOverlay 畫量測疊圖
+      // （三角形測角／等距同心環／等步距點列／弦線對照），角度以幾何即時計算。
+      // 無參數的一般模式行為與改版前一致。
+      // =========================================================================
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        const isVideo = params.get('video') === '1';
+        let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+        let seedValue = 1;
+        const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+        const easeFn = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+        let overlaySpec = null;
+        let overlayInfo = {};
+        const labRoam = { r: 0, i: 0 };
+
+        function fitView() {
+          const s = Math.min((viewH - safePx - 36) / (2 * diskRadius), (viewW - 36) / (2 * diskRadius));
+          viewport.resetting = false;
+          viewport.scale = viewport.targetScale = s;
+          viewport.x = viewport.targetX = 0;
+          viewport.y = viewport.targetY = -safePx / 2;
+          render();
+          return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+        }
+        function setView(v = {}) {
+          viewport.resetting = false;
+          if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+          if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+          if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(5, Math.max(0.1, Number(v.scale)));
+          render();
+          return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+        }
+        function frame() {
+          render();
+          return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+        }
+        function clickText(text) {
+          const els = Array.from(document.querySelectorAll('button, a'));
+          const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+          if (!el) return false;
+          el.click();
+          render();
+          return true;
+        }
+        function setPQ(p, q) {
+          curP = p; curQ = q;
+          pqBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.p) === p && Number(b.dataset.q) === q));
+          camMobius = { alpha: { r: 1, i: 0 }, beta: { r: 0, i: 0 } };
+          parityOffset = 0;
+          labRoam.r = 0; labRoam.i = 0;
+          buildTiling();
+          if (isVideo) fitView(); else render();
+          return { p: curP, q: curQ, tiles: canonicalTiles.length };
+        }
+        function setLayers(n) {
+          layers = Math.min(5, Math.max(1, Math.round(Number(n))));
+          layerSlider.value = String(layers);
+          layerLabel.textContent = `${layers} 層`;
+          buildTiling();
+          render();
+          return layers;
+        }
+        function setStyle(mode) {
+          if (mode !== 'dual' && mode !== 'fish') return false;
+          styleMode = mode;
+          styleDual.classList.toggle('active', mode === 'dual');
+          styleFish.classList.toggle('active', mode === 'fish');
+          render();
+          return styleMode;
+        }
+        function setAnnot(on) {
+          showAnnotations = !!on;
+          btnAnnot.classList.toggle('is-active', showAnnotations);
+          render();
+          return showAnnotations;
+        }
+        function setCenter(z) {
+          labRoam.r = Number(z.r) || 0; labRoam.i = Number(z.i) || 0;
+          camMobius = transMobius({ r: -labRoam.r, i: -labRoam.i });
+          render();
+          return { r: labRoam.r, i: labRoam.i };
+        }
+        function roamShift(a) {
+          camMobius = composeMobius(transMobius(a), camMobius);
+          render();
+          return true;
+        }
+        function resetRoam() {
+          camMobius = { alpha: { r: 1, i: 0 }, beta: { r: 0, i: 0 } };
+          parityOffset = 0;
+          labRoam.r = 0; labRoam.i = 0;
+          render();
+          return true;
+        }
+        // ---- 量測疊圖 ----
+        function geoCircle(z1, z2) {
+          const det = z1.r * z2.i - z1.i * z2.r;
+          if (Math.abs(det) < 1e-7) return null;
+          const ba = (cAbs2(z1) + 1) * 0.5;
+          const bb = (cAbs2(z2) + 1) * 0.5;
+          const cx = (ba * z2.i - bb * z1.i) / det;
+          const cy = (z1.r * bb - z2.r * ba) / det;
+          return { r: cx, i: cy, rad: Math.sqrt(Math.max(1e-9, cx * cx + cy * cy - 1)) };
+        }
+        function tangentAt(z, other) {
+          const C = geoCircle(z, other);
+          if (!C) {
+            const l = cAbs(other) || 1;
+            return { r: other.r / l, i: other.i / l };
+          }
+          let tx = -(z.i - C.i), ty = (z.r - C.r);
+          const l = Math.hypot(tx, ty) || 1;
+          tx /= l; ty /= l;
+          const chord = { r: other.r - z.r, i: other.i - z.i };
+          if (tx * chord.r + ty * chord.i < 0) { tx = -tx; ty = -ty; }
+          return { r: tx, i: ty };
+        }
+        function hypDist(z1, z2) {
+          const num = cSub(z2, z1);
+          const den = cSub({ r: 1, i: 0 }, cMul(cConj(z1), z2));
+          return 2 * Math.atanh(Math.min(0.999999, cAbs(cDiv(num, den))));
+        }
+        function triangleAngles(pts) {
+          return pts.map((z, k) => {
+            const t1 = tangentAt(z, pts[(k + 1) % 3]);
+            const t2 = tangentAt(z, pts[(k + 2) % 3]);
+            const dot = Math.min(1, Math.max(-1, t1.r * t2.r + t1.i * t2.i));
+            return Math.acos(dot) * 180 / Math.PI;
+          });
+        }
+        function drawOverlay() {
+          if (!overlaySpec) return;
+          const R = diskRadius;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.save();
+          ctx.translate(viewW * 0.5 + viewport.x, viewH * 0.5 + viewport.y);
+          ctx.scale(viewport.scale, viewport.scale);
+          const lw = 3.2 / viewport.scale;
+          const spec = overlaySpec;
+          if (spec.type === 'rings') {
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+            ctx.lineWidth = lw * 0.8;
+            for (let k = 1; k <= (spec.max || 3); k++) {
+              ctx.beginPath();
+              ctx.arc(0, 0, Math.tanh(k / 2) * R, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath(); ctx.arc(0, 0, 6 / viewport.scale, 0, Math.PI * 2); ctx.fill();
+          } else if (spec.type === 'steps') {
+            const n = spec.n || 8, step = spec.step || 0.5;
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+            ctx.lineWidth = lw * 0.7;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R, 0); ctx.stroke();
+            for (let k = 0; k <= n; k++) {
+              const x = Math.tanh(k * step / 2) * R;
+              ctx.fillStyle = k === 0 ? '#f8fafc' : '#facc15';
+              ctx.beginPath(); ctx.arc(x, 0, (k === 0 ? 7 : 9) / viewport.scale, 0, Math.PI * 2); ctx.fill();
+            }
+          } else if (spec.type === 'chord') {
+            const a = spec.a, b = spec.b;
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+            ctx.lineWidth = lw * 0.8;
+            ctx.setLineDash([10 / viewport.scale, 8 / viewport.scale]);
+            ctx.beginPath(); ctx.moveTo(a.r * R, a.i * R); ctx.lineTo(b.r * R, b.i * R); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = lw * 1.5;
+            ctx.beginPath();
+            ctx.moveTo(a.r * R, a.i * R);
+            geodesicArcTo(a, b, R);
+            ctx.stroke();
+            ctx.fillStyle = '#f8fafc';
+            for (const z of [a, b]) { ctx.beginPath(); ctx.arc(z.r * R, z.i * R, 8 / viewport.scale, 0, Math.PI * 2); ctx.fill(); }
+          } else if (spec.type === 'triangle') {
+            const pts = spec.pts;
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = lw * 1.6;
+            for (let k = 0; k < 3; k++) {
+              ctx.beginPath();
+              ctx.moveTo(pts[k].r * R, pts[k].i * R);
+              geodesicArcTo(pts[k], pts[(k + 1) % 3], R);
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#f8fafc';
+            for (const z of pts) { ctx.beginPath(); ctx.arc(z.r * R, z.i * R, 8 / viewport.scale, 0, Math.PI * 2); ctx.fill(); }
+          }
+          ctx.restore();
+          if (spec.type === 'triangle' && spec.labels) {
+            ctx.save();
+            ctx.fillStyle = '#facc15';
+            ctx.font = '700 44px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            const angs = overlayInfo.angles || [];
+            spec.pts.forEach((z, k) => {
+              const s = worldToScreen(z.r * R * 0.82, z.i * R * 0.82);
+              if (angs[k] !== undefined) ctx.fillText(`${angs[k].toFixed(1)}°`, s.x, s.y);
+            });
+            ctx.restore();
+          }
+        }
+        const origRender = render;
+        render = function () { origRender(); drawOverlay(); };
+        function setOverlay(spec) {
+          overlaySpec = spec || null;
+          overlayInfo = {};
+          if (overlaySpec && overlaySpec.type === 'triangle') {
+            const angs = triangleAngles(overlaySpec.pts);
+            overlayInfo.angles = angs.map((a) => Math.round(a * 10) / 10);
+            overlayInfo.sum = Math.round(angs.reduce((x, y) => x + y, 0) * 10) / 10;
+            overlayInfo.sides = overlaySpec.pts.map((z, k) => Math.round(hypDist(z, overlaySpec.pts[(k + 1) % 3]) * 100) / 100);
+          }
+          render();
+          return overlayInfo;
+        }
+        function getState() {
+          return {
+            unit: 'u4-3', video: isVideo, safe: safePx, seedValue,
+            p: curP, q: curQ, layers, styleMode, showAnnotations,
+            tiles: canonicalTiles.length,
+            roam: { r: labRoam.r, i: labRoam.i },
+            view: { x: viewport.x, y: viewport.y, scale: viewport.scale },
+            overlay: overlayInfo
+          };
+        }
+        const RANGE_TARGETS = ['layers', 'scale', 'roamX', 'roamY'];
+        function setRange(indexOrId, value) {
+          const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+          const v = Number(value);
+          if (Number.isNaN(v)) return false;
+          if (target === 'layers') return setLayers(v) !== false;
+          if (target === 'scale') setView({ scale: v });
+          else if (target === 'roamX') setCenter({ r: v, i: labRoam.i });
+          else if (target === 'roamY') setCenter({ r: labRoam.r, i: v });
+          else return false;
+          return true;
+        }
+        function sweepAt(target, from, to, progress, opts = {}) {
+          const p = easeFn(clamp01(progress), opts.ease);
+          const value = from + (to - from) * p;
+          setRange(target, value);
+          return value;
+        }
+        function sweep(target, from, to, opts = {}) {
+          if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+          const seconds = opts.seconds || 2;
+          const t0 = performance.now();
+          return new Promise((res) => {
+            const tick = (now) => {
+              const p = Math.min(1, (now - t0) / (seconds * 1000));
+              sweepAt(target, from, to, p, opts);
+              if (p < 1) requestAnimationFrame(tick); else res(to);
+            };
+            requestAnimationFrame(tick);
+          });
+        }
+        function step(n) { return setLayers(n); }
+        function seek(p) { return setLayers(1 + Math.round(clamp01(p) * 4)); }
+
+        window.__patternLab = {
+          version: 1, unit: 'u4-3', ready: true, isVideo,
+          info: () => ({
+            unit: 'u4-3', video: isVideo, safe: safePx,
+            pqOptions: [[7, 3], [8, 3], [5, 4], [6, 4], [3, 7]],
+            layersRange: [1, 5], layersDefault: 4,
+            styles: ['dual', 'fish'],
+            sliders: RANGE_TARGETS,
+            scenes: ['disk73', 'disk37', 'disk54', 'fish', 'triangle', 'rings', 'steps', 'chord', 'roam']
+          }),
+          getState, frame, clickText, setRange, sweep, sweepAt,
+          setView, resetView: () => { resetRoam(); if (isVideo) return fitView(); return { x: 0, y: 0, scale: 1 }; },
+          setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(); else render(); return safePx; },
+          seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+          setPQ, setLayers, setStyle, setAnnot, setCenter, roamShift, resetRoam,
+          setOverlay, overlayInfo: () => overlayInfo,
+          step, seek, totalSteps: () => 5,
+          counts: () => ({ tiles: canonicalTiles.length })
+        };
+
+        if (isVideo) {
+          document.documentElement.classList.add('video-mode');
+          soundEngine.enabled = false;
+          btnSound.classList.remove('is-active');
+          setAnnot(params.get('annot') === '1');
+          if (params.get('style')) setStyle(params.get('style'));
+          if (params.get('pq')) {
+            const parts = params.get('pq').split(',').map(Number);
+            if (parts.length === 2) setPQ(parts[0], parts[1]);
+          }
+          if (params.get('layers')) setLayers(Number(params.get('layers')));
+          if (params.get('seed')) window.__patternLab.seed(Number(params.get('seed')));
+          fitView();
+          render();
+        }
+      })();
     })();
   </script>
 </body>

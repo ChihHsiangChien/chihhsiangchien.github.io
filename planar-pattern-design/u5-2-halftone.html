@@ -279,7 +279,13 @@
       }
       .hint-pill { display: none; }
     }
-  </style>
+  
+    /* ===== 影片模式(《圖案的數學》本集新增):隱藏全部介面 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+</style>
 </head>
 <body>
   <div id="app">
@@ -1250,6 +1256,129 @@
       resizeCanvas();
       window.addEventListener('resize', resizeCanvas);
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》〈印刷廠裡的幾何學〉，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效、圖案依字幕安全區放大滿版置中；
+  // &safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動。一般模式不經過此路徑。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+
+    function fitView(worldW, worldH) {
+      const s = Math.min((viewW - 40) / worldW, (viewH - safePx - 40) / worldH);
+      viewport.resetting = false;
+      viewport.scale = viewport.targetScale = s;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(12, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function syncSlider(id, valId, value, fmt) {
+      const sl = document.getElementById(id);
+      if (sl) sl.value = String(value);
+      const vl = document.getElementById(valId);
+      if (vl && fmt) vl.textContent = fmt(value);
+    }
+
+    function dirty() { state.halftoneDirty = true; render(); }
+    function minAngleDiff() {
+      const list = state.plateMode === 'mono' ? [] : state.plateMode === 'duotone'
+        ? [state.angles.c, state.angles.m] : [state.angles.c, state.angles.m, state.angles.k];
+      let m = null;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        let d = Math.abs(list[i] - list[j]) % 90; if (d > 45) d = 90 - d;
+        if (m === null || d < m) m = d;
+      }
+      return m;
+    }
+    function setSource(s) {
+      if (['sphere', 'wave', 'silhouette'].indexOf(s) < 0) return false;
+      state.source = s; state.sourceDirty = true; state.halftoneDirty = true;
+      render(); return s;
+    }
+    function setPlateMode(m) {
+      if (['mono', 'duotone', 'cmyk'].indexOf(m) < 0) return false;
+      state.plateMode = m; dirty(); return m;
+    }
+    function setShape(s) {
+      if (['circle', 'line', 'diamond'].indexOf(s) < 0) return false;
+      state.dotShape = s; dirty(); return s;
+    }
+    function setPitch(px) {
+      state.pitch = Math.max(6, Math.min(22, Math.round(Number(px) || 9)));
+      syncSlider('pitchSlider', null, state.pitch, null);
+      dirty(); return state.pitch;
+    }
+    function setSplit(v) {
+      state.splitRatio = Math.max(0, Math.min(1, Number(v)));
+      syncSlider('splitSlider', null, Math.round(state.splitRatio * 100), null);
+      render(); return state.splitRatio;
+    }
+    function setAngles(a = {}) {
+      ['c', 'm', 'y', 'k'].forEach((k) => {
+        if (a[k] !== undefined) {
+          state.angles[k] = Math.max(0, Math.min(90, Math.round(Number(a[k]))));
+          syncSlider(`${k}AngleSlider`, `${k}AngleVal`, state.angles[k], (v) => `${v}°`);
+        }
+      });
+      dirty();
+      return { ...state.angles };
+    }
+    function getState() {
+      return { unit: 'u5-2', video: isVideo, safe: safePx, seedValue,
+        source: state.source, plateMode: state.plateMode, dotShape: state.dotShape,
+        pitch: state.pitch, splitRatio: state.splitRatio, angles: { ...state.angles },
+        minAngleDiff: minAngleDiff(),
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale } };
+    }
+    window.__patternLab = {
+      version: 1, unit: 'u5-2', ready: true, isVideo,
+      info: () => ({ unit: 'u5-2', video: isVideo, safe: safePx,
+        sources: ['sphere', 'wave', 'silhouette'], plateModes: ['mono', 'duotone', 'cmyk'],
+        scenes: ['ht_mono_split', 'ht_mono_zoom', 'ht_cmyk_full', 'ht_crash', 'ht_rosette_full', 'ht_rosette_zoom'] }),
+      getState, frame, clickText, setSource, setPlateMode, setShape, setPitch, setSplit, setAngles,
+      presetRosette: () => setAngles({ c: 15, m: 75, y: 0, k: 45 }),
+      presetCrash: () => setAngles({ c: 45, m: 45, y: 45, k: 45 }),
+      setView, resetView: () => (isVideo ? fitView(450, 450) : resetView()),
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) window.__patternLab.resetView(); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+      setAnnot: (on) => { state.showAnnotations = !!on; render(); return state.showAnnotations; }
+    };
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      const sb = document.getElementById('soundToggleBtn');
+      if (sb) sb.classList.remove('is-active');
+      state.showAnnotations = params.get('annot') === '1';
+      window.__patternLab.resetView();
+      render();
+    }
+  })();
     })();
   </script>
 </body>

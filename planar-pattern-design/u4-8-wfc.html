@@ -293,6 +293,12 @@
       }
       .hint-pill { display: none; }
     }
+  
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1710,6 +1716,162 @@
         requestAnimationFrame(loop);
       }
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 10 集，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效、自動演化暫停、圖案依字幕安全區放大滿版
+  // 置中；&safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動：seed/preset -> step -> frame()
+  // -> 截圖，不靠 rAF 等待。一般模式不經過此路徑，行為與改版前一致。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+
+    function mulberry32(a) {
+      let t = a >>> 0;
+      return function () {
+        t = (t + 0x6D2B79F5) >>> 0;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function withSeededRandom(seed, fn) {
+      const orig = Math.random;
+      Math.random = mulberry32((Number(seed) || 1) >>> 0);
+      try { return fn(); } finally { Math.random = orig; }
+    }
+    function fitView(worldW, worldH, centerY = 0) {
+      const s = Math.min((viewW - 40) / worldW, (viewH - safePx - 40) / worldH);
+      viewport.resetting = false;
+      viewport.scale = viewport.targetScale = s;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2 - centerY * s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+
+    // 影片模式：mulberry32 持續覆寫 Math.random，逐步坍縮全程可重現
+    function installRng(seed) {
+      seedValue = Number(seed) || 1;
+      Math.random = mulberry32(seedValue);
+    }
+    function reset(seed) {
+      if (seed !== undefined) installRng(seed);
+      autoRunning = false;
+      syncAutoBtn();
+      initGrid(false);
+      render();
+      return getState();
+    }
+    function setTileset(key) {
+      if (['circuit', 'coast', 'dungeon'].indexOf(key) < 0) return false;
+      compileTileset(key);
+      document.querySelectorAll('#tilesetGroup .chip-btn').forEach((b) => b.classList.toggle('active', b.dataset.set === key));
+      reset();
+      return key;
+    }
+    function setGrid(n) {
+      gridSize = Math.max(5, Math.min(14, Math.round(Number(n) || 8)));
+      const sl = document.getElementById('gridSizeSlider');
+      sl.value = String(gridSize);
+      document.getElementById('gridSizeVal').textContent = `${gridSize} x ${gridSize}`;
+      reset();
+      return gridSize;
+    }
+    function step(n = 1) {
+      let last = 'ok';
+      const c = Math.max(1, Math.round(Number(n) || 1));
+      for (let i = 0; i < c; i++) {
+        last = stepWfc(false);
+        if (last === 'done' || last === 'contradiction') break;
+      }
+      render();
+      const m = refreshMetrics();
+      return { result: last, collapsed: m.collapsedCount, total: m.total };
+    }
+    function solve() {
+      solveInstant();
+      render();
+      const m = refreshMetrics();
+      return { collapsed: m.collapsedCount, total: m.total, retries };
+    }
+    function collapseAt(r, c, tileId = -1) {
+      const res = collapseCell(r, c, tileId);
+      render();
+      return res;
+    }
+    function getState() {
+      const m = refreshMetrics();
+      return {
+        unit: 'u4-8', video: isVideo, safe: safePx, seedValue,
+        tileset: currentSetKey, gridSize,
+        collapsed: m.collapsedCount, total: m.total,
+        minEntropy: currentMinEntropy, retries, contradiction: !!contradictionCell,
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u4-8', ready: true, isVideo,
+      info: () => ({
+        unit: 'u4-8', video: isVideo, safe: safePx,
+        tilesets: ['circuit', 'coast', 'dungeon'],
+        scenes: ['superposition', 'collapse-steps', 'solved']
+      }),
+      getState, frame, clickText, reset, setTileset, setGrid, step, solve, collapseAt,
+      setView, resetView: () => (isVideo ? fitView(getBoardSize(), getBoardSize()) : resetView()),
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(getBoardSize(), getBoardSize()); else render(); return safePx; },
+      seed: (n) => { reset(n); return seedValue; },
+      setAnnot: (on) => {
+        showAnnotations = !!on;
+        document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+        render();
+        return showAnnotations;
+      }
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      document.getElementById('soundBtn').classList.remove('is-active');
+      showAnnotations = params.get('annot') === '1';
+      document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+      autoRunning = false;
+      syncAutoBtn();
+      installRng(params.get('seed') ? Number(params.get('seed')) : 1);
+      const ts = params.get('tileset');
+      if (ts && ['circuit', 'coast', 'dungeon'].indexOf(ts) >= 0) compileTileset(ts);
+      const gs = params.get('grid');
+      if (gs) gridSize = Math.max(5, Math.min(14, Math.round(Number(gs) || 8)));
+      initGrid(false);
+      fitView(getBoardSize(), getBoardSize());
+      render();
+    }
+  })();
     })();
   </script>
 </body>

@@ -274,6 +274,12 @@
       }
       .hint-pill { display: none; }
     }
+  
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1228,6 +1234,164 @@
         requestAnimationFrame(loop);
       }
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 10 集，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效、自動演化暫停、圖案依字幕安全區放大滿版
+  // 置中；&safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動：seed/preset -> step -> frame()
+  // -> 截圖，不靠 rAF 等待。一般模式不經過此路徑，行為與改版前一致。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+
+    function mulberry32(a) {
+      let t = a >>> 0;
+      return function () {
+        t = (t + 0x6D2B79F5) >>> 0;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function withSeededRandom(seed, fn) {
+      const orig = Math.random;
+      Math.random = mulberry32((Number(seed) || 1) >>> 0);
+      try { return fn(); } finally { Math.random = orig; }
+    }
+    function fitView(worldW, worldH, centerY = 0) {
+      const s = Math.min((viewW - 40) / worldW, (viewH - safePx - 40) / worldH);
+      viewport.resetting = false;
+      viewport.scale = viewport.targetScale = s;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2 - centerY * s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+
+    let pattern = 'random';
+    function reseed() {
+      withSeededRandom(seedValue, () => createGrid('random'));
+      pattern = 'random';
+      render();
+      return seedValue;
+    }
+    function setStyle(name) {
+      if (['arcs', 'triangles', 'weave'].indexOf(name) < 0) return false;
+      tileStyle = name;
+      document.querySelectorAll('#styleGroup .chip-btn').forEach((b) => b.classList.toggle('active', b.dataset.style === name));
+      analyzeTopology();
+      render();
+      return tileStyle;
+    }
+    function arrange(p) {
+      if (['random', 'checker', 'uniform'].indexOf(p) < 0) return false;
+      if (p === 'random') { reseed(); return p; }
+      createGrid(p);
+      pattern = p;
+      render();
+      return p;
+    }
+    function rotateTile(r, c, steps = 1) {
+      const t = tiles[r] && tiles[r][c];
+      if (!t) return false;
+      t.state = (((t.state + steps) % 4) + 4) % 4;
+      t.animAngle = 0;
+      analyzeTopology();
+      render();
+      return t.state;
+    }
+    function setGrid(n) {
+      gridSize = Math.max(6, Math.min(24, Math.round(Number(n) || 12)));
+      const sl = document.getElementById('gridSizeSlider');
+      sl.value = String(gridSize);
+      document.getElementById('gridSizeVal').textContent = `${gridSize} x ${gridSize}`;
+      return arrange(pattern);
+    }
+    function setLineRatio(v) {
+      lineRatio = Math.max(0.14, Math.min(0.42, Number(v) || 0.26));
+      const sl = document.getElementById('lineWidthSlider');
+      sl.value = String(Math.round(lineRatio * 100));
+      document.getElementById('lineWidthVal').textContent = `${Math.round(lineRatio * 100)}%`;
+      render();
+      return lineRatio;
+    }
+    function setColorByComponent(on) {
+      colorByComponent = !!on;
+      const b = document.getElementById('colorLoopBtn');
+      b.classList.toggle('active', colorByComponent);
+      b.textContent = colorByComponent ? '連通迴路自動著色：開' : '連通迴路自動著色：關';
+      render();
+      return colorByComponent;
+    }
+    function getState() {
+      return {
+        unit: 'u4-7', video: isVideo, safe: safePx, seedValue,
+        style: tileStyle, pattern, gridSize, lineRatio, colorByComponent,
+        loops: compAnalysis.closedLoopCount, longest: compAnalysis.longestLength,
+        components: compAnalysis.totalComponents,
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u4-7', ready: true, isVideo,
+      info: () => ({
+        unit: 'u4-7', video: isVideo, safe: safePx,
+        styles: ['arcs', 'triangles', 'weave'], patterns: ['random', 'checker', 'uniform'],
+        scenes: ['uniform', 'shuffle', 'checker', 'triangles', 'weave']
+      }),
+      getState, frame, clickText, setStyle, arrange, rotateTile, setGrid, setLineRatio, setColorByComponent,
+      setView, resetView: () => (isVideo ? fitView(getWorldBoardSize(), getWorldBoardSize()) : resetView()),
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(getWorldBoardSize(), getWorldBoardSize()); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; reseed(); return seedValue; },
+      setAnnot: (on) => {
+        showAnnotations = !!on;
+        document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+        render();
+        return showAnnotations;
+      }
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      document.getElementById('soundBtn').classList.remove('is-active');
+      showAnnotations = params.get('annot') === '1';
+      document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+      if (params.get('seed')) seedValue = Number(params.get('seed')) || 1;
+      const st = params.get('style');
+      if (st && ['arcs', 'triangles', 'weave'].indexOf(st) >= 0) tileStyle = st;
+      const gs = params.get('grid');
+      if (gs) gridSize = Math.max(6, Math.min(24, Math.round(Number(gs) || 12)));
+      reseed();
+      fitView(getWorldBoardSize(), getWorldBoardSize());
+      render();
+    }
+  })();
     })();
   </script>
 </body>

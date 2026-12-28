@@ -274,6 +274,12 @@
       max-width: calc(100vw - 386px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -1021,6 +1027,232 @@
   resizeCanvas();
   loadPreset('snake');
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 5 集，2026-12-27）
+  // ?video=1 隱藏標題卡／工具列／右側面板／左下提示、關音效、圖案置中滿版；
+  // &safe=NN 底部字幕安全區（px，影片模式預設 90）：中央單元上移 safe/2，
+  // 縮放以「可用高度（viewH-safe）內約 3 個單元高」為準，四方連續織紋仍
+  // 鋪滿整個畫面（含安全區，織紋本身是無限平鋪、沒有邊界主體可避讓，
+  // 安全區的意義是中央主單元不落入底部 90px）。
+  // 無參數的一般模式行為與改版前一致。
+  // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖。
+  // 本檔無隨機生成（預設皆為決定性公式），seed() 僅為共用介面相容而裝上
+  // mulberry32 取代 Math.random，目前無任何消費者。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    function mulberry32(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    const UNIT_SIZE = 272;
+    function fitView() {
+      // 約 3 個單元高填滿可用高度；寬度由無限平鋪自然鋪滿
+      const s = Math.min((viewH - safePx) / (UNIT_SIZE * 3), viewW / (UNIT_SIZE * 3));
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      viewport.scale = viewport.targetScale = s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetViewApi() {
+      if (isVideo) return fitView();
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = 0;
+      viewport.scale = viewport.targetScale = 1;
+      render();
+      return { x: 0, y: 0, scale: 1 };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      if (isVideo) fitView(); else render();
+      return true;
+    }
+    const PRESETS = {
+      snake: 'presetSnakeBtn', '百步蛇菱形紋': 'presetSnakeBtn', presetSnakeBtn: 'presetSnakeBtn',
+      eye: 'presetEyeBtn', '祖靈之眼': 'presetEyeBtn', presetEyeBtn: 'presetEyeBtn',
+      wave: 'presetWaveBtn', '山川波浪折線': 'presetWaveBtn', presetWaveBtn: 'presetWaveBtn',
+      clear: 'clearLoomBtn', '清空': 'clearLoomBtn', '清空織布': 'clearLoomBtn', clearLoomBtn: 'clearLoomBtn', custom: 'clearLoomBtn'
+    };
+    const PRESET_CANON = { presetSnakeBtn: 'snake', presetEyeBtn: 'eye', presetWaveBtn: 'wave', clearLoomBtn: 'clear' };
+    function preset(name, opts = {}) {
+      const btnId = PRESETS[String(name)];
+      if (!btnId) return false;
+      document.getElementById(btnId).click();
+      if (isVideo && opts.fit !== false) fitView(); else render();
+      return PRESET_CANON[btnId];
+    }
+    function setResolution(value) {
+      // value 可傳滑桿值 halfRes（6..14）或完整格數 N（12..28，偶數，如 16 -> halfRes 8）
+      let half = Number(value);
+      if (Number.isNaN(half)) return false;
+      if (half > 14) half = Math.round(half / 2);
+      half = Math.min(14, Math.max(6, Math.round(half)));
+      const slider = document.getElementById('resSlider');
+      slider.value = String(half);
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      if (isVideo) fitView(); else render();
+      return { halfRes, fullRes: halfRes * 2 };
+    }
+    function setYarn(color) {
+      let idx = Number(color);
+      if (Number.isNaN(idx)) {
+        const entry = Object.entries(YARN_COLORS).find(([, y]) => y && y.name === String(color));
+        if (!entry) return false;
+        idx = Number(entry[0]);
+      }
+      if (!(idx in YARN_COLORS)) return false;
+      const btn = document.querySelector(`#yarnPalette .chip-btn[data-color="${idx}"]`);
+      if (btn) { btn.click(); if (isVideo) fitView(); else render(); }
+      return activeYarn;
+    }
+    // 在中央織布（主單元）以「象限座標」點一格：qr/qc 為 0..halfRes-1（左上象限，
+    // 原點在主單元左上角向中心數），經既有 paintCellAtWorld 觸發四象限鏡像
+    // （getCellColor 的鏡像映射使同一象限格在全單元出現 4 格、全平鋪無限複製）。
+    function clickCell(qr, qc, color) {
+      if (color !== undefined && setYarn(color) === false) return false;
+      if (weaveMode !== 'weave') document.getElementById('modeWeaveBtn').click();
+      const N = halfRes * 2;
+      const cellSize = UNIT_SIZE / N;
+      const r = Math.min(halfRes - 1, Math.max(0, Math.round(Number(qr))));
+      const c = Math.min(halfRes - 1, Math.max(0, Math.round(Number(qc))));
+      if (Number.isNaN(r) || Number.isNaN(c)) return false;
+      const wx = -UNIT_SIZE * 0.5 + (c + 0.5) * cellSize;
+      const wy = -UNIT_SIZE * 0.5 + (r + 0.5) * cellSize;
+      const changed = paintCellAtWorld(wx, wy, activeYarn);
+      if (isVideo) fitView(); else render();
+      return { qr: r, qc: c, color: activeYarn, changed, state: getState() };
+    }
+    function clickCellAtWorld(wx, wy, color) {
+      if (color !== undefined && setYarn(color) === false) return false;
+      const changed = paintCellAtWorld(Number(wx), Number(wy), activeYarn);
+      if (isVideo) fitView(); else render();
+      return changed;
+    }
+    function toggleOverlay(force) {
+      const want = force === undefined ? !showIdealOverlay : !!force;
+      if (want !== showIdealOverlay) document.getElementById('overlayIdealBtn').click();
+      if (isVideo) fitView(); else render();
+      return showIdealOverlay;
+    }
+    function stitchCount() {
+      let n = 0;
+      for (let r = 0; r < halfRes; r++) for (let c = 0; c < halfRes; c++) if (quadrantGrid[r][c] > 0) n += 4;
+      return n;
+    }
+    function getState() {
+      const N = halfRes * 2;
+      return {
+        unit: 'u3-8', video: isVideo, safe: safePx,
+        preset: activePresetName,
+        resolution: `${N} × ${N}`, fullRes: N, halfRes,
+        resSliderValue: Number(document.getElementById('resSlider').value),
+        symmetry: document.getElementById('statSym').textContent,
+        symmetryGroup: 'cmm',
+        stitches: stitchCount(),
+        showIdealOverlay, weaveMode, activeYarn,
+        yarnName: YARN_COLORS[activeYarn] ? YARN_COLORS[activeYarn].name : '清除留底',
+        showAnnotations, isLightBg,
+        grid: quadrantGrid.map((row) => Array.from(row)),
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+    // setRange：0/'res'=解析度（滑桿值 6..14 或完整格數 12..28）、1/'scale'、2/'panX'、3/'panY'
+    const RANGE_TARGETS = ['res', 'scale', 'panX', 'panY'];
+    function setRange(indexOrId, value) {
+      const target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+      const v = Number(value);
+      if (Number.isNaN(v)) return false;
+      if (target === 'res') return setResolution(v) !== false;
+      if (target === 'scale') setView({ scale: v });
+      else if (target === 'panX') setView({ x: v });
+      else if (target === 'panY') setView({ y: v });
+      else return false;
+      return true;
+    }
+    function sweepAt(target, from, to, progress) {
+      const p = Math.min(1, Math.max(0, Number(progress) || 0));
+      const value = from + (to - from) * p;
+      setRange(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u3-8', ready: true, isVideo,
+      info: () => ({
+        unit: 'u3-8', video: isVideo, safe: safePx,
+        unitSize: UNIT_SIZE,
+        resSliderRange: [6, 14], resSliderDefault: 8, fullResRange: [12, 28], fullResDefault: 16,
+        presets: ['snake', 'eye', 'wave', 'clear'],
+        presetLabels: ['百步蛇菱形紋', '祖靈之眼', '山川波浪折線', '清空織布'],
+        sliders: RANGE_TARGETS,
+        scenes: ['snake', 'eye', 'wave', 'clear']
+      }),
+      getState, frame, clickText, setRange, sweep, sweepAt,
+      setView, resetView: resetViewApi,
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; Math.random = mulberry32(seedValue); return seedValue; },
+      preset, setResolution, setYarn, clickCell, clickCellAtWorld, toggleOverlay,
+      getGrid: () => quadrantGrid.map((row) => Array.from(row)),
+      clear: () => preset('clear')
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      showAnnotations = params.get('annot') === '1';
+      if (params.get('seed')) window.__patternLab.seed(Number(params.get('seed')));
+      const pr = params.get('preset');
+      if (pr && pr !== 'snake') preset(pr, { fit: false });
+      if (params.get('res')) setResolution(Number(params.get('res')));
+      if (params.get('yarn')) setYarn(params.get('yarn'));
+      if (params.get('overlay') === '1') toggleOverlay(true);
+      if (params.get('paint')) {
+        const [pr2, pc2] = params.get('paint').split(',').map(Number);
+        if (!Number.isNaN(pr2) && !Number.isNaN(pc2)) clickCell(pr2, pc2);
+      }
+      fitView();
+      render();
+    }
+  })();
 })();
 </script>
 </body>

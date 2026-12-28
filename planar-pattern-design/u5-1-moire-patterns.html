@@ -274,7 +274,13 @@
       }
       .hint-pill { display: none; }
     }
-  </style>
+  
+    /* ===== 影片模式(《圖案的數學》本集新增):隱藏全部介面 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+</style>
 </head>
 <body>
   <div id="app">
@@ -1328,6 +1334,141 @@
       resizeCanvas();
       window.addEventListener('resize', resizeCanvas);
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》〈印刷廠裡的幾何學〉，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效、停自動平掃、圖案依字幕安全區放大滿版
+  // 置中；&safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動。一般模式不經過此路徑。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+
+    function fitView(worldW, worldH) {
+      const s = Math.min((viewW - 40) / worldW, (viewH - safePx - 40) / worldH);
+      viewport.resetting = false;
+      viewport.scale = viewport.targetScale = s;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(12, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function syncSlider(id, valId, value, fmt) {
+      const sl = document.getElementById(id);
+      if (sl) sl.value = String(value);
+      const vl = document.getElementById(valId);
+      if (vl && fmt) vl.textContent = fmt(value);
+    }
+
+    function beat() {
+      const p1 = state.pitch, p2 = p1 / state.freqRatio;
+      const rad = (state.angleDeg * Math.PI) / 180;
+      const denom = Math.sqrt(Math.max(1e-8, p1 * p1 + p2 * p2 - 2 * p1 * p2 * Math.cos(rad)));
+      const lambda = denom > 1e-4 ? (p1 * p2) / denom : 0;
+      const phi = Math.atan2(p1 * Math.sin(rad), p2 - p1 * Math.cos(rad)) * 180 / Math.PI;
+      return { p1, p2, lambda: Math.round(lambda * 10) / 10, phi: Math.round(phi * 10) / 10, ratio: lambda > 0 ? Math.round(lambda / p1 * 100) / 100 : 0 };
+    }
+    function setMode(m) {
+      if (['linear', 'concentric', 'radial', 'scanimation'].indexOf(m) < 0) return false;
+      state.mode = m;
+      document.querySelectorAll('#modeBtnGroup .chip-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+      document.getElementById('scanimationSection').classList.toggle('is-hidden', m !== 'scanimation');
+      if (m === 'scanimation') { state.autoSweep = false; state.interlacedDirty = true; }
+      render();
+      return m;
+    }
+    function setAngle(deg) {
+      state.angleDeg = Math.max(-15, Math.min(15, Number(deg) || 0));
+      syncSlider('angleSlider', 'angleVal', state.angleDeg, (v) => `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}°`);
+      render();
+      return state.angleDeg;
+    }
+    function setPitch(px) {
+      state.pitch = Math.max(8, Math.min(28, Math.round(Number(px) || 14)));
+      syncSlider('pitchSlider', 'pitchVal', state.pitch, (v) => `${v} px`);
+      render();
+      return state.pitch;
+    }
+    function setFreqRatio(v) {
+      state.freqRatio = Math.max(0.7, Math.min(1.4, Number(v) || 1));
+      syncSlider('freqRatioSlider', 'freqRatioVal', state.freqRatio, (x) => Number(x).toFixed(2));
+      render();
+      return state.freqRatio;
+    }
+    function setDuty(v) {
+      state.duty = Math.max(0.12, Math.min(0.8, Number(v) || 0.48));
+      syncSlider('dutySlider', 'dutyVal', state.duty, (x) => Number(x).toFixed(2));
+      render();
+      return state.duty;
+    }
+    function setOverlay(x, y) {
+      state.overlayX = Number(x) || 0;
+      state.overlayY = Number(y) || 0;
+      render();
+      return { x: state.overlayX, y: state.overlayY };
+    }
+    function setSubject(s) {
+      if (['bird', 'runner'].indexOf(s) < 0) return false;
+      state.subject = s;
+      state.interlacedDirty = true;
+      render();
+      return s;
+    }
+    function getState() {
+      return { unit: 'u5-1', video: isVideo, safe: safePx, seedValue,
+        mode: state.mode, subject: state.subject, angleDeg: state.angleDeg,
+        pitch: state.pitch, freqRatio: state.freqRatio, duty: state.duty,
+        overlay: { x: state.overlayX, y: state.overlayY }, beat: beat(),
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale } };
+    }
+    window.__patternLab = {
+      version: 1, unit: 'u5-1', ready: true, isVideo,
+      info: () => ({ unit: 'u5-1', video: isVideo, safe: safePx,
+        modes: ['linear', 'concentric', 'radial', 'scanimation'],
+        scenes: ['moire_align', 'moire_2deg', 'moire_4deg', 'moire_15deg', 'moire_concentric', 'moire_radial', 'moire_scan'] }),
+      getState, frame, clickText, setMode, setAngle, setPitch, setFreqRatio, setDuty, setOverlay, setSubject,
+      setView, resetView: () => (isVideo ? fitView(state.mode === 'scanimation' ? 470 : 450, state.mode === 'scanimation' ? 330 : 330) : resetView()),
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) window.__patternLab.resetView(); else render(); return safePx; },
+      seed: (n) => { seedValue = Number(n) || 1; return seedValue; },
+      setAnnot: (on) => { state.showAnnotations = !!on; render(); return state.showAnnotations; }
+    };
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      const sb = document.getElementById('soundToggleBtn');
+      if (sb) sb.classList.remove('is-active');
+      state.showAnnotations = params.get('annot') === '1';
+      state.autoSweep = false;
+      if (params.get('mode')) setMode(params.get('mode'));
+      if (params.get('angle')) setAngle(Number(params.get('angle')));
+      if (params.get('pitch')) setPitch(Number(params.get('pitch')));
+      window.__patternLab.resetView();
+      render();
+    }
+  })();
     })();
   </script>
 </body>

@@ -273,6 +273,12 @@
       }
       .hint-pill { display: none; }
     }
+  
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
   </style>
 </head>
 <body>
@@ -1287,6 +1293,176 @@
         requestAnimationFrame(loop);
       }
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 10 集，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效、自動演化暫停、圖案依字幕安全區放大滿版
+  // 置中；&safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動：seed/preset -> step -> frame()
+  // -> 截圖，不靠 rAF 等待。一般模式不經過此路徑，行為與改版前一致。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+
+    function mulberry32(a) {
+      let t = a >>> 0;
+      return function () {
+        t = (t + 0x6D2B79F5) >>> 0;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function withSeededRandom(seed, fn) {
+      const orig = Math.random;
+      Math.random = mulberry32((Number(seed) || 1) >>> 0);
+      try { return fn(); } finally { Math.random = orig; }
+    }
+    function fitView(worldW, worldH, centerY = 0) {
+      const s = Math.min((viewW - 40) / worldW, (viewH - safePx - 40) / worldH);
+      viewport.resetting = false;
+      viewport.scale = viewport.targetScale = s;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2 - centerY * s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+
+    // 影片模式：mulberry32 持續覆寫 Math.random，逐步取樣全程可重現
+    function installRng(seed) {
+      seedValue = Number(seed) || 1;
+      Math.random = mulberry32(seedValue);
+    }
+    function reset(seed) {
+      if (seed !== undefined) installRng(seed);
+      autoRunning = false;
+      syncAutoBtn();
+      initSimulation();
+      render();
+      return getState();
+    }
+    function step(n = 1) {
+      const c = Math.max(1, Math.round(Number(n) || 1));
+      for (let i = 0; i < c; i++) {
+        if (!stepBridson(false)) break;
+      }
+      render();
+      return getState();
+    }
+    function solve() {
+      runInstant();
+      lastProbe = null;
+      render();
+      return getState();
+    }
+    function clearProbe() { lastProbe = null; render(); return true; }
+    function setR(v) {
+      minRadius = Math.max(14, Math.min(50, Math.round(Number(v) || 26)));
+      const sl = document.getElementById('rSlider');
+      sl.value = String(minRadius);
+      document.getElementById('rVal').textContent = `${minRadius} px`;
+      reset();
+      return minRadius;
+    }
+    function setK(v) {
+      candK = Math.max(5, Math.min(40, Math.round(Number(v) || 20)));
+      const sl = document.getElementById('kSlider');
+      sl.value = String(candK);
+      document.getElementById('kVal').textContent = `${candK} 次`;
+      render();
+      return candK;
+    }
+    function setMotif(m) {
+      if (['dots', 'floral'].indexOf(m) < 0) return false;
+      motifMode = m;
+      const b = document.getElementById('motifBtn');
+      b.classList.toggle('active', motifMode === 'floral');
+      b.textContent = motifMode === 'floral' ? '圖元：小碎花布料' : '圖元：幾何圓點';
+      render();
+      return motifMode;
+    }
+    function setRings(on) {
+      showRings = !!on;
+      document.getElementById('ringsBtn').classList.toggle('active', showRings);
+      render();
+      return showRings;
+    }
+    function setHistogram(on) {
+      showHistogram = !!on;
+      document.getElementById('histBtn').classList.toggle('active', showHistogram);
+      render();
+      return showHistogram;
+    }
+    function getState() {
+      return {
+        unit: 'u4-9', video: isVideo, safe: safePx, seedValue,
+        r: minRadius, k: candK, motif: motifMode,
+        points: poissonSamples.length, randomPoints: randomSamples.length,
+        active: activeList.length,
+        poisMin: nnStats.poisMin, randMin: nnStats.randMin,
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u4-9', ready: true, isVideo,
+      info: () => ({
+        unit: 'u4-9', video: isVideo, safe: safePx,
+        scenes: ['early', 'growing', 'solved', 'floral']
+      }),
+      getState, frame, clickText, reset, step, solve, clearProbe, setR, setK, setMotif, setRings, setHistogram,
+      setView, resetView: () => (isVideo ? fitView(BOX_SIZE * 2 + PANEL_GAP, BOX_SIZE) : resetView()),
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(BOX_SIZE * 2 + PANEL_GAP, BOX_SIZE); else render(); return safePx; },
+      seed: (n) => { reset(n); return seedValue; },
+      setAnnot: (on) => {
+        showAnnotations = !!on;
+        document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+        render();
+        return showAnnotations;
+      }
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      document.getElementById('soundBtn').classList.remove('is-active');
+      showAnnotations = params.get('annot') === '1';
+      document.getElementById('annotBtn').classList.toggle('is-active', showAnnotations);
+      showHistogram = false;
+      document.getElementById('histBtn').classList.remove('active');
+      autoRunning = false;
+      syncAutoBtn();
+      installRng(params.get('seed') ? Number(params.get('seed')) : 1);
+      const rv = params.get('r');
+      if (rv) minRadius = Math.max(14, Math.min(50, Math.round(Number(rv) || 26)));
+      initSimulation();
+      fitView(BOX_SIZE * 2 + PANEL_GAP, BOX_SIZE);
+      render();
+    }
+  })();
     })();
   </script>
 </body>

@@ -249,6 +249,12 @@
       max-width: calc(100vw - 386px);
     }
 
+    /* ===== 影片模式（?video=1）：隱藏全部介面，圖案滿版；一般模式不受影響 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+
     @media (max-width: 767px) {
       .hud-top { flex-direction: column; align-items: stretch; }
       .top-toolbar { justify-content: flex-start; }
@@ -1219,6 +1225,248 @@
   initExploredState();
   resizeCanvas();
   requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第 6 集《組子與和柄》，2026-12-27）
+  // ?video=1 隱藏全部介面、關音效、標註預設關閉、圖案置中滿版（無限鋪排，
+  // 以 viewport 置中＋放大呈現）；&safe=NN 底部字幕安全區（px，影片模式
+  // 預設 90）：主體上移 safe/2。無參數的一般模式行為與改版前一致。
+  // window.__patternLab 供 headless 逐格驅動：設定狀態 -> frame() -> 截圖；
+  // 組子組裝三階段（地組 jigumi 0–0.28、三叉主骨 mitsukude 0.24–0.60、
+  // 斜削木片 tsukeko 0.58–0.96，皆 easeOutCubic 淡入＋滑入）由單一
+  // assemblyProgress 0..1 驅動：seek(p)/step(n, 共 100 步)/playAssembly()
+  // 可逐步演出。本檔無任何 Math.random，畫面完全確定性，seed() 僅記錄值。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+    let seedValue = 1;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const easeFn = (p, kind) => kind === 'inout' ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2) : p;
+
+    function fitView() {
+      // 無限鋪排圖案：置中並放大至邊長約 170px（1920×1080 時 scale≈1.33）
+      const s = Math.max(1, Math.min(1.6, Math.min(viewW / 1440, viewH / 810)));
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      viewport.scale = viewport.targetScale = s;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(10, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetViewApi() {
+      if (isVideo) return fitView();
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = 0;
+      viewport.scale = viewport.targetScale = 1;
+      render();
+      return { x: 0, y: 0, scale: 1 };
+    }
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function clickChip(selector) {
+      const el = document.querySelector(selector);
+      if (!el) return false;
+      el.click();
+      return true;
+    }
+    function setAssembly(p) {
+      animPlaying = false;
+      const btn = document.getElementById('playAssemblyBtn');
+      if (btn) btn.textContent = '播放組裝演示';
+      assemblyProgress = clamp01(p);
+      const pct = Math.round(assemblyProgress * 100);
+      document.getElementById('assemblySlider').value = String(pct);
+      document.getElementById('assemblyVal').textContent = `${pct}%`;
+      render();
+      return assemblyProgress;
+    }
+    function playAssembly(opts = {}) {
+      const seconds = opts.seconds || 4;
+      const from = opts.from !== undefined ? clamp01(opts.from) : (assemblyProgress >= 0.99 ? 0 : assemblyProgress);
+      const to = opts.to !== undefined ? clamp01(opts.to) : 1;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          setAssembly(from + (to - from) * easeFn(p, opts.ease));
+          if (p < 1) requestAnimationFrame(tick); else res(assemblyProgress);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+    const PRESETS = ['asanoha', 'asanoha-cedar', 'asanoha-walnut', 'asanoha-indigo',
+      'seigaiha', 'seigaiha-gold', 'seigaiha-sakura', 'ichimatsu', 'ichimatsu-diag'];
+    function preset(name, opts = {}) {
+      if (!PRESETS.includes(name)) return false;
+      if (name === 'asanoha' || name.startsWith('asanoha-')) {
+        switchPatternMode('asanoha');
+        const wood = name === 'asanoha' ? (opts.wood || 'hinoki') : name.slice('asanoha-'.length);
+        clickChip(`#woodPalette .chip-btn[data-wood="${wood}"]`);
+        if (opts.kerf !== undefined) setRange('kerf', opts.kerf);
+        if (opts.progress !== undefined) setAssembly(opts.progress);
+      } else if (name === 'seigaiha' || name.startsWith('seigaiha-')) {
+        switchPatternMode('seigaiha');
+        const wave = name === 'seigaiha' ? (opts.wave || 'ai') : name.slice('seigaiha-'.length);
+        clickChip(`#wavePalette .chip-btn[data-wave="${wave}"]`);
+        if (opts.rings !== undefined) setRange('rings', opts.rings);
+        if (opts.overlap !== undefined) setRange('overlap', opts.overlap);
+      } else {
+        switchPatternMode('ichimatsu');
+        const dir = name === 'ichimatsu-diag' ? 'diag' : (opts.dir || 'ortho');
+        clickChip(`#bambooDirGroup .chip-btn[data-dir="${dir}"]`);
+        if (opts.aspect !== undefined) setRange('aspect', opts.aspect);
+        if (opts.density !== undefined) setRange('density', opts.density);
+      }
+      if (isVideo) fitView(); else render();
+      return name;
+    }
+    function getState() {
+      return {
+        unit: 'u3-6', video: isVideo, safe: safePx, seed: seedValue,
+        mode: patternMode, annotations: showAnnotations, lightBg: isLightBg,
+        asanoha: { assembly: assemblyProgress, kerf: woodThickness, wood: woodTheme },
+        seigaiha: { rings: waveRings, overlap: waveOverlap, wave: waveTheme },
+        ichimatsu: { aspect: ichiAspect, density: bambooDensity, dir: bambooDir },
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      };
+    }
+    // setRange：0/'assembly'=組裝進度 0..1、1/'kerf'=木條厚度 mm 2.5–12、
+    // 2/'rings'=青海波層數 2–7、3/'overlap'=重疊 % 25–75、4/'aspect'=市松長寬比、
+    // 5/'density'=竹紋密度、6/'scale'、7/'panX'、8/'panY'（亦接受滑桿 element id）
+    const RANGE_TARGETS = ['assembly', 'kerf', 'rings', 'overlap', 'aspect', 'density', 'scale', 'panX', 'panY'];
+    const RANGE_IDS = { assemblySlider: 'assembly', kerfSlider: 'kerf', ringsSlider: 'rings', overlapSlider: 'overlap', aspectSlider: 'aspect', bambooDensitySlider: 'density' };
+    function setRange(indexOrId, value) {
+      let target = typeof indexOrId === 'number' ? RANGE_TARGETS[indexOrId] : indexOrId;
+      if (RANGE_IDS[target]) target = RANGE_IDS[target];
+      const v = Number(value);
+      if (Number.isNaN(v)) return false;
+      if (target === 'assembly') { setAssembly(v); return true; }
+      if (target === 'kerf') {
+        woodThickness = Math.min(12, Math.max(2.5, v));
+        document.getElementById('kerfSlider').value = String(woodThickness);
+        document.getElementById('kerfVal').textContent = `${woodThickness.toFixed(1)} mm`;
+        render(); return true;
+      }
+      if (target === 'rings') {
+        waveRings = Math.min(7, Math.max(2, Math.round(v)));
+        document.getElementById('ringsSlider').value = String(waveRings);
+        document.getElementById('ringsVal').textContent = `${waveRings} 層`;
+        render(); return true;
+      }
+      if (target === 'overlap') {
+        waveOverlap = Math.min(75, Math.max(25, v)) / 100;
+        document.getElementById('overlapSlider').value = String(Math.round(waveOverlap * 100));
+        document.getElementById('overlapVal').textContent = `${Math.round(waveOverlap * 100)}%`;
+        render(); return true;
+      }
+      if (target === 'aspect') {
+        ichiAspect = Math.min(2, Math.max(0.5, v));
+        document.getElementById('aspectSlider').value = String(ichiAspect);
+        document.getElementById('aspectVal').textContent = ichiAspect.toFixed(2);
+        render(); return true;
+      }
+      if (target === 'density') {
+        bambooDensity = Math.min(16, Math.max(3, Math.round(v)));
+        document.getElementById('bambooDensitySlider').value = String(bambooDensity);
+        document.getElementById('bambooDensityVal').textContent = `${bambooDensity} 條`;
+        render(); return true;
+      }
+      if (target === 'scale') setView({ scale: v });
+      else if (target === 'panX') setView({ x: v });
+      else if (target === 'panY') setView({ y: v });
+      else return false;
+      return true;
+    }
+    function sweepAt(target, from, to, progress, opts = {}) {
+      const p = easeFn(clamp01(progress), opts.ease);
+      const value = from + (to - from) * p;
+      setRange(target, value);
+      return value;
+    }
+    function sweep(target, from, to, opts = {}) {
+      if (opts.progress !== undefined) return Promise.resolve(sweepAt(target, from, to, opts.progress, opts));
+      const seconds = opts.seconds || 2;
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const tick = (now) => {
+          const p = Math.min(1, (now - t0) / (seconds * 1000));
+          sweepAt(target, from, to, p, opts);
+          if (p < 1) requestAnimationFrame(tick); else res(to);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+
+    window.__patternLab = {
+      version: 1, unit: 'u3-6', ready: true, isVideo,
+      info: () => ({
+        unit: 'u3-6', video: isVideo, safe: safePx,
+        modes: ['asanoha', 'seigaiha', 'ichimatsu'],
+        presets: PRESETS.slice(),
+        sliders: RANGE_TARGETS.slice(),
+        assemblyStages: [
+          { name: 'jigumi 地組', range: [0, 0.28] },
+          { name: 'mitsukude 三叉主骨', range: [0.24, 0.60] },
+          { name: 'tsukeko 斜削木片', range: [0.58, 0.96] }
+        ],
+        note: '無限鋪排圖案（非有限窗框）；本檔無 Math.random，seed() 僅記錄值、畫面恆確定'
+      }),
+      getState, frame, clickText, setRange, sweep, sweepAt,
+      setView, resetView: resetViewApi,
+      setSafe: (px) => { safePx = Math.max(0, Number(px) || 0); if (isVideo) fitView(); else render(); return safePx; },
+      seed: (n) => { const v = Math.round(Number(n)); if (Number.isNaN(v)) return false; seedValue = v; render(); return seedValue; },
+      preset,
+      setMode: (m) => {
+        if (!['asanoha', 'seigaiha', 'ichimatsu'].includes(m)) return false;
+        switchPatternMode(m);
+        if (isVideo) fitView(); else render();
+        return patternMode;
+      },
+      setAssembly, playAssembly,
+      totalSteps: () => 100,
+      step: (n) => setAssembly((Number(n) || 0) / 100),
+      seek: (p) => setAssembly(p),
+      setAnnotations: (on) => { showAnnotations = !!on; render(); return showAnnotations; },
+      clear: () => setAssembly(0),
+      undo: () => false
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      soundEngine.enabled = false;
+      showAnnotations = params.get('annot') === '1';
+      if (params.get('seed')) window.__patternLab.seed(Number(params.get('seed')));
+      const pr = params.get('preset');
+      if (pr) preset(pr, { progress: params.get('progress') ? Number(params.get('progress')) : undefined });
+      else if (params.get('mode')) window.__patternLab.setMode(params.get('mode'));
+      if (!pr && params.get('progress')) setAssembly(Number(params.get('progress')));
+      if (params.get('scale')) setView({ scale: Number(params.get('scale')) });
+      fitView();
+      if (params.get('scale')) setView({ scale: Number(params.get('scale')) });
+      render();
+    }
+  })();
 })();
 </script>
 </body>

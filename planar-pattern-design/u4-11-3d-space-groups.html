@@ -299,7 +299,13 @@
       }
       .hint-pill { display: none; }
     }
-  </style>
+  
+    /* ===== 影片模式(《圖案的數學》第12集新增):隱藏全部介面 ===== */
+    html.video-mode .hud-top,
+    html.video-mode .side-panel,
+    html.video-mode .hint-pill { display: none !important; }
+    html.video-mode #mainCanvas { cursor: none; }
+</style>
 </head>
 <body>
   <div id="app">
@@ -1241,6 +1247,110 @@
         requestAnimationFrame(loop);
       }
       requestAnimationFrame(loop);
+
+  // =========================================================================
+  // 影片模式與程式驅動 API（《圖案的數學》第12集《圖案為什麼看起來亂》，2026-12-28 新增，純增不改）
+  // ?video=1 隱藏全部介面、關音效；&safe=NN 底部字幕安全區（px，預設 90）：主體上移 safe/2。
+  // window.__patternLab 供 headless 逐格驅動。一般模式不經過此路徑。
+  // =========================================================================
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const isVideo = params.get('video') === '1';
+    let safePx = params.has('safe') ? Math.max(0, Number(params.get('safe')) || 0) : (isVideo ? 90 : 0);
+
+    function frame() {
+      render();
+      return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+    }
+    function clickText(text) {
+      const els = Array.from(document.querySelectorAll('button, a'));
+      const el = els.find((e) => e.textContent.trim() === text) || els.find((e) => e.textContent.includes(text));
+      if (!el) return false;
+      el.click();
+      render();
+      return true;
+    }
+    function setView(v = {}) {
+      viewport.resetting = false;
+      if (v.x !== undefined) viewport.x = viewport.targetX = Number(v.x);
+      if (v.y !== undefined) viewport.y = viewport.targetY = Number(v.y);
+      if (v.scale !== undefined) viewport.scale = viewport.targetScale = Math.min(12, Math.max(0.1, Number(v.scale)));
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+    function resetView() {
+      viewport.resetting = false;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      viewport.scale = viewport.targetScale = 1;
+      render();
+      return { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    }
+
+
+    function setAnnotations(on) {
+      if (showAnnotations !== !!on) document.getElementById('annotBtn').click();
+      render();
+      return showAnnotations;
+    }
+    function setShape(key) {
+      const b = document.querySelector(`button[data-shape="${key}"]`);
+      if (!b) return false;
+      b.click();
+      render();
+      return shapeKey;
+    }
+    function setArray(mode) {
+      const b = document.querySelector(`button[data-arr="${mode}"]`);
+      if (!b) return false;
+      b.click();
+      render();
+      return arrayMode;
+    }
+    function setExplode(pct) {
+      const sl = document.getElementById('explodeSlider');
+      sl.value = String(pct);
+      sl.dispatchEvent(new Event('input', { bubbles: true }));
+      render();
+      return explodeRatio;
+    }
+    function setSpin(on) {
+      if (autoSpin !== !!on) document.getElementById('spinBtn').click();
+      return autoSpin;
+    }
+    function setRot(x, y) {
+      if (x !== undefined) viewport.rotX = viewport.targetRotX = Number(x);
+      if (y !== undefined) viewport.rotY = viewport.targetRotY = Number(y);
+      viewport.resetting = false;
+      render();
+      return { rotX: viewport.rotX, rotY: viewport.rotY };
+    }
+    function getState() {
+      return { unit: 'u4-11', video: isVideo, safe: safePx, shape: shapeKey, array: arrayMode,
+        explode: explodeRatio, spin: autoSpin, annotations: showAnnotations,
+        spaceGroup: document.getElementById('statSpaceGroup').textContent,
+        rot: { x: viewport.rotX, y: viewport.rotY },
+        view: { x: viewport.x, y: viewport.y, scale: viewport.scale } };
+    }
+    window.__patternLab = {
+      version: 1, unit: 'u4-11', ready: true, isVideo,
+      info: () => ({ unit: 'u4-11', video: isVideo, safe: safePx, shapes: ['cube','kelvin','wp'] }),
+      getState, frame, clickText, setView, resetView, setAnnotations, setShape, setArray, setExplode, setSpin, setRot,
+      seed: (n) => Number(n) || 1
+    };
+
+    if (isVideo) {
+      document.documentElement.classList.add('video-mode');
+      if (typeof soundEngine !== 'undefined') soundEngine.enabled = false;
+      setSpin(false);
+      viewport.rotX = viewport.targetRotX = DEFAULT_ROT_X;
+      viewport.rotY = viewport.targetRotY = DEFAULT_ROT_Y;
+      viewport.x = viewport.targetX = 0;
+      viewport.y = viewport.targetY = -safePx / 2;
+      render();
+    }
+  })();
+
     })();
   </script>
 </body>
