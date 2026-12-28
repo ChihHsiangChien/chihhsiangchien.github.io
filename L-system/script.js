@@ -316,12 +316,20 @@ const resetBtn = document.getElementById("resetBtn");
 const generateBtn = document.getElementById("generateBtn");
 //const redrawBtn = document.getElementById("redrawBtn"); // New redraw button
 
+// ===== 範本名稱（選單顯示「編號. 名稱」；與影片模式程式碼分開，獨立區塊）=====
+const LSYS_NAMES = [
+    "方格碎形叢", "科赫曲線", "鏤空方框碎形", "碎形花環", "謝爾賓斯基地毯",
+    "謝爾賓斯基地毯（與第 5 組相同）", "扇形樹", "十字碎形框", "植物分枝", "叢生植物",
+    "細枝植物", "高斯帕曲線", "迷宮填充曲線", "方格填充曲線", "細密填充曲線",
+    "條紋填充曲線", "菱格迴圈曲線", "隨機植物", "訊號傳遞範例", "二元樹"
+];
+
 // 動態生成選項
 function populateSelect() {
     lSystems.forEach((system, index) => {
         const option = document.createElement("option");
         option.value = index;
-        option.textContent = `${index + 1}`;
+        option.textContent = `${index + 1}. ${LSYS_NAMES[index] || ""}`;
         lSystemSelect.appendChild(option);
     });
 }
