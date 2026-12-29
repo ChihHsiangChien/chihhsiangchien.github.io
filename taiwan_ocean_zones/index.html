@@ -1,0 +1,1995 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台灣海洋地理與生物 3D 互動模型</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 引入 OrbitControls 以便旋轉視角 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+            background-color: #0f172a;
+            color: white;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            position: relative;
+        }
+        #canvas-container canvas {
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            display: block;
+        }
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.5); border-radius: 3px; }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+        /* 3D 空間中的 HTML 標籤 */
+        .label-3d {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            transition: opacity 0.3s;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+            white-space: nowrap;
+            letter-spacing: 0.03em;
+        }
+        .label-gear {
+            transform: translate(-50%, -100%);
+        }
+        .label-gear::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            bottom: -7px;
+            width: 1px;
+            height: 7px;
+            background: rgba(251, 191, 36, 0.8);
+        }
+        .zone-btn.active {
+            background: rgba(56, 189, 248, 0.28);
+            border-color: #38bdf8;
+            color: #fff;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+        }
+        .view-icon { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; margin-right: 4px; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <!-- 3D 標籤容器 -->
+        <div id="labels-container" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+        <!-- 頂部標題 -->
+        <div class="absolute top-4 left-4 right-4 md:right-auto z-20 pointer-events-none">
+            <div class="glass-panel rounded-2xl p-4 shadow-2xl pointer-events-auto inline-block max-w-md">
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="bg-sky-500 text-xs font-bold px-2 py-0.5 rounded-full">跨科整合教材</span>
+                    <span class="text-sky-300 text-xs">地理 × 生物</span>
+                </div>
+                <h1 class="text-xl md:text-2xl font-bold tracking-wide text-white">台灣海洋空間立體模型</h1>
+                <p class="text-xs md:text-sm text-slate-300 mt-1">
+                    結合水平「主權距離（浬）」與垂直「生態深度（公尺）」，觀察漁業活動與生物棲息地的關聯。
+                </p>
+            </div>
+        </div>
+
+        <!-- 右側互動控制與資訊面板 -->
+        <div class="absolute bottom-4 left-4 right-4 md:left-auto md:top-4 md:bottom-auto md:w-80 z-20 flex flex-col gap-3 max-h-[45vh] md:max-h-[90vh]">
+
+            <!-- 視角快速切換 -->
+            <div class="glass-panel rounded-2xl p-3 shadow-xl flex gap-2 justify-between">
+                <button onclick="setCameraView('overview')" class="flex-1 bg-slate-800/80 hover:bg-sky-600/50 border border-slate-600 rounded-xl py-1.5 text-xs font-medium transition cursor-pointer">
+                    <svg class="view-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5 14 5v6L8 14.5 2 11V5z"/><path d="M2 5l6 3.5L14 5M8 8.5v6"/></svg>立體全覽
+                </button>
+                <button onclick="setCameraView('geo')" class="flex-1 bg-slate-800/80 hover:bg-sky-600/50 border border-slate-600 rounded-xl py-1.5 text-xs font-medium transition cursor-pointer">
+                    <svg class="view-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M6 2v12M10 2v12"/></svg>地理俯視
+                </button>
+                <button onclick="setCameraView('bio')" class="flex-1 bg-slate-800/80 hover:bg-sky-600/50 border border-slate-600 rounded-xl py-1.5 text-xs font-medium transition cursor-pointer">
+                    <svg class="view-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h12M2 8h12M2 12h12"/></svg>生物側視
+                </button>
+            </div>
+
+            <!-- 比例尺與台灣東西部地形切換 -->
+            <div class="glass-panel rounded-2xl p-3 shadow-xl flex flex-col gap-2">
+                <div class="flex gap-1.5 items-center">
+                    <span class="text-[11px] text-slate-400 font-medium w-14 shrink-0">比例尺</span>
+                    <button id="btn-scale-edu" onclick="setScaleMode('edu')" class="zone-btn active flex-1 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">教學示意</button>
+                    <button id="btn-scale-real" onclick="setScaleMode('real')" class="zone-btn flex-1 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">真實比例 (壓扁)</button>
+                </div>
+                <div class="flex gap-1.5 items-center">
+                    <span class="text-[11px] text-slate-400 font-medium w-14 shrink-0">海域比較</span>
+                    <button id="btn-region-east" onclick="setRegionMode('east')" class="zone-btn active flex-1 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">東部太平洋 (深)</button>
+                    <button id="btn-region-west" onclick="setRegionMode('west')" class="zone-btn flex-1 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">西部海峽 (淺)</button>
+                </div>
+                <div id="scale-warning" class="hidden text-[11px] text-amber-300 bg-amber-950/60 border border-amber-500/40 rounded-lg px-2 py-1 leading-snug">
+                    注意：真實世界水平寬度(370km)是深度(4km)的近 100 倍！透光區(200m)已薄到幾乎看不見。
+                </div>
+            </div>
+
+            <!-- 概念篩選與詳情卡片 -->
+            <div class="glass-panel rounded-2xl p-4 shadow-xl overflow-y-auto">
+                <h2 class="text-sm font-bold text-sky-300 mb-2 flex items-center justify-between">
+                    <span>點選分區查看詳情</span>
+                    <span class="text-[10px] text-slate-400 font-normal">可拖曳旋轉模型</span>
+                </h2>
+
+                <div class="mb-3">
+                    <div class="text-[11px] text-slate-400 mb-1.5 font-medium">水平分區（地理：離岸距離）</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="selectInfo('territorial')" id="btn-territorial" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">領海 (12浬)</button>
+                        <button onclick="selectInfo('contiguous')" id="btn-contiguous" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">鄰接區 (24浬)</button>
+                        <button onclick="selectInfo('eez')" id="btn-eez" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">經濟海域 (200浬)</button>
+                        <button onclick="selectInfo('highseas')" id="btn-highseas" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">公海</button>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-[11px] text-slate-400 mb-1.5 font-medium">垂直分區（生物：陽光透射）</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="selectInfo('euphotic')" id="btn-euphotic" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">透光區 (0-200m)</button>
+                        <button onclick="selectInfo('disphotic')" id="btn-disphotic" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">弱光區 (200-1000m)</button>
+                        <button onclick="selectInfo('aphotic')" id="btn-aphotic" class="zone-btn info-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">無光區/深海 (&gt;1000m)</button>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-[11px] text-slate-400 mb-1.5 font-medium">漁業視覺互動（顯示 3D 漁具與構造標示）</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="selectFishery('setnet')" id="btn-fish-setnet" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">定置網</button>
+                        <button onclick="selectFishery('trawl')" id="btn-fish-trawl" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">拖網</button>
+                        <button onclick="selectFishery('longline')" id="btn-fish-longline" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">延繩釣</button>
+                        <button onclick="selectFishery('squid')" id="btn-fish-squid" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">遠洋魷釣</button>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-[11px] text-slate-400 mb-1.5 font-medium">海洋生態系（顯示 3D 棲地與食物網）</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="selectEcosystem('coral')" id="btn-eco-coral" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">珊瑚礁</button>
+                        <button onclick="selectEcosystem('estuary')" id="btn-eco-estuary" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">河口紅樹林</button>
+                        <button onclick="selectEcosystem('pelagic')" id="btn-eco-pelagic" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">大洋表層</button>
+                        <button onclick="selectEcosystem('deepsea')" id="btn-eco-deepsea" class="zone-btn px-2.5 py-1 rounded-lg text-xs border border-slate-600 bg-slate-800/60 hover:bg-slate-700 transition cursor-pointer">深海熱泉</button>
+                    </div>
+                </div>
+
+                <!-- 動態資訊顯示區 -->
+                <div id="info-card" class="bg-slate-900/80 border border-slate-700 rounded-xl p-3 mt-2">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span id="info-badge" class="w-3 h-3 rounded-full bg-sky-400 inline-block"></span>
+                        <h3 id="info-title" class="font-bold text-base text-white">歡迎探索海洋立體模型</h3>
+                    </div>
+                    <p id="info-subtitle" class="text-xs text-sky-300 mb-2">地理水平 × 生物垂直的跨科視角</p>
+                    <p id="info-desc" class="text-xs text-slate-300 leading-relaxed mb-2">
+                        我們常以為「近海」和「淺海」是一樣的意思，其實不然！台灣東部（如花蓮外海）可能距離海岸不到幾公里（領海內），海底就驟降到數千公尺的「深海（無光區）」。點選上方按鈕來了解各區的法律規範、漁業類型與生態特色！
+                    </p>
+                    <div class="border-t border-slate-700/80 pt-2 mt-2 grid grid-cols-1 gap-1.5 text-xs">
+                        <div><span class="text-amber-400 font-semibold">對應漁業：</span><span id="info-fishery" class="text-slate-200">沿岸 / 近海 / 遠洋漁業</span></div>
+                        <div><span class="text-emerald-400 font-semibold">代表生物：</span><span id="info-bio" class="text-slate-200">珊瑚、鮪魚、發光魚類等</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 資料庫：地理與生物分區詳細說明 ---
+        const zoneData = {
+            territorial: {
+                title: "領海 (Territorial Sea)",
+                subtitle: "地理水平分區 | 領海基線向外 12 浬",
+                color: "#38bdf8",
+                desc: "國家擁有完全主權的海域（包含海面、水體、海床及上空）。外國船隻僅享有「無害通過權」，不得在此捕魚或進行軍事活動。",
+                fishery: "沿岸漁業（定置網、小型膠筏、刺網）、養殖漁業（蚵棚、箱網）",
+                bio: "沿岸珊瑚礁魚類、彈塗魚、牡蠣、海藻（多位於大陸棚透光區）"
+            },
+            contiguous: {
+                title: "鄰接區 (Contiguous Zone)",
+                subtitle: "地理水平分區 | 領海基線向外 12～24 浬",
+                color: "#818cf8",
+                desc: "屬於海關、財政、移民及衛生等執法管制區。政府可在此處取締走私、非法入境或違反環保法規的船隻。",
+                fishery: "沿岸與近海漁業交界處（拖網、曳繩釣、小型延繩釣）",
+                bio: "迴游性魚類（鬼頭刀、飛魚）、鯖魚、白帶魚"
+            },
+            eez: {
+                title: "專屬經濟海域 (EEZ)",
+                subtitle: "地理水平分區 | 領海基線向外 200 浬",
+                color: "#34d399",
+                desc: "沿海國享有探索、開發、保育與管理海洋資源（魚類、石油、天然氣）的「主權權利」。他國船隻可自由航行，但未經許可不得捕魚或開採資源。",
+                fishery: "近海漁業（台灣周邊海域作業，當天或數日內往返，如捕捉黑鮪魚、鎖管）",
+                bio: "表層迴游生物（鮪魚、旗魚、鯊魚）以及下方深海區生物"
+            },
+            highseas: {
+                title: "公海 (High Seas)",
+                subtitle: "地理水平分區 | 超過 200 浬以外的海域",
+                color: "#94a3b8",
+                desc: "不屬於任何國家的主權範圍，所有國家皆享有航行、捕魚、鋪設海底電纜與科學研究的自由，但也須共同遵守國際保育公約（如禁止過度捕撈）。",
+                fishery: "遠洋漁業（大型漁船，配備冷凍設備，出海數月甚至數年，如魷釣船、大型圍網）",
+                bio: "大型迴游鯨豚、大洋性鯊魚、遠洋魷魚，以及極深海生物"
+            },
+            euphotic: {
+                title: "透光區 (Euphotic Zone)",
+                subtitle: "生物垂直分區 | 水深 0～200 公尺",
+                color: "#22d3ee",
+                desc: "陽光充足，浮游植物與大型藻類能順利進行「光合作用」，是海洋中最主要的生產者聚集地，也是人類 90% 以上漁獲的來源。",
+                fishery: "表層與中上層漁業（圍網、扒網、一支釣、定置網）",
+                bio: "浮游植物、珊瑚、海龜、鯖魚、鮪魚、鬼頭刀、鯨魚"
+            },
+            disphotic: {
+                title: "弱光區 / 暮光區 (Disphotic Zone)",
+                subtitle: "生物垂直分區 | 水深 200～1000 公尺",
+                color: "#3b82f6",
+                desc: "僅有微弱的藍光能穿透至此，無法進行光合作用，因此沒有綠色植物。許多生物會在夜晚游到表層覓食，白天再退回此處躲避天敵。",
+                fishery: "中深層拖網、延繩釣",
+                bio: "燈籠魚、大王魷魚、帶魚、水母、櫻花蝦（台灣東港特產！）"
+            },
+            aphotic: {
+                title: "無光區 / 深海區 (Aphotic Zone)",
+                subtitle: "生物垂直分區 | 水深 1000 公尺以上",
+                color: "#1e3a8a",
+                desc: "完全沒有陽光、水溫極低（約 2~4°C）、水壓極大。生物多靠上方掉落的有機碎屑（海洋雪）或海底熱泉的化學合成作用維生，演化出奇特外型與發光器官。",
+                fishery: "極少數深海拖網（如捕撈深海蝦、油魚，生態恢復極慢，應避免過度捕撈）",
+                bio: "鮟鱇魚、巨口魚、管蟲（海底熱泉）、深海盲蝦、鯨落分解者"
+            }
+        };
+
+        // --- Three.js 場景設定 ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x060b16);
+        scene.fog = new THREE.FogExp2(0x060b16, 0.0065);
+
+        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(-18, 22, 46);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 + 0.35; // 允許稍微從下方看深海
+        controls.minDistance = 6;
+        controls.maxDistance = 120;
+        controls.target.set(8, -4, 0);
+
+        renderer.domElement.addEventListener('dblclick', e => e.preventDefault());
+
+        // 燈光設定
+        const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.55);
+        scene.add(ambientLight);
+
+        const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 0.7);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
+        dirLight.position.set(-18, 40, 28);
+        scene.add(dirLight);
+
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.6);
+        rimLight.position.set(35, 10, -25);
+        scene.add(rimLight);
+
+        const underwaterLight = new THREE.PointLight(0x22d3ee, 1.4, 70);
+        underwaterLight.position.set(10, -2.5, 12);
+        scene.add(underwaterLight);
+
+        // --- 尺寸常數 (非等比例縮放，便於教學理解) ---
+        // X軸：離岸距離 (-20 到 -10 是台灣本島陸地，-10 是海岸線/領海基線)
+        // Y軸：深度 (0 是海平面，-3.5 是透光區底，-9.5 是弱光區底，-16.5 是深海海床)
+        // Z軸：南北寬度
+        const Z_WIDTH = 26;
+        const Z_HALF = Z_WIDTH / 2;
+
+        const X_LAND_START = -20;
+        const X_COAST = -10;       // 領海基線 (0 浬)
+        const X_TERR = -2;         // 領海 (12 浬)
+        const X_CONT = 4;          // 鄰接區 (24 浬)
+        const X_EEZ = 18;          // 經濟海域 (200 浬)
+        const X_HIGH = 30;         // 公海結束處
+
+        const Y_SURFACE = 0;
+        const Y_EUPHOTIC = -3.5;   // 透光區 (0-200m)
+        const Y_DISPHOTIC = -9.5;  // 弱光區 (200-1000m)
+        const Y_ABYSS = -16.5;     // 無光區海床 (>1000m)
+
+        // 海床剖面（與下方地形 Shape 一致，供漁具貼合海底使用）
+        const seabedProfiles = {
+            east: [[X_COAST, 0.2], [-4, -1.8], [1, -2.5], [6, -12.5], [10, Y_ABYSS], [X_HIGH, Y_ABYSS]],
+            west: [[X_COAST, 0.2], [0, -1.3], [15, -1.8], [X_HIGH, -1.5]]
+        };
+        function seabedY(region, x) {
+            const p = seabedProfiles[region];
+            if (x <= p[0][0]) return p[0][1];
+            for (let i = 1; i < p.length; i++) {
+                if (x <= p[i][0]) {
+                    const t = (x - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+                    return p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t;
+                }
+            }
+            return p[p.length - 1][1];
+        }
+
+        // ============================================================
+        // 共用材質、貼圖與幾何工具
+        // ============================================================
+        const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+        const clamp = THREE.MathUtils.clamp;
+
+        function stdMat(color, rough = 0.6, metal = 0.05, extra = {}) {
+            return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal }, extra));
+        }
+
+        const M = {
+            white: stdMat(0xf8fafc, 0.35),
+            glass: stdMat(0x0b1220, 0.12, 0.7, { emissive: 0x1e3a5f, emissiveIntensity: 0.4 }),
+            dark: stdMat(0x1f2937, 0.6, 0.3),
+            mast: stdMat(0xcbd5e1, 0.35, 0.6),
+            antifoul: stdMat(0x991b1b, 0.7, 0.05, { side: THREE.DoubleSide }),
+            boot: stdMat(0xf1f5f9, 0.4, 0.05, { side: THREE.DoubleSide }),
+            orange: stdMat(0xf97316, 0.45),
+            yellow: stdMat(0xfacc15, 0.45),
+            red: stdMat(0xdc2626, 0.5),
+            rust: stdMat(0xc2410c, 0.55, 0.45),
+            steel: stdMat(0x94a3b8, 0.3, 0.75),
+            pvc: stdMat(0xe5e7eb, 0.45),
+            tarp: stdMat(0x2563eb, 0.7, 0, { side: THREE.DoubleSide }),
+            wood: stdMat(0xa47148, 0.85),
+            netGreen: stdMat(0x15803d, 0.9),
+            ropeBlue: stdMat(0x0ea5e9, 0.8),
+            anchor: stdMat(0x374151, 0.8, 0.4),
+            flag: stdMat(0xef4444, 0.8, 0, { side: THREE.DoubleSide }),
+            lampOn: new THREE.MeshBasicMaterial({ color: 0xfffbe6 }),
+            navRed: new THREE.MeshBasicMaterial({ color: 0xf87171 }),
+            navGreen: new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
+            navWhite: new THREE.MeshBasicMaterial({ color: 0xfef9c3 }),
+            jigPink: stdMat(0xf472b6, 0.4, 0, { emissive: 0xdb2777, emissiveIntensity: 0.8 }),
+            jigGreen: stdMat(0x4ade80, 0.4, 0, { emissive: 0x16a34a, emissiveIntensity: 0.8 })
+        };
+
+        // 漁網網目貼圖（菱形網目 + 網結）
+        function makeNetTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d');
+            g.clearRect(0, 0, 64, 64);
+            g.strokeStyle = 'rgba(255,255,255,1)';
+            g.lineWidth = 3;
+            g.beginPath();
+            g.moveTo(0, 0); g.lineTo(64, 64);
+            g.moveTo(64, 0); g.lineTo(0, 64);
+            g.stroke();
+            g.fillStyle = '#ffffff';
+            [[0, 0], [64, 0], [0, 64], [64, 64], [32, 32]].forEach(([x, y]) => {
+                g.beginPath(); g.arc(x, y, 3.2, 0, Math.PI * 2); g.fill();
+            });
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            return t;
+        }
+        const baseNetTexture = makeNetTexture();
+
+        function netMaterial(color, rx, ry, opacity = 0.9) {
+            const tex = baseNetTexture.clone();
+            tex.needsUpdate = true;
+            tex.repeat.set(rx, ry);
+            return new THREE.MeshBasicMaterial({
+                color, map: tex, transparent: true, opacity,
+                side: THREE.DoubleSide, depthWrite: false
+            });
+        }
+
+        // 柔和光暈貼圖（燈泡光暈、粒子）
+        function makeGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d');
+            const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+            grd.addColorStop(0, 'rgba(255,255,255,1)');
+            grd.addColorStop(0.25, 'rgba(255,255,255,0.65)');
+            grd.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = grd;
+            g.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+        const glowTex = makeGlowTexture();
+
+        // 集魚燈光束漸層貼圖（上亮下暗）
+        function makeBeamTexture() {
+            const c = document.createElement('canvas');
+            c.width = 4; c.height = 128;
+            const g = c.getContext('2d');
+            const grd = g.createLinearGradient(0, 0, 0, 128);
+            grd.addColorStop(0, 'rgba(255,255,255,1)');
+            grd.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+            grd.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = grd;
+            g.fillRect(0, 0, 4, 128);
+            return new THREE.CanvasTexture(c);
+        }
+        const beamTex = makeBeamTexture();
+
+        const ropeMatCache = {};
+        function ropeMat(color) {
+            if (!ropeMatCache[color]) ropeMatCache[color] = stdMat(color, 0.85);
+            return ropeMatCache[color];
+        }
+        function makeRope(points, radius, color, segs) {
+            const curve = new THREE.CatmullRomCurve3(points);
+            const geo = new THREE.TubeGeometry(curve, segs || Math.max(4, points.length * 4), radius, 5, false);
+            return new THREE.Mesh(geo, ropeMat(color));
+        }
+        function setRopeGeometry(mesh, points, radius) {
+            if (mesh.geometry) mesh.geometry.dispose();
+            mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, radius, 4, false);
+        }
+        // 兩點間下垂的繩索點列（拋物線近似懸鏈線）
+        function sagPoints(a, b, sag, n = 10) {
+            const pts = [];
+            for (let i = 0; i <= n; i++) {
+                const t = i / n;
+                const p = a.clone().lerp(b, t);
+                p.y -= sag * 4 * t * (1 - t);
+                pts.push(p);
+            }
+            return pts;
+        }
+        function addBox(parent, w, h, d, mat, x, y, z) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            m.position.set(x, y, z);
+            parent.add(m);
+            return m;
+        }
+        function addCyl(parent, rt, rb, h, mat, x, y, z, axis, seg = 12) {
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+            if (axis === 'z') m.rotation.x = Math.PI / 2;
+            if (axis === 'x') m.rotation.z = Math.PI / 2;
+            m.position.set(x, y, z);
+            parent.add(m);
+            return m;
+        }
+        function addSphere(parent, r, mat, x, y, z, seg = 10) {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.max(6, seg - 2)), mat);
+            m.position.set(x, y, z);
+            parent.add(m);
+            return m;
+        }
+        function addStrut(parent, a, b, r, mat) {
+            const len = a.distanceTo(b);
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
+            m.position.copy(a).add(b).multiplyScalar(0.5);
+            m.quaternion.setFromUnitVectors(V3(0, 1, 0), b.clone().sub(a).normalize());
+            parent.add(m);
+            return m;
+        }
+        // 將物件局部座標轉為 oceanWorld 局部座標（漁具群組所在座標系）
+        function toOcean(obj, localPt) {
+            return oceanWorld.worldToLocal(obj.localToWorld(localPt.clone()));
+        }
+
+        // ============================================================
+        // 船殼產生器：甲板輪廓擠出後，依高度收窄成 V 形底，船艏上揚並前傾
+        // ============================================================
+        function hullShape(L, B) {
+            const s = new THREE.Shape();
+            const hb = B / 2;
+            s.moveTo(-L / 2, -hb * 0.8);
+            s.quadraticCurveTo(-L / 2, -hb, -L * 0.32, -hb);
+            s.lineTo(L * 0.08, -hb);
+            s.quadraticCurveTo(L * 0.38, -hb, L / 2, 0);
+            s.quadraticCurveTo(L * 0.38, hb, L * 0.08, hb);
+            s.lineTo(-L * 0.32, hb);
+            s.quadraticCurveTo(-L / 2, hb, -L / 2, hb * 0.8);
+            s.closePath();
+            return s;
+        }
+        function hullPoint(sx, sy, sz, L, H, sheer) {
+            const t = clamp(sz / H, 0, 1);
+            const bowT = Math.max(0, sx / (L / 2));
+            const w = 0.36 + 0.64 * Math.pow(t, 0.5);                       // 底部收窄
+            const y = sz + sheer * bowT * bowT * t                          // 舷弧：船艏上揚
+                + 0.3 * H * Math.pow(bowT, 2.5) * (1 - t);                  // 船艏底部上收
+            const x = sx - 0.1 * L * (1 - t) * Math.pow(bowT, 1.5);         // 艏柱前傾
+            return [x, y, -sy * w];
+        }
+        function hullSectionGeometry(shape, L, H, z0, z1, sheer) {
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false, steps: 3, curveSegments: 10 });
+            const pos = geo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const p = hullPoint(pos.getX(i), pos.getY(i), pos.getZ(i) + z0, L, H, sheer);
+                pos.setXYZ(i, p[0], p[1], p[2]);
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+        function buildHull(parent, o) {
+            const { L, B, H, color, deckColor = 0x9ca3af, sheer = 0.15, rail = true } = o;
+            const shape = hullShape(L, B);
+            const hullMat = stdMat(color, 0.4, 0.15, { side: THREE.DoubleSide });
+            const deckMat = stdMat(deckColor, 0.85, 0.05, { side: THREE.DoubleSide });
+            const off = -0.4 * H; // 吃水線落在群組原點
+            [[0, 0.36 * H, M.antifoul], [0.36 * H, 0.44 * H, M.boot], [0.44 * H, H, [deckMat, hullMat]]].forEach(([z0, z1, mat]) => {
+                const m = new THREE.Mesh(hullSectionGeometry(shape, L, H, z0, z1, sheer), mat);
+                m.position.y = off;
+                parent.add(m);
+            });
+            const deckAt = x => off + H + sheer * Math.pow(Math.max(0, x / (L / 2)), 2);
+            const halfWidthAt = x => {
+                const hb = B / 2;
+                if (x > L * 0.08) { const u = (x - L * 0.08) / (L * 0.42); return hb * Math.max(0, 1 - u * u); }
+                if (x < -L * 0.32) { const u = (-L * 0.32 - x) / (L * 0.18); return hb * (1 - 0.2 * u * u); }
+                return hb;
+            };
+            if (rail) {
+                const pts = [];
+                shape.getPoints(6).forEach(p => {
+                    const q = hullPoint(p.x, p.y, H, L, H, sheer);
+                    const v = V3(q[0], q[1] + off + 0.07, q[2]);
+                    if (!pts.length || pts[pts.length - 1].distanceTo(v) > 0.02) pts.push(v);
+                });
+                if (pts[0].distanceTo(pts[pts.length - 1]) < 0.02) pts.pop();
+                const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+                parent.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.012, 4, true), M.white));
+                // 欄杆立柱
+                for (let i = 0; i < pts.length; i += 2) {
+                    addStrut(parent, V3(pts[i].x, pts[i].y - 0.07, pts[i].z), pts[i], 0.008, M.white);
+                }
+            }
+            return { deckAt, halfWidthAt };
+        }
+
+        // 駕駛艙（白色艙體 + 深色環窗 + 頂蓋）
+        function addWheelhouse(parent, x, y, w, h, d, roofColor) {
+            addBox(parent, w, h, d, M.white, x, y + h / 2, 0);
+            addBox(parent, w + 0.012, h * 0.3, d + 0.012, M.glass, x, y + h * 0.7, 0);
+            addBox(parent, w + 0.07, 0.035, d + 0.07, stdMat(roofColor, 0.5), x, y + h + 0.017, 0);
+            return y + h + 0.035;
+        }
+
+        // ============================================================
+        // 四種漁船模型
+        // ============================================================
+        // (1) 沿岸膠筏：台灣特有，以多根 PVC 管並排綁成的筏，船艏上翹，船尾掛舷外機
+        function createRaft() {
+            const g = new THREE.Group();
+            const n = 7, spacing = 0.13;
+            const capGeo = new THREE.SphereGeometry(0.065, 8, 6);
+            for (let i = 0; i < n; i++) {
+                const z = (i - (n - 1) / 2) * spacing;
+                const curve = new THREE.CatmullRomCurve3([V3(-1.0, 0, z), V3(0.45, 0, z), V3(0.85, 0.07, z * 0.92), V3(1.1, 0.28, z * 0.78)]);
+                g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.065, 8, false), M.pvc));
+                const c1 = new THREE.Mesh(capGeo, M.pvc); c1.position.set(-1.0, 0, z); g.add(c1);
+                const c2 = new THREE.Mesh(capGeo, M.pvc); c2.position.set(1.1, 0.28, z * 0.78); g.add(c2);
+            }
+            // 橫向固定桿與甲板
+            [-0.85, -0.3, 0.25, 0.7].forEach(x => addBox(g, 0.05, 0.04, n * spacing + 0.06, M.wood, x, 0.075, 0));
+            addBox(g, 1.15, 0.022, n * spacing - 0.04, M.wood, -0.3, 0.09, 0);
+            // 遮陽棚
+            [[-0.8, -0.32], [-0.8, 0.32], [-0.25, -0.32], [-0.25, 0.32]].forEach(([x, z]) => addCyl(g, 0.012, 0.012, 0.5, M.steel, x, 0.34, z, null, 6));
+            const roof = addBox(g, 0.7, 0.02, 0.82, M.tarp, -0.52, 0.6, 0);
+            roof.rotation.z = 0.06;
+            // 舷外機
+            addBox(g, 0.16, 0.2, 0.13, M.dark, -1.1, 0.22, 0);
+            addCyl(g, 0.02, 0.02, 0.4, M.dark, -1.12, -0.02, 0, null, 6);
+            addBox(g, 0.12, 0.05, 0.14, M.steel, -1.05, 0.3, 0);
+            // 漁獲籃與浮球
+            addBox(g, 0.18, 0.12, 0.16, M.orange, 0.15, 0.16, 0.18);
+            addBox(g, 0.18, 0.12, 0.16, stdMat(0x0284c7, 0.6), 0.15, 0.16, -0.16);
+            addSphere(g, 0.06, M.orange, 0.5, 0.16, 0.05);
+            return g;
+        }
+
+        // (2) 拖網漁船：駕駛艙在前，後甲板有絞機、網捲與 A 型吊架
+        function createTrawler(color) {
+            const g = new THREE.Group();
+            const L = 2.4, B = 0.8, H = 0.5;
+            const hull = buildHull(g, { L, B, H, color, deckColor: 0x8b7355, sheer: 0.16 });
+            const d = hull.deckAt;
+            const wx = 0.32, wy = d(wx);
+            const roofY = addWheelhouse(g, wx, wy, 0.6, 0.36, 0.56, color);
+            // 桅杆、橫桁、雷達、航行燈
+            addCyl(g, 0.016, 0.022, 0.75, M.mast, wx - 0.1, roofY + 0.37, 0, null, 6);
+            addBox(g, 0.025, 0.025, 0.5, M.mast, wx - 0.1, roofY + 0.55, 0);
+            const radar = addBox(g, 0.035, 0.025, 0.3, M.dark, wx + 0.12, roofY + 0.06, 0);
+            addSphere(g, 0.035, M.navWhite, wx - 0.1, roofY + 0.77, 0, 8);
+            addSphere(g, 0.025, M.navRed, wx - 0.1, roofY + 0.55, 0.25, 6);
+            addSphere(g, 0.025, M.navGreen, wx - 0.1, roofY + 0.55, -0.25, 6);
+            // 煙囪
+            addCyl(g, 0.05, 0.06, 0.34, M.dark, wx - 0.4, wy + 0.17, 0);
+            addCyl(g, 0.062, 0.062, 0.05, stdMat(color, 0.5), wx - 0.4, wy + 0.26, 0);
+            // 絞機（雙捲筒）
+            const winchX = -0.25, winchY = d(winchX);
+            addBox(g, 0.2, 0.08, 0.5, M.dark, winchX, winchY + 0.04, 0);
+            [-0.14, 0.14].forEach(z => addCyl(g, 0.085, 0.085, 0.16, M.red, winchX, winchY + 0.15, z, 'z'));
+            // 網捲（網具收捲筒）
+            const drumX = -0.7, drumY = d(drumX) + 0.17;
+            addCyl(g, 0.13, 0.13, 0.48, M.netGreen, drumX, drumY, 0, 'z');
+            [-0.25, 0.25].forEach(z => addCyl(g, 0.17, 0.17, 0.02, M.steel, drumX, drumY, z, 'z'));
+            [-0.25, 0.25].forEach(z => addBox(g, 0.05, 0.17, 0.02, M.steel, drumX, drumY - 0.085, z));
+            // A 型吊架
+            const gx = -1.05, gy = d(gx);
+            const topY = gy + 0.72;
+            [-1, 1].forEach(s => addStrut(g, V3(gx + 0.08, gy, s * 0.3), V3(gx - 0.08, topY, s * 0.3), 0.025, M.orange));
+            addStrut(g, V3(gx - 0.08, topY, -0.33), V3(gx - 0.08, topY, 0.33), 0.028, M.orange);
+            [-1, 1].forEach(s => addCyl(g, 0.045, 0.045, 0.03, M.steel, gx - 0.1, topY - 0.05, s * 0.28, 'z'));
+            g.userData.towPoints = [V3(gx - 0.1, topY - 0.08, -0.28), V3(gx - 0.1, topY - 0.08, 0.28)];
+            g.userData.spinners = [radar];
+            return g;
+        }
+
+        // (3) 鮪延繩釣船：前置駕駛台、中段幹繩捲揚機、船尾堆放浮球與旗標
+        function createLongliner(color) {
+            const g = new THREE.Group();
+            const L = 2.8, B = 0.85, H = 0.55;
+            const hull = buildHull(g, { L, B, H, color, deckColor: 0x9ca3af, sheer: 0.18 });
+            const d = hull.deckAt;
+            const wx = 0.5, wy = d(wx);
+            addBox(g, 0.75, 0.28, 0.64, M.white, wx, wy + 0.14, 0);
+            addBox(g, 0.76, 0.06, 0.65, M.glass, wx, wy + 0.2, 0);
+            const roofY = addWheelhouse(g, wx + 0.04, wy + 0.28, 0.52, 0.26, 0.56, 0x1e3a8a);
+            // 桅杆與天線
+            addCyl(g, 0.016, 0.02, 0.6, M.mast, wx - 0.05, roofY + 0.3, 0, null, 6);
+            const radar = addBox(g, 0.035, 0.025, 0.32, M.dark, wx - 0.05, roofY + 0.42, 0);
+            addCyl(g, 0.006, 0.006, 0.4, M.mast, wx + 0.15, roofY + 0.2, 0.18, null, 4);
+            addCyl(g, 0.006, 0.006, 0.4, M.mast, wx + 0.15, roofY + 0.2, -0.18, null, 4);
+            addSphere(g, 0.032, M.navWhite, wx - 0.05, roofY + 0.62, 0, 8);
+            // 前桅
+            const fx = 1.0;
+            addCyl(g, 0.014, 0.018, 0.55, M.mast, fx, d(fx) + 0.27, 0, null, 6);
+            addSphere(g, 0.028, M.navWhite, fx, d(fx) + 0.56, 0, 8);
+            // 幹繩捲揚機（大型捲筒）
+            const rx = -0.2, ry = d(rx) + 0.24;
+            addCyl(g, 0.19, 0.19, 0.4, M.ropeBlue, rx, ry, 0, 'z', 16);
+            [-0.21, 0.21].forEach(z => addCyl(g, 0.23, 0.23, 0.02, M.steel, rx, ry, z, 'z', 16));
+            [-0.21, 0.21].forEach(z => addBox(g, 0.06, 0.24, 0.02, M.steel, rx, ry - 0.12, z));
+            // 船尾浮球堆
+            const bx = -0.88, by = d(bx);
+            for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) addSphere(g, 0.07, M.orange, bx + i * 0.14 - 0.14, by + 0.07, j * 0.15 - 0.075);
+            [[-0.08, 0.12], [0.07, 0.17], [0.15, -0.12]].forEach(([dx, dz], i) => {
+                const px = bx + dx, pz = dz;
+                addStrut(g, V3(px, by + 0.1, pz), V3(px - 0.05, by + 0.62, pz), 0.008, M.mast);
+                const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.1), i === 1 ? M.yellow : M.flag);
+                flag.position.set(px - 0.05 - 0.08, by + 0.56, pz);
+                g.add(flag);
+            });
+            // 放繩機
+            addBox(g, 0.14, 0.12, 0.18, M.dark, -1.24, d(-1.24) + 0.06, 0);
+            g.userData.sternPoint = V3(-1.38, d(-1.38) + 0.06, 0);
+            g.userData.spinners = [radar];
+            return g;
+        }
+
+        // (4) 遠洋魷釣船：船艛在後，甲板上方懸掛整排集魚燈，兩舷排列自動魷釣機
+        const SQUID_MX = [-0.5, -0.25, 0, 0.25, 0.5, 0.75, 1.0, 1.22];
+        function createSquidJigger(color) {
+            const g = new THREE.Group();
+            const L = 3.4, B = 0.95, H = 0.6;
+            const hull = buildHull(g, { L, B, H, color, deckColor: 0x94a3b8, sheer: 0.15 });
+            const d = hull.deckAt;
+            // 船艛
+            const sx = -1.05, sy = d(sx);
+            addBox(g, 0.8, 0.32, 0.82, M.white, sx, sy + 0.16, 0);
+            addBox(g, 0.81, 0.06, 0.83, M.glass, sx, sy + 0.22, 0);
+            const roofY = addWheelhouse(g, sx + 0.05, sy + 0.32, 0.55, 0.28, 0.72, 0x0f172a);
+            addCyl(g, 0.07, 0.08, 0.4, stdMat(color, 0.5), sx - 0.3, sy + 0.52, 0);
+            addCyl(g, 0.082, 0.082, 0.06, M.dark, sx - 0.3, sy + 0.71, 0);
+            addCyl(g, 0.016, 0.02, 0.6, M.mast, sx + 0.05, roofY + 0.3, 0, null, 6);
+            const radar = addBox(g, 0.035, 0.025, 0.36, M.dark, sx + 0.05, roofY + 0.42, 0);
+            addSphere(g, 0.032, M.navWhite, sx + 0.05, roofY + 0.62, 0, 8);
+            // 集魚燈支架與燈串
+            const lampTop = d(-0.55) + 0.95;
+            [-0.58, 0.35, 1.25].forEach(x => {
+                addCyl(g, 0.02, 0.025, lampTop - d(x), M.steel, x, (lampTop + d(x)) / 2, 0, null, 6);
+                addBox(g, 0.03, 0.03, 0.56, M.steel, x, lampTop, 0);
+            });
+            const halos = [];
+            const haloMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xfff3b0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+            [-0.24, 0.24].forEach(z => {
+                addStrut(g, V3(-0.6, lampTop, z), V3(1.27, lampTop, z), 0.007, M.dark);
+                for (let x = -0.5; x <= 1.2; x += 0.113) {
+                    addCyl(g, 0.006, 0.006, 0.06, M.dark, x, lampTop - 0.03, z, null, 4);
+                    addSphere(g, 0.032, M.lampOn, x, lampTop - 0.075, z, 8);
+                    const halo = new THREE.Sprite(haloMat);
+                    halo.position.set(x, lampTop - 0.075, z);
+                    halo.scale.setScalar(0.22);
+                    g.add(halo);
+                    halos.push(halo);
+                }
+            });
+            // 自動魷釣機（兩舷）與外伸釣臂
+            const armOut = B / 2 + 0.3;
+            const jigTips = [];
+            [-1, 1].forEach(s => {
+                SQUID_MX.forEach(mx => {
+                    const hw = hull.halfWidthAt(mx) - 0.06;
+                    const my = d(mx);
+                    addBox(g, 0.1, 0.13, 0.09, M.steel, mx, my + 0.065, s * hw);
+                    addCyl(g, 0.03, 0.03, 0.1, M.dark, mx, my + 0.11, s * hw, 'z', 8);
+                    const tip = V3(mx, my + 0.2, s * armOut);
+                    addStrut(g, V3(mx, my + 0.12, s * hw), tip, 0.008, M.steel);
+                    addCyl(g, 0.018, 0.018, 0.03, M.yellow, mx, tip.y, tip.z, 'x', 8);
+                    jigTips.push(tip);
+                });
+            });
+            g.userData.jigTips = jigTips;
+            g.userData.halos = halos;
+            g.userData.haloMat = haloMat;
+            g.userData.spinners = [radar];
+            return g;
+        }
+
+        // ============================================================
+        // 生物模型
+        // ============================================================
+        const fishBodyGeo = new THREE.SphereGeometry(1, 12, 8);
+        const fishTailGeo = (() => {
+            const geo = new THREE.ConeGeometry(0.5, 0.8, 4);
+            geo.translate(0, -0.4, 0);
+            geo.rotateZ(-Math.PI / 2);
+            return geo;
+        })();
+        const fishMatCache = {};
+        function createFish(color, size = 1) {
+            if (!fishMatCache[color]) fishMatCache[color] = stdMat(color, 0.35, 0.3);
+            const mat = fishMatCache[color];
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(fishBodyGeo, mat);
+            body.scale.set(0.3 * size, 0.12 * size, 0.07 * size);
+            g.add(body);
+            const tailPivot = new THREE.Group();
+            tailPivot.position.x = -0.26 * size;
+            const tail = new THREE.Mesh(fishTailGeo, mat);
+            tail.scale.set(0.2 * size, 0.2 * size, 0.05 * size);
+            tailPivot.add(tail);
+            g.add(tailPivot);
+            const fin = new THREE.Mesh(fishTailGeo, mat);
+            fin.scale.set(0.12 * size, 0.08 * size, 0.02 * size);
+            fin.rotation.z = -Math.PI / 2 - 0.6;
+            fin.position.set(0.02 * size, 0.1 * size, 0);
+            g.add(fin);
+            g.userData.tail = tailPivot;
+            return g;
+        }
+
+        const squidMantleGeo = new THREE.ConeGeometry(0.05, 0.24, 8);
+        const squidFinGeo = new THREE.SphereGeometry(1, 8, 6);
+        const squidArmGeo = (() => { const geo = new THREE.ConeGeometry(0.04, 0.16, 6); geo.rotateX(Math.PI); return geo; })();
+        const squidMat = stdMat(0xfda4af, 0.4, 0, { emissive: 0x9f1239, emissiveIntensity: 0.35, transparent: true, opacity: 0.92 });
+        function createSquid() {
+            const g = new THREE.Group();
+            const mantle = new THREE.Mesh(squidMantleGeo, squidMat);
+            mantle.position.y = 0.12;
+            g.add(mantle);
+            const fin = new THREE.Mesh(squidFinGeo, squidMat);
+            fin.scale.set(0.09, 0.04, 0.015);
+            fin.position.y = 0.2;
+            g.add(fin);
+            const arms = new THREE.Mesh(squidArmGeo, squidMat);
+            arms.position.y = -0.08;
+            g.add(arms);
+            return g;
+        }
+
+        // ============================================================
+        // 建立 3D 物件
+        // ============================================================
+        const oceanWorld = new THREE.Group();
+        scene.add(oceanWorld);
+
+        const eastGroup = new THREE.Group();
+        const westGroup = new THREE.Group();
+        oceanWorld.add(eastGroup);
+        oceanWorld.add(westGroup);
+        westGroup.visible = false; // 預設顯示東部太平洋
+
+        // 1A. 台灣東部地形：陸地與大陸棚極窄/陡降大陸坡/深海海床剖面
+        const landShape = new THREE.Shape();
+        landShape.moveTo(X_LAND_START, Y_ABYSS);
+        landShape.lineTo(X_LAND_START, 5); // 中央山脈高度
+        landShape.lineTo(-16, 4.2);
+        landShape.lineTo(-13, 1.8);
+        landShape.lineTo(X_COAST, 0.2);    // 海岸線
+        landShape.lineTo(-4, -1.8);        // 大陸棚
+        landShape.lineTo(1, -2.5);
+        landShape.lineTo(6, -12.5);        // 大陸坡
+        landShape.lineTo(10, Y_ABYSS);
+        landShape.lineTo(X_HIGH, Y_ABYSS); // 深海平原
+        landShape.closePath();
+
+        const extrudeSettings = { depth: Z_WIDTH, bevelEnabled: false };
+        const landGeo = new THREE.ExtrudeGeometry(landShape, extrudeSettings);
+        landGeo.translate(0, 0, -Z_HALF);
+        const landMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, metalness: 0.1 });
+        eastGroup.add(new THREE.Mesh(landGeo, landMat));
+
+        const grassShape = new THREE.Shape();
+        grassShape.moveTo(X_LAND_START, 5);
+        grassShape.lineTo(-16, 4.2);
+        grassShape.lineTo(-13, 1.8);
+        grassShape.lineTo(X_COAST, 0.2);
+        grassShape.lineTo(X_COAST, 0.5);
+        grassShape.lineTo(-13, 2.2);
+        grassShape.lineTo(-16, 4.6);
+        grassShape.lineTo(X_LAND_START, 5.4);
+        grassShape.closePath();
+        const grassGeo = new THREE.ExtrudeGeometry(grassShape, extrudeSettings);
+        grassGeo.translate(0, 0, -Z_HALF);
+        eastGroup.add(new THREE.Mesh(grassGeo, new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })));
+
+        // 1B. 台灣西部地形：平緩西部平原 + 廣大淺海大陸棚 (台灣海峽)
+        const westLandShape = new THREE.Shape();
+        westLandShape.moveTo(X_LAND_START, -4.5);
+        westLandShape.lineTo(X_LAND_START, 2.6);
+        westLandShape.lineTo(-14, 1.0);
+        westLandShape.lineTo(X_COAST, 0.2);
+        westLandShape.lineTo(0, -1.3);
+        westLandShape.lineTo(15, -1.8);
+        westLandShape.lineTo(X_HIGH, -1.5);
+        westLandShape.lineTo(X_HIGH, -4.5);
+        westLandShape.closePath();
+        const westLandGeo = new THREE.ExtrudeGeometry(westLandShape, extrudeSettings);
+        westLandGeo.translate(0, 0, -Z_HALF);
+        westGroup.add(new THREE.Mesh(westLandGeo, landMat));
+
+        const westGrassShape = new THREE.Shape();
+        westGrassShape.moveTo(X_LAND_START, 2.6);
+        westGrassShape.lineTo(-14, 1.0);
+        westGrassShape.lineTo(X_COAST, 0.2);
+        westGrassShape.lineTo(X_COAST, 0.5);
+        westGrassShape.lineTo(-14, 1.3);
+        westGrassShape.lineTo(X_LAND_START, 2.9);
+        westGrassShape.closePath();
+        const westGrassGeo = new THREE.ExtrudeGeometry(westGrassShape, extrudeSettings);
+        westGrassGeo.translate(0, 0, -Z_HALF);
+        westGroup.add(new THREE.Mesh(westGrassGeo, new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 })));
+
+        // 2. 垂直生物分層 (半透明水體方塊)
+        function createWaterLayer(yTop, yBottom, colorHex, opacity, targetGroup) {
+            const height = yTop - yBottom;
+            const width = X_HIGH - X_COAST;
+            const geo = new THREE.BoxGeometry(width, height, Z_WIDTH - 0.1);
+            const mat = new THREE.MeshPhysicalMaterial({
+                color: colorHex, transparent: true, opacity, depthWrite: false, roughness: 0.2, side: THREE.DoubleSide
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(X_COAST + width / 2, yBottom + height / 2, 0);
+            targetGroup.add(mesh);
+            return mesh;
+        }
+        createWaterLayer(Y_SURFACE, Y_EUPHOTIC, 0x06b6d4, 0.35, eastGroup);   // 透光區
+        createWaterLayer(Y_EUPHOTIC, Y_DISPHOTIC, 0x1d4ed8, 0.42, eastGroup); // 弱光區
+        createWaterLayer(Y_DISPHOTIC, Y_ABYSS, 0x020617, 0.65, eastGroup);    // 無光區
+        createWaterLayer(Y_SURFACE, -1.8, 0x06b6d4, 0.38, westGroup);         // 西部海峽
+
+        // 2B. 動態低多邊形海浪層
+        const waveGeo = new THREE.PlaneGeometry(X_HIGH - X_COAST, Z_WIDTH, 40, 20);
+        waveGeo.rotateX(-Math.PI / 2);
+        const waveMat = new THREE.MeshStandardMaterial({
+            color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.35,
+            transparent: true, opacity: 0.42, roughness: 0.15, metalness: 0.4,
+            flatShading: true, side: THREE.DoubleSide, depthWrite: false
+        });
+        const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+        waveMesh.position.set(X_COAST + (X_HIGH - X_COAST) / 2, Y_SURFACE + 0.02, 0);
+        oceanWorld.add(waveMesh);
+
+        // 2C. 水體前側玻璃切面框線
+        const frameEdgesGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(X_HIGH - X_COAST, Y_SURFACE - Y_ABYSS, Z_WIDTH));
+        const frameLine = new THREE.LineSegments(frameEdgesGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 }));
+        frameLine.position.set(X_COAST + (X_HIGH - X_COAST) / 2, Y_ABYSS + (Y_SURFACE - Y_ABYSS) / 2, 0);
+        eastGroup.add(frameLine);
+
+        // 3. 水平地理分區：海面色帶
+        function createSurfaceZone(xStart, xEnd, colorHex) {
+            const width = xEnd - xStart;
+            const plane = new THREE.Mesh(
+                new THREE.PlaneGeometry(width, Z_WIDTH),
+                new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+            );
+            plane.rotation.x = -Math.PI / 2;
+            plane.position.set(xStart + width / 2, Y_SURFACE + 0.08, 0);
+            oceanWorld.add(plane);
+            return plane;
+        }
+        createSurfaceZone(X_COAST, X_TERR, 0x38bdf8); // 領海
+        createSurfaceZone(X_TERR, X_CONT, 0x818cf8);  // 鄰接區
+
+        // 4. 漁船（各海域代表船型）
+        function placeBoat(group, x, z, scale) {
+            group.scale.setScalar(scale);
+            group.position.set(x, Y_SURFACE, z);
+            group.userData.baseX = x;
+            scene.add(group);
+            return group;
+        }
+        const boatRefs = {
+            raft: placeBoat(createRaft(), -3.4, 4.75, 0.8),                     // 沿岸膠筏 (領海)
+            trawler: placeBoat(createTrawler(0x4f46e5), 2.6, -2, 0.9),         // 拖網漁船 (鄰接區)
+            longliner: placeBoat(createLongliner(0x059669), 16.5, 5.5, 1.0),   // 鮪延繩釣船 (經濟海域)
+            squid: placeBoat(createSquidJigger(0xe2e8f0), 24, -1, 1.25)        // 遠洋魷釣船 (公海)
+        };
+        const boats = Object.values(boatRefs);
+        // 船身吃水線白色浪花
+        const foamMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xe0f2fe, transparent: true, opacity: 0.35, depthWrite: false });
+        boats.forEach(b => {
+            const foam = new THREE.Mesh(new THREE.CircleGeometry(1, 24), foamMat);
+            foam.rotation.x = -Math.PI / 2;
+            foam.scale.set(1.9, 0.75, 1);
+            foam.position.y = 0.03;
+            b.add(foam);
+        });
+
+        // ============================================================
+        // 5. 漁具模型（依東西部海床深度各建一組，分別掛在 eastGroup / westGroup）
+        // ============================================================
+        const NET_DENSITY = 9; // 每單位長度的網目數
+
+        // 沿路徑建立垂直網牆，底部貼齊海床或限制於 maxDepth
+        function addNetWall(group, path, floor, maxDepth, color) {
+            const pts = [];
+            for (let i = 0; i < path.length - 1; i++) {
+                const [x0, z0] = path[i], [x1, z1] = path[i + 1];
+                const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.2));
+                for (let k = 0; k < n; k++) pts.push([x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n]);
+            }
+            pts.push(path[path.length - 1]);
+            const pos = [], uv = [], idx = [], top = [], bottom = [];
+            let acc = 0;
+            pts.forEach((p, i) => {
+                if (i > 0) acc += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+                const yb = Math.min(-0.03, Math.max(floor(p[0]) + 0.04, -maxDepth));
+                pos.push(p[0], 0, p[1], p[0], yb, p[1]);
+                uv.push(acc * NET_DENSITY, 0, acc * NET_DENSITY, yb * NET_DENSITY);
+                if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+                top.push(V3(p[0], 0.01, p[1]));
+                bottom.push(V3(p[0], yb, p[1]));
+            });
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+            geo.setIndex(idx);
+            const mesh = new THREE.Mesh(geo, netMaterial(color, 1, 1, 0.85));
+            mesh.renderOrder = 6;
+            group.add(mesh);
+            group.add(makeRope(top, 0.014, 0xf8fafc, top.length * 2));      // 浮子綱
+            group.add(makeRope(bottom, 0.016, 0x334155, bottom.length * 2)); // 沉子綱
+            return { top, bottom };
+        }
+
+        // (1) 定置網：垣網 → 運動場 → 登網 → 箱網
+        function buildSetNet(region) {
+            const g = new THREE.Group();
+            const floor = x => seabedY(region, x);
+            const parts = [];
+            const Z0 = 3, netColor = 0x7dd3fc;
+            const cx = -5.0, rx = 1.15, rz = 1.5;
+            const floatGeo = new THREE.SphereGeometry(0.065, 10, 8);
+            const addFloats = (pts, every) => pts.forEach((p, i) => {
+                if (i % every === 0) { const f = new THREE.Mesh(floatGeo, M.orange); f.position.set(p.x, 0.03, p.z); g.add(f); }
+            });
+
+            // 垣網（自岸邊延伸，攔截沿岸洄游魚群）
+            const leader = addNetWall(g, [[-9.0, Z0], [cx - rx, Z0]], floor, 3, netColor);
+            addFloats(leader.top, 3);
+
+            // 運動場（橢圓形主網，入口朝向垣網，出口通往登網）
+            const arc = (a0, a1) => {
+                const p = [];
+                for (let i = 0; i <= 14; i++) { const a = a0 + (a1 - a0) * i / 14; p.push([cx + rx * Math.cos(a), Z0 + rz * Math.sin(a)]); }
+                return p;
+            };
+            const gapIn = 0.38, gapOut = 0.24;
+            const arcA = addNetWall(g, arc(Math.PI + gapIn, 2 * Math.PI - gapOut), floor, 3, netColor);
+            const arcB = addNetWall(g, arc(gapOut, Math.PI - gapIn), floor, 3, netColor);
+            addFloats(arcA.top, 3); addFloats(arcB.top, 3);
+
+            // 箱網（具網底，漁民定時起網取魚）
+            const bx0 = -3.55, bx1 = -2.35, bz = 0.6;
+            const boxBottom = Math.max(Math.max(floor(bx0), floor(bx1)) + 0.06, -0.9);
+            const boxDepth = -boxBottom;
+            const boxA = addNetWall(g, [[bx0, Z0 - 0.15], [bx0, Z0 - bz], [bx1, Z0 - bz], [bx1, Z0 + bz], [bx0, Z0 + bz], [bx0, Z0 + 0.15]], floor, boxDepth, netColor);
+            addFloats(boxA.top, 2);
+            const boxFloor = new THREE.Mesh(new THREE.PlaneGeometry(bx1 - bx0, bz * 2), netMaterial(netColor, (bx1 - bx0) * NET_DENSITY, bz * 2 * NET_DENSITY, 0.85));
+            boxFloor.rotation.x = -Math.PI / 2;
+            boxFloor.position.set((bx0 + bx1) / 2, boxBottom, Z0);
+            boxFloor.renderOrder = 6;
+            g.add(boxFloor);
+
+            // 登網（漏斗狀通道，魚進入後不易回頭）
+            const exA = [cx + rx * Math.cos(-gapOut), Z0 + rz * Math.sin(-gapOut)];
+            const exB = [cx + rx * Math.cos(gapOut), Z0 + rz * Math.sin(gapOut)];
+            addNetWall(g, [exA, [bx0, Z0 - 0.15]], floor, boxDepth + 0.3, netColor);
+            addNetWall(g, [exB, [bx0, Z0 + 0.15]], floor, boxDepth + 0.3, netColor);
+
+            // 錨繩與錨碇
+            const anchorGeo = new THREE.BoxGeometry(0.14, 0.08, 0.14);
+            [[cx, Z0 + rz, 0, 1], [cx, Z0 - rz, 0, -1], [cx + 0.6, Z0 + rz * 0.85, 0.4, 0.8], [cx + 0.6, Z0 - rz * 0.85, 0.4, -0.8],
+             [bx1, Z0 + bz, 0.7, 0.6], [bx1, Z0 - bz, 0.7, -0.6]].forEach(([x, z, dx, dz]) => {
+                const ax = x + dx, az = z + dz, ay = floor(ax) + 0.04;
+                g.add(makeRope([V3(x, 0, z), V3(ax, ay, az)], 0.008, 0xd6d3d1, 6));
+                const a = new THREE.Mesh(anchorGeo, M.anchor);
+                a.position.set(ax, ay, az);
+                g.add(a);
+            });
+
+            // 運動場與箱網內的魚群
+            const fishList = [];
+            const fishYMin = Math.min(-0.2, floor(cx - rx) + 0.15);
+            for (let i = 0; i < 12; i++) {
+                const f = createFish(i % 3 === 0 ? 0x94a3b8 : 0x38bdf8, 0.55);
+                f.userData.a = Math.random() * Math.PI * 2;
+                f.userData.r = 0.35 + Math.random() * 0.45;
+                f.userData.y = -0.12 + (fishYMin + 0.12) * Math.random();
+                f.userData.speed = 0.5 + Math.random() * 0.4;
+                f.userData.inBox = false;
+                g.add(f); fishList.push(f);
+            }
+            for (let i = 0; i < 6; i++) {
+                const f = createFish(i % 2 ? 0xfbbf24 : 0x64748b, 0.5);
+                f.userData.a = Math.random() * Math.PI * 2;
+                f.userData.r = 0.25 + Math.random() * 0.2;
+                f.userData.y = -0.12 - Math.random() * (boxDepth - 0.25);
+                f.userData.speed = 0.8 + Math.random() * 0.5;
+                f.userData.inBox = true;
+                g.add(f); fishList.push(f);
+            }
+
+            parts.push({ text: '垣網', sub: '攔截並導引魚群', pos: V3(-7.8, 0.35, Z0) });
+            parts.push({ text: '運動場', sub: '魚群迴游的主網區', pos: V3(cx - 0.3, 0.35, Z0 - rz) });
+            parts.push({ text: '箱網', sub: '起網取魚處', pos: V3((bx0 + bx1) / 2 + 0.3, 0.35, Z0 - bz) });
+            parts.push({ text: '錨繩與錨碇', sub: '固定網具位置', pos: V3(cx, floor(cx) + 0.4, Z0 + rz + 1.0) });
+
+            return {
+                group: g, parts,
+                update(dt, t) {
+                    fishList.forEach(f => {
+                        const u = f.userData;
+                        u.a += u.speed * dt;
+                        const ccx = u.inBox ? (bx0 + bx1) / 2 : cx;
+                        const rrx = u.inBox ? u.r * 1.6 : rx * u.r;
+                        const rrz = u.inBox ? u.r * 1.6 : rz * u.r;
+                        f.position.set(ccx + rrx * Math.cos(u.a), u.y + Math.sin(t * 1.3 + u.a) * 0.05, Z0 + rrz * Math.sin(u.a));
+                        f.rotation.y = -u.a - Math.PI / 2;
+                        f.userData.tail.rotation.y = Math.sin(t * 10 + u.a * 3) * 0.5;
+                    });
+                }
+            };
+        }
+
+        // (2) 拖網：網板撐開網口，曳綱連接漁船 A 型吊架，網具貼海底前進
+        function buildTrawl(region) {
+            const g = new THREE.Group();
+            const floor = x => seabedY(region, x);
+            const parts = [];
+            const Z0 = -2, xM = -1.0, xC = -4.4;
+            const mouthH = clamp(-floor(xM) * 0.38, 0.32, 0.8);
+            const mouthW = mouthH * 2.0;
+            const yM = floor(xM) + 0.05 + mouthH / 2;
+            const codR = 0.34;
+            const yC = floor(xC) + 0.04 + codR * mouthH / 2;
+            const len = Math.hypot(xM - xC, yM - yC);
+
+            const pivot = new THREE.Group();
+            pivot.position.set(xC, yC, Z0);
+            pivot.rotation.z = Math.atan2(yM - yC, xM - xC);
+            g.add(pivot);
+            pivot.updateMatrix();
+
+            // 網身（袋網 → 延伸網 → 網翼口）
+            const prof = [[0, 0], [0.2, 0.015], [0.32, 0.08], [0.34, 0.2], [0.3, 0.32], [0.24, 0.42], [0.25, 0.55], [0.38, 0.7], [0.62, 0.85], [1, 1]];
+            const latheGeo = new THREE.LatheGeometry(prof.map(([r, t]) => new THREE.Vector2(r, t * len)), 28);
+            latheGeo.rotateZ(-Math.PI / 2);
+            const netMesh = new THREE.Mesh(latheGeo, netMaterial(0xc7d2fe, 16, 12, 0.9));
+            netMesh.scale.set(1, mouthH / 2, mouthW / 2);
+            netMesh.renderOrder = 6;
+            pivot.add(netMesh);
+            // 袋網束口繩
+            addCyl(pivot, 0.05 * mouthH, 0.05 * mouthH, 0.03, M.orange, 0.01, 0, 0, 'x', 8);
+
+            // 袋網內的漁獲
+            for (let i = 0; i < 7; i++) {
+                const f = createFish([0xfbbf24, 0x94a3b8, 0xfb7185][i % 3], 0.35);
+                f.position.set((0.06 + Math.random() * 0.2) * len, (Math.random() - 0.5) * 0.3 * mouthH, (Math.random() - 0.5) * 0.35 * mouthW);
+                f.rotation.y = Math.random() * Math.PI;
+                pivot.add(f);
+            }
+
+            // 網口：浮子綱（上）與滾輪沉子綱（下）
+            const ell = th => V3(len, (mouthH / 2) * Math.cos(th), (mouthW / 2) * Math.sin(th));
+            const headPts = [], footPts = [];
+            for (let i = 0; i <= 14; i++) {
+                headPts.push(ell(-Math.PI / 2 + Math.PI * i / 14));
+                footPts.push(ell(Math.PI / 2 + Math.PI * i / 14));
+            }
+            pivot.add(makeRope(headPts, 0.016, 0xf8fafc, 30));
+            pivot.add(makeRope(footPts, 0.026, 0x334155, 30));
+            const floatGeo = new THREE.SphereGeometry(0.045, 8, 6);
+            headPts.forEach((p, i) => { if (i % 2 === 1) { const f = new THREE.Mesh(floatGeo, M.yellow); f.position.copy(p); pivot.add(f); } });
+            const bobGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.035, 10);
+            footPts.forEach((p, i) => { if (i > 0 && i < 14) { const b = new THREE.Mesh(bobGeo, M.dark); b.position.copy(p); b.rotation.z = Math.PI / 2; pivot.add(b); } });
+
+            // 網板（左右各一，迎水斜置產生外張力）
+            const xD = xM + 1.1;
+            const toG = v => v.clone().applyMatrix4(pivot.matrix);
+            const warps = [];
+            const doorGeo = new THREE.BoxGeometry(0.46, 0.28, 0.035);
+            [-1, 1].forEach(s => {
+                const zD = Z0 + s * (mouthW / 2 + 0.55), yD = floor(xD) + 0.2;
+                const door = new THREE.Mesh(doorGeo, M.rust);
+                door.position.set(xD, yD, zD);
+                door.rotation.y = -s * 0.42;
+                g.add(door);
+                const shoe = addBox(g, 0.46, 0.03, 0.06, M.dark, xD, yD - 0.15, zD);
+                shoe.rotation.y = door.rotation.y;
+                // 手綱：網板 → 網翼上下
+                const rear = V3(xD - 0.2, yD, zD - s * 0.08);
+                g.add(makeRope([rear, toG(ell(s * 0.95))], 0.008, 0xe2e8f0, 4));
+                g.add(makeRope([rear, toG(ell(s * (Math.PI - 0.95)))], 0.008, 0xe2e8f0, 4));
+                // 曳綱（每幀依漁船位置更新）
+                const warp = new THREE.Mesh(new THREE.BufferGeometry(), ropeMat(0xe5e7eb));
+                g.add(warp);
+                warps.push({ mesh: warp, door: V3(xD + 0.2, yD + 0.02, zD + s * 0.08) });
+                if (s === 1) parts.push({ text: '網板', sub: '水流推開網口', pos: V3(xD, yD + 0.25, zD) });
+            });
+
+            // 底拖揚起的泥沙
+            const sandN = 80;
+            const sandPos = new Float32Array(sandN * 3);
+            const sandSeeds = [];
+            for (let i = 0; i < sandN; i++) {
+                sandSeeds.push({ x0: xM - 0.1 - Math.random() * 2.4, z: Z0 + (Math.random() - 0.5) * mouthW * 1.3, ph: Math.random() });
+            }
+            const sandGeo = new THREE.BufferGeometry();
+            sandGeo.setAttribute('position', new THREE.BufferAttribute(sandPos, 3));
+            const sand = new THREE.Points(sandGeo, new THREE.PointsMaterial({ map: glowTex, color: 0xd6b88a, size: 0.16, transparent: true, opacity: 0.55, depthWrite: false }));
+            sand.renderOrder = 7;
+            g.add(sand);
+
+            const mouthTop = toG(ell(0));
+            const codPos = toG(V3(0.15 * len, 0, 0));
+            parts.push({ text: '網口浮子綱', sub: '浮子撐高網口', pos: V3(mouthTop.x, mouthTop.y + 0.25, mouthTop.z) });
+            parts.push({ text: '袋網', sub: '漁獲集中處', pos: V3(codPos.x, codPos.y + 0.4, codPos.z) });
+            parts.push({ text: '曳綱', sub: '連接漁船拖曳', pos: V3((xD + 1.6) / 2, (floor(xD) + 0.6) / 2, Z0 + mouthW / 2 + 0.5) });
+            parts.push({ text: '底拖揚沙', sub: '擾動海床棲地', pos: V3(xM - 1.6, floor(xM - 1.6) + 0.55, Z0 - mouthW / 2 - 0.2) });
+
+            return {
+                group: g, parts,
+                update(dt, t) {
+                    const tb = boatRefs.trawler;
+                    warps.forEach((w, i) => {
+                        const tp = toOcean(tb, tb.userData.towPoints[i]);
+                        setRopeGeometry(w.mesh, sagPoints(tp, w.door, 0.12, 12), 0.013);
+                    });
+                    sandSeeds.forEach((s, i) => {
+                        const life = (t * 0.3 + s.ph) % 1;
+                        const x = s.x0 - life * 0.8;
+                        sandPos[i * 3] = x;
+                        sandPos[i * 3 + 1] = floor(x) + 0.04 + life * life * 0.6;
+                        sandPos[i * 3 + 2] = s.z + Math.sin(life * 6 + s.ph * 10) * 0.08;
+                    });
+                    sandGeo.attributes.position.needsUpdate = true;
+                    netMesh.scale.z = (mouthW / 2) * (1 + Math.sin(t * 1.6) * 0.03);
+                }
+            };
+        }
+
+        // (3) 延繩釣：浮球吊起幹繩，幹繩垂掛多條支繩與釣鉤
+        function buildLongline(region) {
+            const g = new THREE.Group();
+            const floor = x => seabedY(region, x);
+            const parts = [];
+            const Z0 = 5.5;
+            let minFloor = 0;
+            for (let x = 6; x <= 15.5; x += 0.5) minFloor = Math.min(minFloor, floor(x));
+            const s = clamp((-minFloor - 0.3) / 3.2, 0.25, 1);
+            const attachY = -0.6 * s, sag = 1.3 * s, branchLen = 1.3 * s;
+            const xs = [14.6, 13.2, 11.8, 10.4, 9.0, 7.6, 6.2];
+            const floatGeo = new THREE.SphereGeometry(0.1, 12, 10);
+            const beacons = [];
+            const floatsList = [];
+
+            xs.forEach((x, i) => {
+                const f = new THREE.Mesh(floatGeo, M.orange);
+                f.position.set(x, 0.04, Z0);
+                g.add(f);
+                floatsList.push(f);
+                g.add(makeRope([V3(x, 0, Z0), V3(x, attachY, Z0)], 0.007, 0xfde68a, 4));
+                if (i % 2 === 0) {
+                    addCyl(g, 0.012, 0.012, 0.7, M.mast, x, 0.4, Z0, null, 6);
+                    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.14), i === 0 || i === xs.length - 1 ? M.yellow : M.flag);
+                    flag.position.set(x + 0.11, 0.66, Z0);
+                    g.add(flag);
+                    if (i === 0 || i === xs.length - 1) beacons.push(addSphere(g, 0.035, M.navWhite.clone(), x, 0.78, Z0, 8));
+                }
+            });
+
+            const hookGeo = new THREE.TorusGeometry(0.035, 0.007, 4, 12, Math.PI * 1.5);
+            let tuna = null, tunaHook = null, branchMid = null;
+            for (let i = 0; i < xs.length - 1; i++) {
+                const a = V3(xs[i], attachY, Z0), b = V3(xs[i + 1], attachY, Z0);
+                g.add(makeRope(sagPoints(a, b, sag, 14), 0.012, 0x34d399, 28));
+                [0.25, 0.5, 0.75].forEach(k => {
+                    const x = a.x + (b.x - a.x) * k;
+                    const y = attachY - sag * 4 * k * (1 - k);
+                    const yb = y - branchLen;
+                    g.add(makeRope([V3(x, y, Z0), V3(x, yb, Z0)], 0.005, 0xe2e8f0, 2));
+                    const hook = new THREE.Mesh(hookGeo, M.steel);
+                    hook.position.set(x, yb - 0.03, Z0);
+                    g.add(hook);
+                    if (i === 2 && k === 0.5) {
+                        tuna = createFish(0x1e3a8a, 1.5);
+                        tuna.position.set(x, yb - 0.45, Z0);
+                        tuna.rotation.z = Math.PI / 2;
+                        g.add(tuna);
+                        tunaHook = V3(x, yb, Z0);
+                    } else {
+                        const bait = createFish(0xcbd5e1, 0.28);
+                        bait.position.set(x, yb - 0.08, Z0);
+                        bait.rotation.z = -Math.PI / 2;
+                        g.add(bait);
+                    }
+                    if (i === 4 && k === 0.5) branchMid = V3(x, yb, Z0);
+                });
+            }
+
+            // 漁船 → 第一個浮球的放繩
+            const feedLine = new THREE.Mesh(new THREE.BufferGeometry(), ropeMat(0x34d399));
+            g.add(feedLine);
+
+            parts.push({ text: '浮球與旗標', sub: '標示繩具位置', pos: V3(xs[xs.length - 1], 1.0, Z0) });
+            parts.push({ text: '幹繩（主繩）', sub: '長達數十公里', pos: V3((xs[0] + xs[1]) / 2, attachY - sag - 0.05, Z0) });
+            parts.push({ text: '支繩與釣鉤', sub: '掛餌誘捕', pos: V3(branchMid.x, branchMid.y - 0.05, Z0) });
+            parts.push({ text: '鮪魚上鉤', sub: '中表層大型洄游魚', pos: V3(tunaHook.x + 0.3, tunaHook.y - 0.95, Z0) });
+
+            return {
+                group: g, parts,
+                update(dt, t) {
+                    const lb = boatRefs.longliner;
+                    const sp = toOcean(lb, lb.userData.sternPoint);
+                    setRopeGeometry(feedLine, sagPoints(sp, V3(xs[0], attachY, Z0), 0.15, 10), 0.012);
+                    floatsList.forEach((f, i) => { f.position.y = 0.04 + Math.sin(t * 2 + i) * 0.04; });
+                    beacons.forEach(b => { b.material.color.setHex((t % 1.2) < 0.25 ? 0xfefce8 : 0x57534e); });
+                    if (tuna) {
+                        tuna.rotation.x = Math.sin(t * 6) * 0.35;
+                        tuna.position.x = tunaHook.x + Math.sin(t * 3) * 0.06;
+                        tuna.userData.tail.rotation.y = Math.sin(t * 14) * 0.6;
+                    }
+                }
+            };
+        }
+
+        // (4) 遠洋魷釣：集魚燈照亮海面，魷魚趨光上浮，魷釣機上下抽動釣線
+        const SQUID_POS = { x: 24, z: -1 };
+        function buildSquid(region) {
+            const g = new THREE.Group();
+            const parts = [];
+            const bx = SQUID_POS.x, bz = SQUID_POS.z;
+            const depth = Math.min(6.2, -seabedY(region, bx) - 0.15);
+
+            // 光束（雙層錐體，加法混色）
+            const makeCone = (r, color, opacity) => {
+                const m = new THREE.Mesh(
+                    new THREE.ConeGeometry(r, depth, 40, 1, true),
+                    new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+                );
+                m.position.set(bx, -depth / 2 - 0.05, bz);
+                m.renderOrder = 7;
+                g.add(m);
+                return m;
+            };
+            const coneOuter = makeCone(2.6, 0xfde68a, 0.3);
+            const coneInner = makeCone(1.3, 0xfffbeb, 0.4);
+            // 海面光池
+            const pool = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfef08a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+            pool.rotation.x = -Math.PI / 2;
+            pool.position.set(bx, 0.12, bz);
+            pool.renderOrder = 7;
+            g.add(pool);
+
+            // 魷釣線與擬餌（每幀更新長度，模擬魷釣機抽動）
+            const boat = boatRefs.squid;
+            const lineMat = new THREE.LineBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.8 });
+            const jigGeo = new THREE.CylinderGeometry(0.02, 0.012, 0.1, 6);
+            const baseLen = Math.min(3.0, depth * 0.55);
+            const jigLines = boat.userData.jigTips.map((tip, i) => {
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+                const line = new THREE.Line(geo, lineMat);
+                g.add(line);
+                const jigs = [];
+                for (let k = 0; k < 4; k++) {
+                    const j = new THREE.Mesh(jigGeo, k % 2 ? M.jigPink : M.jigGreen);
+                    g.add(j);
+                    jigs.push(j);
+                }
+                return { line, geo, jigs, tip, phase: Math.random() * Math.PI * 2, len: baseLen * (0.8 + Math.random() * 0.4) };
+            });
+
+            // 趨光上浮的魷魚群
+            const squids = [];
+            for (let i = 0; i < 36; i++) {
+                const sq = createSquid();
+                sq.userData = { r0: Math.sqrt(Math.random()), a: Math.random() * Math.PI * 2, y: -0.4 - Math.random() * (depth - 0.6), speed: 0.2 + Math.random() * 0.3 };
+                g.add(sq);
+                squids.push(sq);
+            }
+
+            parts.push({ text: '集魚燈', sub: '夜間強光照射海面', pos: V3(bx + 1.2, 1.75, bz) });
+            parts.push({ text: '魷釣機與釣線', sub: '自動上下抽動擬餌', pos: V3(bx + 0.8, -baseLen * 0.55, bz + 1.0) });
+            parts.push({ text: '魷魚趨光上浮', sub: '頭足類的趨光性', pos: V3(bx - 1.2, -depth * 0.6, bz - 1.2) });
+
+            return {
+                group: g, parts,
+                update(dt, t) {
+                    jigLines.forEach(jl => {
+                        const top = toOcean(boat, jl.tip);
+                        const L = jl.len * (0.78 + 0.22 * Math.sin(t * 2.4 + jl.phase));
+                        const arr = jl.geo.attributes.position.array;
+                        arr[0] = top.x; arr[1] = top.y; arr[2] = top.z;
+                        arr[3] = top.x; arr[4] = top.y - L; arr[5] = top.z;
+                        jl.geo.attributes.position.needsUpdate = true;
+                        jl.geo.computeBoundingSphere();
+                        jl.jigs.forEach((j, k) => j.position.set(top.x, top.y - L * (0.55 + 0.15 * k), top.z));
+                    });
+                    squids.forEach(sq => {
+                        const u = sq.userData;
+                        u.y += u.speed * dt;
+                        u.a += dt * 0.35;
+                        if (u.y > -0.35) u.y = -depth + 0.25;
+                        const rmax = 2.4 * (-u.y / depth) * 0.85;
+                        const r = u.r0 * rmax;
+                        sq.position.set(bx + r * Math.cos(u.a), u.y, bz + r * Math.sin(u.a));
+                        sq.rotation.y = u.a;
+                        sq.scale.y = 1 + Math.sin(t * 6 + u.a * 4) * 0.12;
+                    });
+                    const flicker = 0.92 + Math.sin(t * 7) * 0.04 + Math.sin(t * 13) * 0.03;
+                    coneOuter.material.opacity = 0.3 * flicker;
+                    coneInner.material.opacity = 0.4 * flicker;
+                }
+            };
+        }
+
+        // 建立東西部兩組漁具
+        const gearVariants = { setnet: {}, trawl: {}, longline: {}, squid: {} };
+        const gearBuilders = { setnet: buildSetNet, trawl: buildTrawl, longline: buildLongline, squid: buildSquid };
+        ['east', 'west'].forEach(region => {
+            const parent = region === 'east' ? eastGroup : westGroup;
+            Object.keys(gearBuilders).forEach(key => {
+                const v = gearBuilders[key](region);
+                v.group.visible = false;
+                parent.add(v.group);
+                gearVariants[key][region] = v;
+            });
+        });
+
+        // 魷釣船專用強光（僅在魷釣模式開啟）
+        const squidLight = new THREE.PointLight(0xfff3c4, 0, 14, 1.5);
+        squidLight.position.set(SQUID_POS.x, -0.6, SQUID_POS.z);
+        scene.add(squidLight);
+
+        const fisheryGears = {
+            setnet: {
+                title: "定置網 (沿岸漁業)",
+                subtitle: "領海 12 浬內 | 透光區淺海",
+                color: "#38bdf8",
+                desc: "在魚群必經的沿岸海域固定設置網具：「垣網」攔截沿岸洄游的魚群並導入「運動場」，魚群再經漏斗狀的「登網」進入「箱網」，漁民每天乘膠筏起網取魚。不主動追逐捕撈，屬於相對友善環境的傳統漁法。",
+                fishery: "領海定置漁場（如花蓮七星潭、宜蘭東澳）",
+                bio: "鯖魚、白帶魚、鬼頭刀、曼波魚",
+                cam: V3(-0.5, 4.2, 12.5),
+                target: V3(-5.2, -0.6, 3)
+            },
+            trawl: {
+                title: "拖網漁業 (近海漁業)",
+                subtitle: "鄰接區與經濟海域 | 透光區～弱光區",
+                color: "#818cf8",
+                desc: "漁船以「曳綱」拖曳袋狀漁網前進，兩側「網板」受水流推力向外張開網口，漁獲最後集中在網尾的「袋網」。捕獲效率高，但「底拖網」的沉子綱貼著海床前進，會揚起泥沙、破壞海底地形與珊瑚礁生態。",
+                fishery: "單拖/雙拖網、櫻花蝦中層拖網",
+                bio: "底棲魚蝦、櫻花蝦（東港）、透抽、蟹類",
+                cam: V3(5.5, 3.2, 9.5),
+                target: V3(-0.8, -1.4, -2)
+            },
+            longline: {
+                title: "延繩釣 (近海/遠洋漁業)",
+                subtitle: "經濟海域 200 浬 | 跨透光區與弱光區",
+                color: "#34d399",
+                desc: "在海面佈放長達數十公里的「幹繩」，以浮球吊在水中，再垂掛數百條帶有魚鉤的「支繩」，專門針對中表層或中深層的大型洄游魚類。調整浮球繩長度，就能改變釣鉤所在的深度。",
+                fishery: "鮪延繩釣（選擇性較高，但須注意誤捕海龜或海鳥）",
+                bio: "黑鮪魚、黃鰭鮪、旗魚、鯊魚",
+                cam: V3(10.5, 4.5, 18.5),
+                target: V3(10.8, -1.4, 5.5)
+            },
+            squid: {
+                title: "遠洋魷釣 (遠洋漁業)",
+                subtitle: "公海 (>200 浬) | 集魚燈誘捕",
+                color: "#f59e0b",
+                desc: "大型遠洋漁船在夜間開啟數百盞強烈集魚燈，利用頭足類的「趨光性」吸引深處的魷魚上浮至表層，兩舷的自動魷釣機不斷上下抽動帶有擬餌的釣線來捕撈。",
+                fishery: "遠洋魷釣船（配備超低溫冷凍庫，常赴西南大西洋或北太平洋作業）",
+                bio: "遠洋魷魚、秋刀魚（亦使用集魚燈）",
+                cam: V3(30.5, 4, 12),
+                target: V3(24, -2.2, -1)
+            }
+        };
+
+        function setGearVisible(key, visible) {
+            gearVariants[key].east.group.visible = visible;
+            gearVariants[key].west.group.visible = visible;
+        }
+
+        // 6. 透光區魚群
+        const fishGroup = new THREE.Group();
+        const fishColors = [0xfde047, 0xfb923c, 0x38bdf8];
+        for (let i = 0; i < 25; i++) {
+            const fish = createFish(fishColors[i % fishColors.length], 0.9 + Math.random() * 0.5);
+            fish.position.set(
+                X_COAST + 2 + Math.random() * 34,
+                Y_EUPHOTIC + 0.6 + Math.random() * 2.5,
+                (Math.random() - 0.5) * (Z_WIDTH - 4)
+            );
+            fish.userData.speed = 1.2 + Math.random() * 1.8;
+            fish.userData.phase = Math.random() * Math.PI * 2;
+            fishGroup.add(fish);
+        }
+        scene.add(fishGroup);
+
+        // 深海發光生物點 (無光區)
+        const glowGeo = new THREE.BufferGeometry();
+        const glowPositions = [];
+        for (let i = 0; i < 40; i++) {
+            glowPositions.push(8 + Math.random() * 20, Y_ABYSS + 0.8 + Math.random() * 5.5, (Math.random() - 0.5) * (Z_WIDTH - 3));
+        }
+        glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPositions, 3));
+        const glowMat = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.35, transparent: true, opacity: 0.9, map: glowTex, depthWrite: false });
+        const deepSeaGlow = new THREE.Points(glowGeo, glowMat);
+        eastGroup.add(deepSeaGlow);
+
+        // ============================================================
+        // 3D 空間 HTML 標籤系統
+        // ============================================================
+        const labelsContainer = document.getElementById('labels-container');
+        const labelConfigs = [
+            { text: "台灣本島", sub: "領海基線", pos: V3(-14, 5.2, 0), type: "land", key: null },
+            { text: "領海", sub: "12 浬", pos: V3(-6, 1.8, 0), type: "geo", key: "territorial", color: "text-sky-300 border-sky-400" },
+            { text: "鄰接區", sub: "24 浬", pos: V3(1, 1.8, 0), type: "geo", key: "contiguous", color: "text-indigo-300 border-indigo-400" },
+            { text: "專屬經濟海域 (EEZ)", sub: "200 浬", pos: V3(11, 1.8, 0), type: "geo", key: "eez", color: "text-emerald-300 border-emerald-400" },
+            { text: "公海", sub: ">200 浬", pos: V3(24, 1.8, 0), type: "geo", key: "highseas", color: "text-slate-200 border-slate-400" },
+            { text: "透光區", sub: "0-200m (光合作用)", pos: V3(22, -1.7, Z_HALF), type: "bio", key: "euphotic", color: "text-cyan-200 border-cyan-400" },
+            { text: "弱光區", sub: "200-1000m", pos: V3(22, -6.5, Z_HALF), type: "bio", key: "disphotic", color: "text-blue-200 border-blue-400" },
+            { text: "無光區 / 深海", sub: ">1000m (高壓低溫)", pos: V3(22, -13, Z_HALF), type: "bio", key: "aphotic", color: "text-indigo-200 border-indigo-500" },
+            // 漁船名稱（選取對應漁具時顯示）
+            { text: "沿岸膠筏", sub: "起網取魚", pos: V3(-3.4, 1.0, 4.75), type: "boat", key: "setnet", color: "text-white border-sky-400" },
+            { text: "拖網漁船", sub: "A 型吊架拖曳網具", pos: V3(2.6, 1.9, -2), type: "boat", key: "trawl", color: "text-white border-indigo-400" },
+            { text: "鮪延繩釣船", sub: "船尾放繩", pos: V3(16.5, 1.9, 5.5), type: "boat", key: "longline", color: "text-white border-emerald-400" },
+            { text: "遠洋魷釣船", sub: "配備超低溫冷凍庫", pos: V3(22.4, 2.5, -1), type: "boat", key: "squid", color: "text-white border-amber-400" }
+        ];
+        Object.keys(gearVariants).forEach(key => {
+            ['east', 'west'].forEach(region => {
+                gearVariants[key][region].parts.forEach(p => {
+                    labelConfigs.push({ text: p.text, sub: p.sub, pos: p.pos, type: 'gear', key, region, color: 'text-amber-100 border-amber-400/80 label-gear' });
+                });
+            });
+        });
+
+        const labelElements = labelConfigs.map(cfg => {
+            const el = document.createElement('div');
+            el.className = `label-3d px-2 py-0.5 rounded-md text-center border bg-slate-950/70 backdrop-blur-md shadow-lg ${cfg.color || 'text-white border-white/25'}`;
+            el.innerHTML = `<div class="text-[11px] font-semibold leading-tight">${cfg.text}</div><div class="text-[9px] opacity-75">${cfg.sub}</div>`;
+            labelsContainer.appendChild(el);
+            return { el, pos: cfg.pos, type: cfg.type, key: cfg.key, region: cfg.region || null };
+        });
+
+        let currentScaleMode = 'edu';
+        let currentRegionMode = 'east';
+        let targetScaleY = 1.0;
+
+        function setScaleMode(mode) {
+            currentScaleMode = mode;
+            document.getElementById('btn-scale-edu').classList.toggle('active', mode === 'edu');
+            document.getElementById('btn-scale-real').classList.toggle('active', mode === 'real');
+            document.getElementById('scale-warning').classList.toggle('hidden', mode !== 'real');
+            // 真實比例：將垂直軸大幅壓扁，模擬 4km 深度 vs 370km 水平寬度
+            targetScaleY = mode === 'real' ? 0.05 : 1.0;
+        }
+
+        function setRegionMode(mode) {
+            currentRegionMode = mode;
+            document.getElementById('btn-region-east').classList.toggle('active', mode === 'east');
+            document.getElementById('btn-region-west').classList.toggle('active', mode === 'west');
+            eastGroup.visible = (mode === 'east');
+            westGroup.visible = (mode === 'west');
+
+            if (mode === 'west') {
+                document.getElementById('info-badge').style.backgroundColor = '#16a34a';
+                document.getElementById('info-title').innerText = '台灣西部（台灣海峽）';
+                document.getElementById('info-subtitle').innerText = '平緩淺海大陸棚 | 平均水深 < 100 公尺';
+                document.getElementById('info-desc').innerText = '台灣海峽幾乎整片都是平緩的大陸棚，水深多在 100 公尺以內，因此全部都屬於「透光區」，沒有弱光區與深海！（漁具已依淺海深度自動調整）';
+                document.getElementById('info-fishery').innerText = '淺海養殖（蚵棚）、定置網、底拖網、沿岸刺網';
+                document.getElementById('info-bio').innerText = '牡蠣、白蝦、烏魚、中華白海豚、淺海珊瑚礁魚類';
+            } else {
+                document.getElementById('info-badge').style.backgroundColor = '#38bdf8';
+                document.getElementById('info-title').innerText = '台灣東部（太平洋）';
+                document.getElementById('info-subtitle').innerText = '大陸棚極窄、陡降深海 | 水深可達 4,000 公尺以上';
+                document.getElementById('info-desc').innerText = '花蓮、台東外海離岸沒幾公里，海底就驟降到數千公尺的「無光區（深海）」。在領海範圍內就同時擁有透光、弱光與無光三層生態！';
+                document.getElementById('info-fishery').innerText = '定置漁場、曳繩釣、近海與遠洋鮪延繩釣';
+                document.getElementById('info-bio').innerText = '黑鮪魚、旗魚、鬼頭刀、深海發光魚類、抹香鯨';
+            }
+        }
+
+        const _labelVec = new THREE.Vector3();
+        function updateLabels() {
+            const widthHalf = window.innerWidth / 2;
+            const heightHalf = window.innerHeight / 2;
+
+            labelElements.forEach(item => {
+                const hide = () => { item.el.style.opacity = '0'; };
+                if (item.type === 'gear' || item.type === 'boat') {
+                    if (activeFisheryKey !== item.key) return hide();
+                    if (item.region && item.region !== currentRegionMode) return hide();
+                } else {
+                    // 西部海峽隱藏弱光區與無光區標籤
+                    if (currentRegionMode === 'west' && (item.key === 'disphotic' || item.key === 'aphotic')) return hide();
+                    // 真實比例模式下隱藏垂直生物標籤，避免重疊
+                    if (currentScaleMode === 'real' && item.type === 'bio') return hide();
+                }
+
+                const vector = _labelVec.copy(item.pos);
+                if (item.type === 'bio' || item.type === 'land' || item.type === 'gear') {
+                    vector.y *= oceanWorld.scale.y;
+                }
+                vector.project(camera);
+
+                if (vector.z > 1) return hide();
+                const x = (vector.x * widthHalf) + widthHalf;
+                const y = -(vector.y * heightHalf) + heightHalf;
+                item.el.style.left = `${x}px`;
+                item.el.style.top = `${y}px`;
+                // 檢視漁具時淡化其他分區標籤，避免干擾
+                const dim = activeFisheryKey && item.type !== 'gear' && item.type !== 'boat';
+                item.el.style.opacity = dim ? '0.3' : '1';
+            });
+        }
+
+        // --- 互動函式 ---
+        function selectInfo(key) {
+            const data = zoneData[key];
+            if (!data) return;
+
+            document.querySelectorAll('.info-btn').forEach(btn => btn.classList.remove('active'));
+            const activeBtn = document.getElementById(`btn-${key}`);
+            if (activeBtn) activeBtn.classList.add('active');
+
+            document.getElementById('info-badge').style.backgroundColor = data.color;
+            document.getElementById('info-title').innerText = data.title;
+            document.getElementById('info-subtitle').innerText = data.subtitle;
+            document.getElementById('info-desc').innerText = data.desc;
+            document.getElementById('info-fishery').innerText = data.fishery;
+            document.getElementById('info-bio').innerText = data.bio;
+        }
+
+        // 切換 3D 漁具視覺互動並運鏡聚焦
+        let activeFisheryKey = null;
+        function selectFishery(key) {
+            const gear = fisheryGears[key];
+            if (!gear) return;
+
+            const btn = document.getElementById(`btn-fish-${key}`);
+            if (activeFisheryKey === key) {
+                setGearVisible(key, false);
+                if (btn) btn.classList.remove('active');
+                activeFisheryKey = null;
+                return;
+            }
+
+            Object.keys(fisheryGears).forEach(k => {
+                setGearVisible(k, false);
+                const b = document.getElementById(`btn-fish-${k}`);
+                if (b) b.classList.remove('active');
+            });
+
+            setGearVisible(key, true);
+            if (btn) btn.classList.add('active');
+            activeFisheryKey = key;
+
+            if (currentScaleMode === 'real') setScaleMode('edu');
+
+            document.getElementById('info-badge').style.backgroundColor = gear.color;
+            document.getElementById('info-title').innerText = gear.title;
+            document.getElementById('info-subtitle').innerText = gear.subtitle;
+            document.getElementById('info-desc').innerText = gear.desc;
+            document.getElementById('info-fishery').innerText = gear.fishery;
+            document.getElementById('info-bio').innerText = gear.bio;
+
+            targetCamPos = gear.cam.clone();
+            targetCtrlPos = gear.target.clone();
+        }
+
+        // ============================================================
+        // 海洋生態系 3D 模組（珊瑚礁、河口紅樹林、大洋表層、深海熱泉）
+        // ============================================================
+        const ecosystemGroup = new THREE.Group();
+        oceanWorld.add(ecosystemGroup);
+
+        const ecosystemData = {
+            coral: {
+                title: "珊瑚礁生態系",
+                subtitle: "透光區淺海（0～50m） | 海洋熱帶雨林",
+                color: "#f43f5e",
+                desc: "分布於溫暖、清澈且水流充足的淺海。造礁珊瑚體內的「共生藻」行光合作用提供養分，形成極高生產力與立體棲地，是海洋生物多樣性最高的區域。",
+                fishery: "生產者：共生藻、大型海藻 ｜ 保育議題：海水暖化導致珊瑚白化、過漁",
+                bio: "造礁珊瑚、小丑魚、蝶魚、硨磲貝、海龜",
+                cam: V3(-5, 3, 14),
+                target: V3(-4, -1.5, 0),
+                requireEast: false
+            },
+            estuary: {
+                title: "河口與紅樹林生態系",
+                subtitle: "潮間帶／河海交會處 | 魚蝦育幼場",
+                color: "#10b981",
+                desc: "淡水與海水交會處，鹽度隨潮汐劇烈變化，底質多泥沙且缺氧。紅樹林植物演化出「呼吸根」與「胎生苗」適應環境，枯枝落葉分解後提供豐富有機碎屑。",
+                fishery: "生產者：紅樹林（水筆仔）、底棲藻類 ｜ 生態功能：淨化水質、消減海浪",
+                bio: "水筆仔、招潮蟹、彈塗魚、牡蠣、黑面琵鷺",
+                cam: V3(-12, 5, 14),
+                target: V3(-11.5, 0.2, 0),
+                requireEast: false
+            },
+            pelagic: {
+                title: "大洋表層生態系",
+                subtitle: "離岸透光區（0～200m） | 開闊海域食物網",
+                color: "#0ea5e9",
+                desc: "遠離陸地的開闊海域，缺乏大型海藻與固著性生物，食物網幾乎完全仰賴微小的「浮游植物」行光合作用，經浮游動物逐層傳遞給高速洄游的大型掠食者。",
+                fishery: "生產者：浮游植物（矽藻等） ｜ 食物鏈長、能量傳遞損耗多",
+                bio: "飛魚、鬼頭刀、鮪魚、旗魚、鯨豚",
+                cam: V3(14, 4, 18),
+                target: V3(14, -1.5, 0),
+                requireEast: false
+            },
+            deepsea: {
+                title: "深海熱泉與無光生態系",
+                subtitle: "無光區（>1,000m） | 化學合成生命綠洲",
+                color: "#a855f7",
+                desc: "終年無陽光、高水壓且低溫（約 2～4°C）。除了仰賴上層沉降的「海洋雪」有機碎屑外，海底熱泉口噴出富含硫化氫的熱液，由「化學合成細菌」作為生產者支撐獨特食物網。",
+                fishery: "生產者：化學合成細菌（無須陽光） ｜ 生物特化：發光器、大口、慢代謝",
+                bio: "管蟲、盲蝦、深海鮟鱇魚、巨口魚、抹香鯨（潛水覓食）",
+                cam: V3(6, -10, 18),
+                target: V3(6, -15, 0),
+                requireEast: true
+            }
+        };
+
+        const ecoModels = {};
+        const ecoAnimItems = { fish: [], vents: [] };
+
+        function buildEcosystemModels() {
+            // 1. 珊瑚礁生態系
+            const coralGrp = new THREE.Group();
+            coralGrp.position.set(-4, -2.0, 0);
+            const coralColors = [0xf43f5e, 0xfb923c, 0xa855f7, 0xfacc15, 0x2dd4bf];
+            for (let i = 0; i < 14; i++) {
+                const col = coralColors[i % coralColors.length];
+                const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 });
+                const isBranch = i % 2 === 0;
+                const geo = isBranch
+                    ? new THREE.ConeGeometry(0.28 + (i % 3) * 0.08, 0.9 + (i % 4) * 0.2, 6)
+                    : new THREE.DodecahedronGeometry(0.32 + (i % 3) * 0.1, 1);
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set((Math.sin(i * 2.3) * 2.2), isBranch ? 0.35 : 0.2, (Math.cos(i * 1.7) * 2.0));
+                coralGrp.add(mesh);
+            }
+            for (let i = 0; i < 8; i++) {
+                const fish = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.1, 0.35, 5),
+                    new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xfbbf24 : 0x38bdf8, emissive: 0x111111 })
+                );
+                fish.rotation.z = -Math.PI / 2;
+                coralGrp.add(fish);
+                ecoAnimItems.fish.push({ mesh: fish, center: V3(0, 1.0 + (i % 3) * 0.35, 0), radius: 1.2 + (i % 3) * 0.6, speed: 0.8 + i * 0.12, phase: i * 0.9 });
+            }
+            coralGrp.visible = false;
+            ecosystemGroup.add(coralGrp);
+            ecoModels.coral = coralGrp;
+
+            // 2. 河口與紅樹林生態系
+            const estGrp = new THREE.Group();
+            estGrp.position.set(-11.5, 0.1, 0);
+            const mudFlat = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.6, 3.0, 0.3, 16),
+                new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 })
+            );
+            mudFlat.position.y = -0.1;
+            estGrp.add(mudFlat);
+            for (let i = 0; i < 7; i++) {
+                const tx = Math.sin(i * 1.8) * 1.4;
+                const tz = Math.cos(i * 1.8) * 1.4;
+                const trunk = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.08, 0.14, 1.1, 6),
+                    new THREE.MeshStandardMaterial({ color: 0x78350f })
+                );
+                trunk.position.set(tx, 0.55, tz);
+                estGrp.add(trunk);
+                const canopy = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.55, 1),
+                    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })
+                );
+                canopy.position.set(tx, 1.25, tz);
+                estGrp.add(canopy);
+                // 氣生根
+                for (let r = 0; r < 3; r++) {
+                    const root = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.02, 0.03, 0.5, 4),
+                        new THREE.MeshStandardMaterial({ color: 0x92400e })
+                    );
+                    root.position.set(tx + Math.cos(r * 2.1) * 0.22, 0.2, tz + Math.sin(r * 2.1) * 0.22);
+                    root.rotation.z = (r - 1) * 0.25;
+                    estGrp.add(root);
+                }
+            }
+            estGrp.visible = false;
+            ecosystemGroup.add(estGrp);
+            ecoModels.estuary = estGrp;
+
+            // 3. 大洋表層生態系
+            const pelGrp = new THREE.Group();
+            pelGrp.position.set(14, -1.5, 0);
+            for (let i = 0; i < 7; i++) {
+                const tuna = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.18, 0.75, 6),
+                    new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.4, roughness: 0.3 })
+                );
+                tuna.rotation.z = -Math.PI / 2;
+                pelGrp.add(tuna);
+                ecoAnimItems.fish.push({ mesh: tuna, center: V3(0, (i % 3 - 1) * 0.5, 0), radius: 2.2 + (i % 2) * 0.9, speed: 0.55 + i * 0.08, phase: i * 1.1 });
+            }
+            const plankGeo = new THREE.BufferGeometry();
+            const plankPts = [];
+            for (let i = 0; i < 80; i++) {
+                plankPts.push((Math.random() - 0.5) * 7, (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 6);
+            }
+            plankGeo.setAttribute('position', new THREE.Float32BufferAttribute(plankPts, 3));
+            pelGrp.add(new THREE.Points(plankGeo, new THREE.PointsMaterial({ color: 0x4ade80, size: 0.12, transparent: true, opacity: 0.8 })));
+            pelGrp.visible = false;
+            ecosystemGroup.add(pelGrp);
+            ecoModels.pelagic = pelGrp;
+
+            // 4. 深海熱泉與無光生態系
+            const deepGrp = new THREE.Group();
+            deepGrp.position.set(6, -15.5, 0);
+            for (let i = 0; i < 3; i++) {
+                const h = 1.6 + i * 0.5;
+                const chimney = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.22, 0.55, h, 8),
+                    new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.9 })
+                );
+                chimney.position.set((i - 1) * 1.6, h / 2, (i % 2) * 0.8);
+                deepGrp.add(chimney);
+
+                for (let p = 0; p < 6; p++) {
+                    const puff = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.16, 6, 6),
+                        new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.5 })
+                    );
+                    deepGrp.add(puff);
+                    ecoAnimItems.vents.push({ mesh: puff, baseX: (i - 1) * 1.6, baseY: h, baseZ: (i % 2) * 0.8, offset: p / 6 });
+                }
+            }
+            // 發光生物點
+            const bioGeo = new THREE.BufferGeometry();
+            const bioPts = [];
+            for (let i = 0; i < 24; i++) {
+                bioPts.push((Math.random() - 0.5) * 6, 0.6 + Math.random() * 2.5, (Math.random() - 0.5) * 4);
+            }
+            bioGeo.setAttribute('position', new THREE.Float32BufferAttribute(bioPts, 3));
+            deepGrp.add(new THREE.Points(bioGeo, new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.16 })));
+            deepGrp.visible = false;
+            ecosystemGroup.add(deepGrp);
+            ecoModels.deepsea = deepGrp;
+        }
+        buildEcosystemModels();
+
+        let activeEcosystemKey = null;
+        function selectEcosystem(key) {
+            const eco = ecosystemData[key];
+            if (!eco) return;
+
+            const btn = document.getElementById(`btn-eco-${key}`);
+            if (activeEcosystemKey === key) {
+                ecoModels[key].visible = false;
+                if (btn) btn.classList.remove('active');
+                activeEcosystemKey = null;
+                return;
+            }
+
+            // 關閉漁具顯示，避免視覺干擾
+            if (activeFisheryKey) {
+                setGearVisible(activeFisheryKey, false);
+                const fBtn = document.getElementById(`btn-fish-${activeFisheryKey}`);
+                if (fBtn) fBtn.classList.remove('active');
+                activeFisheryKey = null;
+            }
+
+            Object.keys(ecoModels).forEach(k => {
+                ecoModels[k].visible = false;
+                const b = document.getElementById(`btn-eco-${k}`);
+                if (b) b.classList.remove('active');
+            });
+
+            if (eco.requireEast && currentRegionMode === 'west') {
+                setRegionMode('east');
+            }
+            if (currentScaleMode === 'real') setScaleMode('edu');
+
+            ecoModels[key].visible = true;
+            if (btn) btn.classList.add('active');
+            activeEcosystemKey = key;
+
+            document.getElementById('info-badge').style.backgroundColor = eco.color;
+            document.getElementById('info-title').innerText = eco.title;
+            document.getElementById('info-subtitle').innerText = eco.subtitle;
+            document.getElementById('info-desc').innerText = eco.desc;
+            document.getElementById('info-fishery').innerText = eco.fishery;
+            document.getElementById('info-bio').innerText = eco.bio;
+
+            targetCamPos = eco.cam.clone();
+            targetCtrlPos = eco.target.clone();
+        }
+
+        // 平滑視角切換
+        let targetCamPos = null;
+        let targetCtrlPos = null;
+
+        function setCameraView(mode) {
+            if (mode === 'overview') {
+                targetCamPos = V3(-20, 26, 48);
+                targetCtrlPos = V3(8, -4, 0);
+            } else if (mode === 'geo') {
+                targetCamPos = V3(6, 56, 8);
+                targetCtrlPos = V3(6, 0, 0);
+            } else if (mode === 'bio') {
+                targetCamPos = V3(8, -4, 52);
+                targetCtrlPos = V3(8, -6, 0);
+            }
+        }
+
+        controls.addEventListener('start', () => {
+            targetCamPos = null;
+            targetCtrlPos = null;
+        });
+
+        // ============================================================
+        // 動畫迴圈：update(dt) 與 render 分離，dt 設上限避免切換分頁後暴衝
+        // ============================================================
+        const clock = new THREE.Clock();
+        let elapsed = 0;
+
+        function update(dt) {
+            elapsed += dt;
+            const t = elapsed;
+
+            // 動態海浪起伏
+            const wavePos = waveGeo.attributes.position;
+            for (let i = 0; i < wavePos.count; i++) {
+                const wx = wavePos.getX(i);
+                const wz = wavePos.getZ(i);
+                wavePos.setY(i, Math.sin(wx * 0.35 + t * 1.8) * 0.16 + Math.cos(wz * 0.4 + t * 1.4) * 0.12);
+            }
+            wavePos.needsUpdate = true;
+            waveGeo.computeVertexNormals();
+
+            // 平滑縮放垂直比例
+            oceanWorld.scale.y += (targetScaleY - oceanWorld.scale.y) * Math.min(1, dt * 5);
+            oceanWorld.updateMatrixWorld();
+
+            // 漁船隨波浪起伏（縱搖 + 橫搖）
+            boats.forEach((boat, idx) => {
+                boat.position.y = Y_SURFACE + Math.sin(t * 1.8 + idx * 1.7) * 0.06;
+                boat.rotation.z = Math.sin(t * 1.3 + idx) * 0.035;
+                boat.rotation.x = Math.sin(t * 1.1 + idx * 2.3) * 0.045;
+                (boat.userData.spinners || []).forEach(s => { s.rotation.y += dt * 2.5; });
+                boat.updateMatrixWorld(true);
+            });
+
+            // 魷釣集魚燈亮度
+            const squidOn = activeFisheryKey === 'squid';
+            squidLight.intensity += ((squidOn ? 2.4 : 0) - squidLight.intensity) * Math.min(1, dt * 4);
+            const sq = boatRefs.squid.userData;
+            sq.haloMat.opacity += ((squidOn ? 1.0 : 0.45) - sq.haloMat.opacity) * Math.min(1, dt * 4);
+            const haloScale = squidOn ? 0.36 : 0.2;
+            sq.halos.forEach(h => { h.scale.setScalar(h.scale.x + (haloScale - h.scale.x) * Math.min(1, dt * 4)); });
+
+            // 漁具動畫（僅更新目前顯示的那一組）
+            if (activeFisheryKey) {
+                const v = gearVariants[activeFisheryKey][currentRegionMode];
+                if (v && v.update) v.update(dt, t);
+            }
+
+            // 透光區魚群游動
+            fishGroup.children.forEach(fish => {
+                fish.position.x += fish.userData.speed * dt;
+                fish.position.y += Math.sin(t * 1.5 + fish.userData.phase) * 0.002;
+                fish.userData.tail.rotation.y = Math.sin(t * 9 + fish.userData.phase) * 0.5;
+                if (fish.position.x > X_HIGH - 1) fish.position.x = X_COAST + 1.5;
+            });
+
+            // 深海發光粒子閃爍
+            glowMat.opacity = 0.5 + Math.sin(t * 3) * 0.4;
+
+            // 生態系動畫：魚群游動與深海熱泉煙霧
+            if (activeEcosystemKey === 'coral' || activeEcosystemKey === 'pelagic') {
+                ecoAnimItems.fish.forEach(item => {
+                    const ang = t * item.speed + item.phase;
+                    item.mesh.position.set(
+                        item.center.x + Math.cos(ang) * item.radius,
+                        item.center.y + Math.sin(t * 2 + item.phase) * 0.15,
+                        item.center.z + Math.sin(ang) * item.radius
+                    );
+                    item.mesh.rotation.y = -ang + Math.PI / 2;
+                });
+            }
+            if (activeEcosystemKey === 'deepsea') {
+                ecoAnimItems.vents.forEach(v => {
+                    const prog = (t * 0.35 + v.offset) % 1;
+                    v.mesh.position.set(v.baseX + Math.sin(t * 3 + v.offset * 6) * 0.1, v.baseY + prog * 2.2, v.baseZ);
+                    v.mesh.scale.setScalar(0.6 + prog * 1.4);
+                    v.mesh.material.opacity = (1 - prog) * 0.5;
+                });
+            }
+
+            // 平滑鏡頭移動
+            if (targetCamPos && targetCtrlPos) {
+                const k = Math.min(1, dt * 3.6);
+                camera.position.lerp(targetCamPos, k);
+                controls.target.lerp(targetCtrlPos, k);
+                if (camera.position.distanceTo(targetCamPos) < 0.2) {
+                    targetCamPos = null;
+                    targetCtrlPos = null;
+                }
+            }
+            controls.update();
+        }
+
+        function render() {
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            update(dt);
+            render();
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
