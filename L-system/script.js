@@ -316,7 +316,10 @@ const resetBtn = document.getElementById("resetBtn");
 const generateBtn = document.getElementById("generateBtn");
 //const redrawBtn = document.getElementById("redrawBtn"); // New redraw button
 
-// ===== 範本名稱（選單顯示「編號. 名稱」；與影片模式程式碼分開，獨立區塊）=====
+// ============================================================
+// 範本名稱（一般模式選單用）— 獨立區塊，與影片模式程式碼分開
+// 名稱經逐組實跑定名（2026-12-29），調整時只改此陣列
+// ============================================================
 const LSYS_NAMES = [
     "方格碎形叢", "科赫曲線", "鏤空方框碎形", "碎形花環", "謝爾賓斯基地毯",
     "謝爾賓斯基地毯（與第 5 組相同）", "扇形樹", "十字碎形框", "植物分枝", "叢生植物",
@@ -510,6 +513,9 @@ let tree = buildTree(symbols, "+-"); // Build the tree
 
 let rules = [];
 let len = 50;
+
+// 影片模式部分繪製上限（null = 全部繪製，行為與原本完全相同）
+let __vmDrawLimit = null;
 
 
 
@@ -1033,7 +1039,11 @@ function draw() {
     let depth = 0;
     const palette = ["#34d399", "#38bdf8", "#a78bfa", "#fbbf24", "#f472b6"];
 
-    for (let i = 0; i < syms.length; i++) {
+    const vmLimit = (__vmDrawLimit === null || __vmDrawLimit === undefined)
+        ? syms.length
+        : Math.max(0, Math.min(Math.floor(__vmDrawLimit), syms.length));
+
+    for (let i = 0; i < vmLimit; i++) {
         let current = syms[i];
         ctx.strokeStyle = palette[depth % palette.length];
 
@@ -1085,6 +1095,20 @@ function draw() {
 
             default:
                 break;
+        }
+    }
+
+    // 影片模式部分繪製：在海龜目前位置畫亮色圓點標記
+    if (__vmDrawLimit !== null && __vmDrawLimit !== undefined && vmLimit < syms.length) {
+        ctx.save();
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 / Math.max(0.05, scale), 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.restore();
+        // 補回未閉合分支的 save，避免部分繪製污染下一次 draw 的 transform 堆疊
+        for (let k = 0; k < depth; k++) {
+            ctx.restore();
         }
     }
 
@@ -1172,3 +1196,322 @@ angleInput.addEventListener("input", draw);
 scaleSlider.addEventListener("input", redraw); // Redraw on scale change
 
 setup();
+
+// ============================================================
+// 影片模式（?video=1 才啟動，純增不改：一般模式完全不受影響）
+// ============================================================
+(function initVideoMode() {
+    const isVideo = new URLSearchParams(window.location.search).get("video") === "1";
+    if (!isVideo) return;
+
+    document.body.classList.add("video-mode");
+
+    // ---- 固定種子 PRNG（mulberry32），僅影片模式取代 Math.random ----
+    function mulberry32(a) {
+        return function () {
+            a |= 0;
+            a = (a + 0x6D2B79F5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    let vmSeed = 12345;
+    let vmRng = mulberry32(vmSeed);
+    Math.random = function () { return vmRng(); };
+    function reseed() { vmRng = mulberry32(vmSeed); }
+
+    // ---- 覆層 DOM（JS 動態建立） ----
+    function makeOverlay(id) {
+        const el = document.createElement("div");
+        el.id = id;
+        el.style.display = "none";
+        document.body.appendChild(el);
+        return el;
+    }
+    // v3：左側說明欄容器，覆層依「標題→說明卡→字串→替換片段」順序排入
+    const vmPanel = document.createElement("div");
+    vmPanel.id = "vm-panel";
+    document.body.appendChild(vmPanel);
+    function makePanelChild(id) {
+        const el = document.createElement("div");
+        el.id = id;
+        el.style.display = "none";
+        vmPanel.appendChild(el);
+        return el;
+    }
+    const vmTitleEl = makePanelChild("vm-title");
+    const vmCardEl = makePanelChild("vm-card");
+    const vmStringEl = makePanelChild("vm-string");
+    const vmFragEl = makePanelChild("vm-frag");
+
+    function escapeHtml(s) {
+        return String(s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function showString(text, highlightStart, highlightEnd, newStart, newEnd) {
+        text = String(text === null || text === undefined ? "" : text);
+        let hs = (typeof highlightStart === "number") ? highlightStart : -1;
+        let he = (typeof highlightEnd === "number") ? highlightEnd : -1;
+        let ns = (typeof newStart === "number") ? newStart : -1;
+        let ne = (typeof newEnd === "number") ? newEnd : -1;
+        let view = text;
+        let offset = 0;
+        let prefix = "", suffix = "";
+        if (text.length > 120) {
+            if (hs >= 0 && he > hs) {
+                const mid = Math.floor((hs + he) / 2);
+                let start = Math.max(0, mid - 60);
+                let end = Math.min(text.length, start + 120);
+                start = Math.max(0, end - 120);
+                view = text.slice(start, end);
+                offset = start;
+                if (start > 0) prefix = "…";
+                if (end < text.length) suffix = "…";
+            } else {
+                view = text.slice(0, 60) + "\u0001" + text.slice(text.length - 60);
+                // 以特殊標記切出前後段，避免高亮計算混淆
+                const parts = view.split("\u0001");
+                vmStringEl.innerHTML = escapeHtml(prefix + parts[0]) + "…" + escapeHtml(parts[1] + suffix);
+                vmStringEl.style.display = "block";
+                return;
+            }
+        }
+        // 逐字分類（mark 高亮／new 新長出），連續同類合併成段
+        const cls = (i) => {
+            const gi = i + offset;
+            if (ns >= 0 && gi >= ns && gi < ne) return "new";
+            if (hs >= 0 && gi >= hs && gi < he) return "mark";
+            return "";
+        };
+        let html = escapeHtml(prefix);
+        let runCls = "", runText = "";
+        const flush = () => {
+            if (!runText) return;
+            if (runCls === "mark") html += "<mark>" + escapeHtml(runText) + "</mark>";
+            else if (runCls === "new") html += '<span class="new">' + escapeHtml(runText) + "</span>";
+            else html += escapeHtml(runText);
+            runText = "";
+        };
+        for (let i = 0; i < view.length; i++) {
+            const c = cls(i);
+            if (c !== runCls) { flush(); runCls = c; }
+            runText += view[i];
+        }
+        flush();
+        html += escapeHtml(suffix);
+        vmStringEl.innerHTML = html;
+        vmStringEl.style.display = "block";
+    }
+    function hideString() { vmStringEl.style.display = "none"; }
+    function showFrag(text) { vmFragEl.innerHTML = String(text); vmFragEl.style.display = "block"; }
+    function hideFrag() { vmFragEl.style.display = "none"; }
+    function showCard(html) { vmCardEl.innerHTML = String(html); vmCardEl.style.display = "block"; }
+    function hideCard() { vmCardEl.style.display = "none"; }
+    function showTitle(text) { vmTitleEl.textContent = String(text); vmTitleEl.style.display = "block"; }
+    function hideTitle() { vmTitleEl.style.display = "none"; }
+
+    // ---- 內部 reset：呼叫既有 reset()、清除繪製上限、重置 PRNG ----
+    function vmReset() {
+        reseed();
+        __vmDrawLimit = null;
+        reset();
+    }
+
+    const presetSelect = document.getElementById("lSystemSelect");
+
+    // ---- 世代快取（供 render(t) 冪等重算） ----
+    let snapCache = { key: null, snaps: new Map(), maxGen: -1 };
+    function cacheKey() {
+        return JSON.stringify([axiomInput.value, ruleInput.value, angleInput.value, vmSeed]);
+    }
+    function takeSnap() {
+        return {
+            sentence: sentence,
+            generationCount: generationCount,
+            len: len,
+            scale: scale,
+            xOrigin: xOriginSlider.value,
+            yOrigin: yOriginSlider.value,
+            scaleSlider: scaleSlider.value
+        };
+    }
+    function applySnap(snap) {
+        sentence = snap.sentence;
+        generationCount = snap.generationCount;
+        len = snap.len;
+        scale = snap.scale;
+        xOriginSlider.value = snap.xOrigin;
+        yOriginSlider.value = snap.yOrigin;
+        scaleSlider.value = snap.scaleSlider;
+    }
+    function ensureGeneration(targetGen) {
+        const key = cacheKey();
+        if (snapCache.key !== key) {
+            snapCache = { key: key, snaps: new Map(), maxGen: -1 };
+        }
+        if (snapCache.snaps.has(targetGen)) {
+            applySnap(snapCache.snaps.get(targetGen));
+            return;
+        }
+        if (snapCache.maxGen < 0) {
+            vmReset();
+            snapCache.snaps.set(0, takeSnap());
+            snapCache.maxGen = 0;
+        }
+        if (snapCache.snaps.has(targetGen)) {
+            applySnap(snapCache.snaps.get(targetGen));
+            return;
+        }
+        // 從已快取的最大世代接著往下 generate
+        applySnap(snapCache.snaps.get(snapCache.maxGen));
+        while (generationCount < targetGen) {
+            const before = sentence;
+            generate();
+            if (sentence === before && generationCount <= snapCache.maxGen) break;
+            snapCache.snaps.set(generationCount, takeSnap());
+            snapCache.maxGen = generationCount;
+            if (generationCount >= targetGen) break;
+            // 防止無限迴圈：generate 若因上限未增加世代則跳出
+            if (!snapCache.snaps.has(generationCount)) break;
+        }
+        if (snapCache.snaps.has(targetGen)) {
+            applySnap(snapCache.snaps.get(targetGen));
+        }
+    }
+
+    // ---- window.__lsys API ----
+    const api = {
+        setPreset(n) {
+            const idx = Math.max(0, Math.min(lSystems.length - 1, (parseInt(n, 10) || 1) - 1));
+            if (presetSelect) presetSelect.value = String(idx);
+            updateDisplay(idx);
+            vmReset();
+        },
+        setSystem(cfg) {
+            if (!cfg) return;
+            if (cfg.axiom !== undefined) axiomInput.value = String(cfg.axiom);
+            if (cfg.rules !== undefined) {
+                if (Array.isArray(cfg.rules)) {
+                    ruleInput.value = cfg.rules.map(r => `${r.input} -> ${r.output}`).join("\n");
+                } else {
+                    ruleInput.value = String(cfg.rules);
+                }
+            }
+            if (cfg.angle !== undefined) angleInput.value = String(cfg.angle);
+            vmReset();
+        },
+        reset() { vmReset(); },
+        generate(n) {
+            const count = Math.max(0, parseInt(n, 10) || 0);
+            for (let i = 0; i < count; i++) generate();
+        },
+        setSeed(n) {
+            vmSeed = (parseInt(n, 10) || 0) | 0;
+            reseed();
+        },
+        fit() { autoFitView(); draw(); },
+        setDrawProgress(p) {
+            const total = getSymbols(sentence).length;
+            const clamped = Math.max(0, Math.min(1, Number(p) || 0));
+            __vmDrawLimit = Math.floor(clamped * total);
+            draw();
+        },
+        showString, hideString,
+        showCard, hideCard,
+        showTitle, hideTitle,
+        setTimeline(events) {
+            vmTimeline = Array.isArray(events) ? events.slice() : [];
+            window.render = renderTimeline;
+        },
+        getState() {
+            return {
+                generation: generationCount,
+                symbols: getSymbols(sentence).length,
+                sentence: sentence,
+                angle: parseFloat(angleInput.value)
+            };
+        }
+    };
+    window.__lsys = api;
+
+    // ---- 時間軸 render(t)：每次完整重算，無狀態、冪等 ----
+    let vmTimeline = [];
+    function renderTimeline(t) {
+        t = Number(t) || 0;
+        // 找作用中事件（最後一個 ev.t <= t）
+        let active = null;
+        let gen = 0;
+        // 從頭重放覆層狀態，保證任意 t 冪等
+        let ovString;   // undefined = 未設定（維持隱藏起點）
+        let ovFrag;
+        let ovCard;
+        let ovTitle;
+        for (const ev of vmTimeline) {
+            if (!ev || typeof ev.t !== "number" || ev.t > t) continue;
+            active = ev;
+            if (typeof ev.gen === "number") gen = ev.gen;
+            if (ev.string !== undefined) ovString = ev.string;
+            if (ev.frag !== undefined) ovFrag = ev.frag;
+            if (ev.card !== undefined) ovCard = ev.card;
+            if (ev.title !== undefined) ovTitle = ev.title;
+        }
+
+        ensureGeneration(gen);
+        snapCache.key = cacheKey(); // ensureGeneration 可能已更新
+
+        // 進度插值
+        let p = 1;
+        if (active && active.prog !== undefined) {
+            const progDur = (typeof active.progDur === "number" && active.progDur > 0) ? active.progDur : 0;
+            const progFrom = (typeof active.progFrom === "number") ? active.progFrom : active.prog;
+            if (progDur > 0 && t < active.t + progDur) {
+                const f = Math.max(0, Math.min(1, (t - active.t) / progDur));
+                p = progFrom + (active.prog - progFrom) * f;
+            } else {
+                p = active.prog;
+            }
+        }
+        const total = getSymbols(sentence).length;
+        __vmDrawLimit = Math.floor(Math.max(0, Math.min(1, p)) * total);
+        if (__vmDrawLimit >= total) __vmDrawLimit = total;
+        draw();
+
+        // 套用覆層
+        applyOverlayValue("string", ovString);
+        applyOverlayValue("frag", ovFrag);
+        applyOverlayValue("card", ovCard);
+        applyOverlayValue("title", ovTitle);
+    }
+    function applyOverlayValue(kind, val) {
+        if (val === undefined || val === null) {
+            if (kind === "string") hideString();
+            else if (kind === "frag") hideFrag();
+            else if (kind === "card") hideCard();
+            else hideTitle();
+            return;
+        }
+        if (kind === "frag") { showFrag(String(val)); return; }
+        if (kind === "string") {
+            if (typeof val === "object") {
+                showString(val.text || "", val.highlightStart, val.highlightEnd, val.newStart, val.newEnd);
+            } else {
+                showString(String(val));
+            }
+        } else if (kind === "card") {
+            showCard(String(val));
+        } else {
+            showTitle(String(val));
+        }
+    }
+    window.render = renderTimeline;
+
+    // ---- 啟動：主角範本（第 9 組，25.7 度植物） ----
+    resizeCanvas();
+    api.setPreset(9);
+    api.fit();
+})();
