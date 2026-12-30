@@ -1,0 +1,1841 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>3D 胺基酸木塊與蛋白質代謝模擬器</title>
+  <!-- Three.js 單檔模組 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg: #eef4f9;
+      --panel-bg: rgba(255, 255, 255, 0.9);
+      --panel-border: rgba(148, 163, 184, 0.35);
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --accent-blue: #2563eb;
+      --accent-blue-hover: #1d4ed8;
+      --accent-emerald: #059669;
+      --accent-emerald-hover: #047857;
+      --accent-amber: #d97706;
+      --shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.12);
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-lg);
+    }
+
+    /* 頂部標題與工具列 */
+    .top-bar {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .title-card {
+      border-radius: var(--radius-lg);
+      padding: 10px 14px;
+      pointer-events: auto;
+      max-width: 440px;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge-primary {
+      background: var(--accent-amber);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+    }
+
+    .title-card h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .legend-card {
+      border-radius: var(--radius-lg);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      display: inline-block;
+      border: 1px solid rgba(15, 23, 42, 0.25);
+    }
+
+    .swatch-circle {
+      border-radius: 50%;
+      background: #10b981;
+    }
+
+    .swatch-wood {
+      border-radius: 3px;
+      background: #d97706;
+    }
+
+    .swatch-shape {
+      border-radius: 3px;
+      background: #8b5cf6;
+    }
+
+    /* 通用按鈕（觸控熱區 >= 44px） */
+    .ui-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+      font-family: inherit;
+    }
+
+    .ui-btn:hover {
+      background: #ffffff;
+      border-color: rgba(37, 99, 235, 0.5);
+    }
+
+    .ui-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ui-btn svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    .ui-btn.is-active {
+      background: var(--accent-blue);
+      color: #ffffff;
+      border-color: var(--accent-blue);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+    }
+
+    .ui-btn.is-metabolism {
+      background: var(--accent-emerald);
+      color: #ffffff;
+      border-color: var(--accent-emerald);
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+    }
+
+    .ui-btn.is-metabolism:hover {
+      background: var(--accent-emerald-hover);
+    }
+
+    .ui-btn.is-toggle-on {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    /* 右側說明面板（可收合） */
+    .info-card {
+      position: fixed;
+      top: calc(82px + var(--safe-top));
+      right: calc(12px + var(--safe-right));
+      width: 310px;
+      max-width: calc(100vw - 24px);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      z-index: 20;
+      max-height: 44dvh;
+      overflow-y: auto;
+      touch-action: pan-y;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+
+    .info-card.is-collapsed .info-body {
+      display: none;
+    }
+
+    .info-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .info-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .info-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      color: #b45309;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .info-badge {
+      font-size: 11px;
+      font-weight: 700;
+      background: #fef3c7;
+      color: #92400e;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .collapse-btn {
+      min-width: 36px;
+      min-height: 36px;
+      padding: 0 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: rgba(248, 250, 252, 0.9);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .info-body {
+      margin-top: 8px;
+    }
+
+    .info-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #334155;
+    }
+
+    .text-emerald { color: #059669; font-weight: 700; }
+    .text-amber { color: #b45309; font-weight: 700; }
+    .text-blue { color: #2563eb; font-weight: 700; }
+
+    .step-indicator {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(203, 213, 225, 0.8);
+    }
+
+    .step-indicator.hidden {
+      display: none;
+    }
+
+    .step-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .step-text {
+      color: var(--accent-blue);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 20%;
+      background: linear-gradient(90deg, #10b981, #2563eb);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    /* 底部控制面板（可收合） */
+    .bottom-dock {
+      position: fixed;
+      bottom: calc(12px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(96vw, 980px);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .dock-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .bottom-dock.is-collapsed .dock-content {
+      display: none;
+    }
+
+    .mode-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .sub-controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(203, 213, 225, 0.8);
+    }
+
+    .sub-controls.hidden {
+      display: none;
+    }
+
+    .step-btn {
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .step-btn:hover {
+      background: #e2e8f0;
+    }
+
+    .step-btn.is-active {
+      background: var(--accent-emerald);
+      color: #ffffff;
+      border-color: var(--accent-emerald);
+    }
+
+    .autoplay-btn {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: none;
+      background: #f59e0b;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .autoplay-btn.is-paused {
+      background: var(--accent-emerald);
+    }
+
+    /* 離線錯誤提示 */
+    .offline-fallback {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--bg);
+      z-index: 100;
+    }
+
+    .offline-card {
+      max-width: 440px;
+      padding: 24px;
+      border-radius: var(--radius-lg);
+      text-align: center;
+    }
+
+    @media (max-width: 820px) {
+      .legend-card {
+        display: none;
+      }
+      .info-card {
+        top: calc(118px + var(--safe-top));
+        width: 280px;
+      }
+      .title-card h1 {
+        font-size: 15px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container" aria-label="3D 胺基酸木塊與蛋白質代謝互動畫布"></div>
+
+  <div id="offline-fallback" class="offline-fallback">
+    <div class="glass-panel offline-card">
+      <h2 style="margin:0 0 8px;font-size:18px;">無法載入 3D 繪圖引擎</h2>
+      <p style="margin:0;font-size:14px;color:#475569;line-height:1.6;">
+        本互動模擬需要載入 Three.js 模組。請確認網路連線後重新整理頁面。
+      </p>
+    </div>
+  </div>
+
+  <!-- 頂部標題與工具列 -->
+  <header class="top-bar">
+    <div class="glass-panel title-card">
+      <div class="title-row">
+        <span class="badge-primary">3D 互動生物</span>
+        <h1>胺基酸木塊與蛋白質代謝</h1>
+      </div>
+      <p class="subtitle" id="status-subtitle">單指／左鍵旋轉 • 雙指捏合／滾輪縮放 • 雙指平移／右鍵平移</p>
+    </div>
+
+    <div class="top-actions">
+      <div class="glass-panel legend-card" aria-label="圖例">
+        <span class="legend-item"><span class="swatch swatch-circle"></span>胺基 (-NH₂) 卡榫</span>
+        <span class="legend-item"><span class="swatch swatch-wood"></span>碳骨架木塊</span>
+        <span class="legend-item"><span class="swatch swatch-shape"></span>20 種不同形狀</span>
+      </div>
+
+      <button type="button" id="btn-toggle-labels" class="ui-btn is-toggle-on" onclick="toggleLabels()" title="切換 3D 標註顯示">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+          <line x1="7" y1="7" x2="7.01" y2="7"></line>
+        </svg>
+        <span id="label-btn-text">標註：開</span>
+      </button>
+
+      <button type="button" id="btn-reset-view" class="ui-btn" onclick="resetView()" title="重置視角">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+          <path d="M3 3v5h5"></path>
+        </svg>
+        <span>重置視角</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 右側可收合說明卡片 -->
+  <aside id="info-card" class="glass-panel info-card" aria-label="概念說明">
+    <div class="info-header">
+      <div class="info-title-wrap">
+        <h2 id="info-title" class="info-title">20 種胺基酸木塊</h2>
+        <span id="info-badge" class="info-badge">基本單元</span>
+      </div>
+      <button type="button" id="btn-collapse-info" class="collapse-btn" onclick="toggleInfoCard()">收合</button>
+    </div>
+    <div class="info-body">
+      <p id="info-desc" class="info-desc">
+        每塊不同形狀的木塊都配有兩部分：<br>
+        • <span class="text-emerald">綠色卡榫／扣環（胺基）</span>：用來與下一塊木塊銜接（形成胜肽鍵），含氮無法燃燒。<br>
+        • <span class="text-amber">木塊主體（碳骨架）</span>：由碳、氫、氧組成，可燃燒發電 (ATP)。
+      </p>
+      <div id="metabolism-step-indicator" class="step-indicator hidden">
+        <div class="step-meta">
+          <span>代謝進度</span>
+          <span id="step-text" class="step-text">步驟 1 / 5</span>
+        </div>
+        <div class="progress-track">
+          <div id="step-progress" class="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 底部可收合控制面板 -->
+  <section id="bottom-dock" class="glass-panel bottom-dock" aria-label="模式切換與步驟控制">
+    <div class="dock-header">
+      <span class="dock-label">互動模式控制列</span>
+      <button type="button" id="btn-collapse-dock" class="collapse-btn" onclick="toggleBottomDock()">收合面板</button>
+    </div>
+
+    <div class="dock-content">
+      <div class="mode-row">
+        <button type="button" onclick="setMode('palette')" id="btn-palette" class="ui-btn mode-btn is-active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+          <span>20 種胺基酸木塊</span>
+        </button>
+        <button type="button" onclick="setMode('muscle')" id="btn-muscle" class="ui-btn mode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h16M4 12h16M4 16h16"></path></svg>
+          <span>肌肉蛋白</span>
+        </button>
+        <button type="button" onclick="setMode('enzyme')" id="btn-enzyme" class="ui-btn mode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 12 20 8"></path></svg>
+          <span>酵素（活性部位）</span>
+        </button>
+        <button type="button" onclick="setMode('hormone')" id="btn-hormone" class="ui-btn mode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="12" r="4"></circle><path d="M11 12h10M18 12v4M15 12v3"></path></svg>
+          <span>激素（鑰匙）</span>
+        </button>
+        <button type="button" onclick="setMode('hemoglobin')" id="btn-hemoglobin" class="ui-btn mode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="3"></circle><circle cx="16" cy="8" r="3"></circle><circle cx="8" cy="16" r="3"></circle><circle cx="16" cy="16" r="3"></circle></svg>
+          <span>血紅素</span>
+        </button>
+        <button type="button" onclick="setMode('antibody')" id="btn-antibody" class="ui-btn mode-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20v-8M12 12 6 5M12 12l6-7"></path></svg>
+          <span>抗體（Y 字型）</span>
+        </button>
+        <button type="button" onclick="setMode('metabolism')" id="btn-metabolism" class="ui-btn mode-btn is-metabolism">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v4M12 17v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M3 12h4M17 12h4"></path></svg>
+          <span>去胺與代謝工廠</span>
+        </button>
+      </div>
+
+      <div id="metabolism-controls" class="sub-controls hidden">
+        <button type="button" onclick="setMetabolismStep(1)" class="step-btn">1. 胺基酸木塊</button>
+        <button type="button" onclick="setMetabolismStep(2)" class="step-btn">2. 拆卡榫與燃燒</button>
+        <button type="button" onclick="setMetabolismStep(3)" class="step-btn">3. 血管安全打包</button>
+        <button type="button" onclick="setMetabolismStep(4)" class="step-btn">4. 肝臟合成尿素</button>
+        <button type="button" onclick="setMetabolismStep(5)" class="step-btn">5. 腎臟過濾排出</button>
+        <button type="button" onclick="toggleAutoPlay()" id="btn-autoplay" class="autoplay-btn">暫停輪播</button>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // --- 全域狀態 ---
+    let scene, camera, renderer, clock;
+    let bricks = [];
+    let currentMode = 'palette';
+    let metabolismStep = 1;
+    let autoPlay = true;
+    let autoPlayTimer = 0;
+    let labelsVisible = true;
+    const labelSprites = [];
+
+    // 代謝工廠 3D 群組
+    let metabolismGroup, powerPlantGroup, vesselGroup, liverGroup, kidneyGroup;
+    let heroBrick, ammoniaCloud, packageBox, furnaceFire;
+    const ureaCubes = [];
+    const urineDrops = [];
+    const energySparks = [];
+    const stationPads = [];
+    const bloodCells = [];
+
+    // 胺基酸池與過場狀態
+    let poolTrayGroup;
+    let transitionPhase = 'assembled'; // 'disassembling' | 'assembled'
+    let transitionTimer = 0;
+    let pendingMode = null;
+
+    // 相機與視口控制狀態
+    const DEFAULT_CAMERA = { theta: 0.42, phi: 1.08, radius: 22 };
+    const cameraState = {
+      theta: DEFAULT_CAMERA.theta,
+      phi: DEFAULT_CAMERA.phi,
+      radius: DEFAULT_CAMERA.radius,
+      targetTheta: DEFAULT_CAMERA.theta,
+      targetPhi: DEFAULT_CAMERA.phi,
+      targetRadius: DEFAULT_CAMERA.radius
+    };
+    const focusTarget = new THREE.Vector3(0, 0, 0);
+    const targetLookAt = new THREE.Vector3(0, 0, 0);
+    const panOffset = new THREE.Vector3(0, 0, 0);
+    const targetPanOffset = new THREE.Vector3(0, 0, 0);
+
+    // 統一指標追蹤 (Pointer Events)
+    const activePointers = new Map();
+    let lastPinchDist = null;
+    let lastPinchMid = null;
+    let lastSinglePos = null;
+    let isPanningMouse = false;
+
+    const BLOCK_SPACING = 1.65;
+
+    // 20 種標準胺基酸
+    const AMINO_ACIDS = [
+      { name: '甘胺酸', code: 'Gly', color: 0xe63946 },
+      { name: '丙胺酸', code: 'Ala', color: 0xf4a261 },
+      { name: '纈胺酸', code: 'Val', color: 0xe9c46a },
+      { name: '白胺酸', code: 'Leu', color: 0x2a9d8f },
+      { name: '異白胺酸', code: 'Ile', color: 0x457b9d },
+      { name: '脯胺酸', code: 'Pro', color: 0x8d99ae },
+      { name: '苯丙胺酸', code: 'Phe', color: 0x9b5de5 },
+      { name: '酪胺酸', code: 'Tyr', color: 0xf15bb5 },
+      { name: '色胺酸', code: 'Trp', color: 0x00bbf9 },
+      { name: '絲胺酸', code: 'Ser', color: 0x00f5d4 },
+      { name: '蘇胺酸', code: 'Thr', color: 0xff9f1c },
+      { name: '半胱胺酸', code: 'Cys', color: 0xffbf69 },
+      { name: '甲硫胺酸', code: 'Met', color: 0xcbf3f0 },
+      { name: '天門冬醯胺', code: 'Asn', color: 0x2ec4b6 },
+      { name: '麩醯胺酸', code: 'Gln', color: 0xe71d36 },
+      { name: '天門冬胺酸', code: 'Asp', color: 0x3a86ff },
+      { name: '麩胺酸', code: 'Glu', color: 0x8338ec },
+      { name: '離胺酸', code: 'Lys', color: 0xff006e },
+      { name: '精胺酸', code: 'Arg', color: 0xfb5607 },
+      { name: '組胺酸', code: 'His', color: 0x6a994e }
+    ];
+
+    const MODE_INFO = {
+      palette: {
+        title: '20 種胺基酸木塊',
+        badge: '基本單元',
+        desc: '自然界有 20 種不同的胺基酸木塊。<br>• <span class="text-emerald">綠色卡榫／扣環（胺基）</span>：用來與其他木塊銜接。<br>• <span class="text-amber">木塊主體（碳骨架）</span>：形狀各異，可燃燒發電 (ATP)。'
+      },
+      muscle: {
+        title: '肌肉蛋白（結構蛋白）',
+        badge: '重複使用 6 種／共 28 塊',
+        desc: '大量<span class="text-blue">重複使用</span>少數幾種強韌的胺基酸（如白胺酸、異白胺酸、離胺酸等），串聯成兩條長而緊密的纖維束。'
+      },
+      enzyme: {
+        title: '酵素（催化蛋白）',
+        badge: '使用 11 種／共 24 塊',
+        desc: '不一定需要用到全部 20 種，只需精準挑選特定種類並重複排列，就能折疊出帶有「活性部位」的弧形口袋。'
+      },
+      hormone: {
+        title: '激素（訊息蛋白）',
+        badge: '使用 8 種／共 20 塊',
+        desc: '激素分子通常較短小，這裡只用了 8 種胺基酸重複組合成鑰匙形狀，即可精準開啟細胞受器。'
+      },
+      hemoglobin: {
+        title: '血紅素（運輸蛋白）',
+        badge: '使用 10 種／共 24 塊',
+        desc: '由 4 條重複序列的多肽鏈（每條 6 塊木塊）互相聚合成四聚體結構，負責在血液中運送氧氣。'
+      },
+      antibody: {
+        title: '抗體（防禦蛋白）',
+        badge: '使用 12 種／共 32 塊',
+        desc: '由多達 32 塊木塊重複組成堅固的 Y 字形雙鏈結構，兩端尖端會變化不同形狀的木塊來專一鎖住病原體。'
+      },
+      metabolism: {
+        title: '去胺作用與解毒工廠',
+        badge: '拆卸卡榫／扣環',
+        desc: '去胺作用就是將木塊上「用來銜接的綠色卡榫／扣環」拆掉，並將剩下的木塊主體送去燃燒發電。'
+      }
+    };
+
+    // --- 啟動入口 ---
+    window.addEventListener('DOMContentLoaded', () => {
+      if (typeof THREE === 'undefined') {
+        document.getElementById('offline-fallback').style.display = 'flex';
+        return;
+      }
+      clock = new THREE.Clock();
+      initScene();
+      createPoolTray();
+      createBricks();
+      createMetabolismEnvironment();
+      setupControls();
+      setMode('palette');
+      animate();
+    });
+
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xeef4f9);
+      scene.fog = new THREE.FogExp2(0xeef4f9, 0.013);
+
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      // 光源配置
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.68);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+      dirLight.position.set(16, 26, 18);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      dirLight.shadow.camera.near = 1;
+      dirLight.shadow.camera.far = 65;
+      const d = 20;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      scene.add(dirLight);
+
+      const fillLight = new THREE.DirectionalLight(0xa5d8ff, 0.38);
+      fillLight.position.set(-15, 10, -15);
+      scene.add(fillLight);
+
+      // 地板與網格
+      const floorGeo = new THREE.PlaneGeometry(140, 140);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9, metalness: 0.05 });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -4.5;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const gridHelper = new THREE.GridHelper(64, 32, 0xcbd5e1, 0xdbe4ee);
+      gridHelper.position.y = -4.49;
+      scene.add(gridHelper);
+
+      window.addEventListener('resize', onWindowResize);
+      window.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+    }
+
+    // 胺基酸池木盤
+    function createPoolTray() {
+      poolTrayGroup = new THREE.Group();
+      poolTrayGroup.position.set(0, -4.1, 6.2);
+
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.9, metalness: 0.05 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85, metalness: 0.05 });
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.3, 6.2), baseMat);
+      base.receiveShadow = true;
+      poolTrayGroup.add(base);
+
+      const wallFront = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.65, 0.3), rimMat);
+      wallFront.position.set(0, 0.25, 3.05);
+      wallFront.castShadow = true;
+      poolTrayGroup.add(wallFront);
+
+      const wallBack = wallFront.clone();
+      wallBack.position.set(0, 0.25, -3.05);
+      poolTrayGroup.add(wallBack);
+
+      const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.65, 6.4), rimMat);
+      wallLeft.position.set(-9.2, 0.25, 0);
+      wallLeft.castShadow = true;
+      poolTrayGroup.add(wallLeft);
+
+      const wallRight = wallLeft.clone();
+      wallRight.position.set(9.2, 0.25, 0);
+      poolTrayGroup.add(wallRight);
+
+      scene.add(poolTrayGroup);
+    }
+
+    function getPoolSlot(index) {
+      const col = index % 10;
+      const row = Math.floor(index / 10);
+      return {
+        pos: new THREE.Vector3((col - 4.5) * 1.75, -3.55, 4.2 + row * 1.3),
+        rot: new THREE.Euler(0, 0, 0)
+      };
+    }
+
+    // 建立單個胺基酸木塊
+    function createAminoAcidBrick(colorHex, index) {
+      const group = new THREE.Group();
+
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.78,
+        metalness: 0.03
+      });
+
+      const coreBeam = new THREE.Mesh(
+        new THREE.BoxGeometry(1.16, 0.36, 0.36),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 })
+      );
+      coreBeam.castShadow = true;
+      group.add(coreBeam);
+
+      const shapeType = index % 6;
+      let bodyGeo;
+      if (shapeType === 0) {
+        bodyGeo = new THREE.BoxGeometry(0.95, 0.85, 0.85);
+      } else if (shapeType === 1) {
+        bodyGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.9, 6);
+        bodyGeo.rotateZ(Math.PI / 2);
+      } else if (shapeType === 2) {
+        bodyGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.9, 3);
+        bodyGeo.rotateZ(Math.PI / 2);
+      } else if (shapeType === 3) {
+        bodyGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.92, 16);
+        bodyGeo.rotateZ(Math.PI / 2);
+      } else if (shapeType === 4) {
+        bodyGeo = new THREE.OctahedronGeometry(0.52, 0);
+      } else {
+        bodyGeo = new THREE.CylinderGeometry(0.36, 0.54, 0.9, 4);
+        bodyGeo.rotateZ(Math.PI / 2);
+        bodyGeo.rotateX(Math.PI / 4);
+      }
+
+      const carbonPart = new THREE.Mesh(bodyGeo, bodyMat);
+      carbonPart.castShadow = true;
+      carbonPart.receiveShadow = true;
+      group.add(carbonPart);
+
+      // 左側榫孔（受孔）
+      const socketMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.6, metalness: 0.25 });
+      const socketRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 10, 18), socketMat);
+      socketRing.position.set(-0.62, 0, 0);
+      socketRing.rotation.y = Math.PI / 2;
+      group.add(socketRing);
+
+      // 右側綠色胺基卡榫／扣環
+      const aminoGroup = new THREE.Group();
+      aminoGroup.position.set(0.58, 0, 0);
+      const aminoMat = new THREE.MeshStandardMaterial({
+        color: 0x10b981,
+        roughness: 0.35,
+        metalness: 0.1
+      });
+
+      if (index % 2 === 0) {
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.42, 14), aminoMat);
+        pin.rotation.z = Math.PI / 2;
+        pin.position.set(0.2, 0, 0);
+        pin.castShadow = true;
+        aminoGroup.add(pin);
+      } else {
+        const clasp = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.065, 10, 18, Math.PI * 1.45), aminoMat);
+        clasp.position.set(0.18, 0, 0);
+        clasp.rotation.z = -Math.PI * 0.22;
+        clasp.castShadow = true;
+        aminoGroup.add(clasp);
+      }
+      group.add(aminoGroup);
+
+      group.userData = {
+        carbonPart,
+        aminoPart: aminoGroup,
+        aaIndex: index % AMINO_ACIDS.length,
+        targetPos: new THREE.Vector3(),
+        targetRot: new THREE.Euler()
+      };
+
+      return group;
+    }
+
+    function createBricks() {
+      for (let i = 0; i < 40; i++) {
+        const aa = AMINO_ACIDS[i % AMINO_ACIDS.length];
+        const brick = createAminoAcidBrick(aa.color, i);
+        const slot = getPoolSlot(i);
+        brick.position.copy(slot.pos);
+        brick.userData.targetPos.copy(slot.pos);
+        brick.userData.targetRot.copy(slot.rot);
+        scene.add(brick);
+        bricks.push(brick);
+      }
+    }
+
+    // 建立 3D 浮動標註
+    function create3DLabel(text, bgColor = '#0f172a', textColor = '#ffffff') {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = 512;
+      canvas.height = 128;
+
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(12, 16, 488, 96, 28);
+      } else {
+        ctx.rect(12, 16, 488, 96);
+      }
+      ctx.fill();
+
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.font = 'bold 40px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 66);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(4.6, 1.15, 1);
+      sprite.visible = labelsVisible;
+      labelSprites.push(sprite);
+      return sprite;
+    }
+
+    // --- 擬真器官建模：肝臟 (雙葉 + 膽囊 + 血管入口) ---
+    function createAnatomicalLiver() {
+      const group = new THREE.Group();
+
+      const liverMat = new THREE.MeshStandardMaterial({
+        color: 0x8f2424,
+        roughness: 0.42,
+        metalness: 0.08
+      });
+
+      // 右葉（較厚大的楔形圓弧）
+      const rightLobeShape = new THREE.Shape();
+      rightLobeShape.moveTo(-0.3, -1.25);
+      rightLobeShape.bezierCurveTo(1.1, -1.35, 2.05, -0.75, 2.0, 0.35);
+      rightLobeShape.bezierCurveTo(1.95, 1.25, 1.05, 1.55, -0.25, 1.35);
+      rightLobeShape.bezierCurveTo(-0.65, 1.25, -0.75, -0.95, -0.3, -1.25);
+
+      const rightLobeGeo = new THREE.ExtrudeGeometry(rightLobeShape, {
+        depth: 1.55,
+        bevelEnabled: true,
+        bevelThickness: 0.42,
+        bevelSize: 0.36,
+        bevelSegments: 5
+      });
+      rightLobeGeo.center();
+      const rightLobe = new THREE.Mesh(rightLobeGeo, liverMat);
+      rightLobe.position.set(0.55, 0.12, 0);
+      rightLobe.castShadow = true;
+      rightLobe.receiveShadow = true;
+      group.add(rightLobe);
+
+      // 左葉（較扁平、向左尖細延伸）
+      const leftLobeShape = new THREE.Shape();
+      leftLobeShape.moveTo(0.2, 1.1);
+      leftLobeShape.bezierCurveTo(-0.9, 1.05, -2.15, 0.55, -2.25, 0.05);
+      leftLobeShape.bezierCurveTo(-2.2, -0.45, -1.0, -0.75, 0.2, -0.85);
+      leftLobeShape.closePath();
+
+      const leftLobeGeo = new THREE.ExtrudeGeometry(leftLobeShape, {
+        depth: 0.95,
+        bevelEnabled: true,
+        bevelThickness: 0.3,
+        bevelSize: 0.26,
+        bevelSegments: 4
+      });
+      leftLobeGeo.center();
+      const leftLobe = new THREE.Mesh(leftLobeGeo, liverMat);
+      leftLobe.position.set(-1.05, 0.25, 0.15);
+      leftLobe.rotation.y = 0.12;
+      leftLobe.castShadow = true;
+      group.add(leftLobe);
+
+      // 鐮狀韌帶分隔線（淡米色薄膜）
+      const ligament = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 2.05, 1.35),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7, transparent: true, opacity: 0.75 })
+      );
+      ligament.position.set(-0.35, 0.15, 0.45);
+      ligament.rotation.z = -0.15;
+      group.add(ligament);
+
+      // 膽囊（藏在肝臟右葉下緣的梨形綠囊）
+      const gallMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.38, metalness: 0.06 });
+      const gallbladder = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 18), gallMat);
+      gallbladder.scale.set(0.85, 1.35, 0.85);
+      gallbladder.position.set(0.55, -1.05, 0.65);
+      gallbladder.rotation.z = -0.35;
+      gallbladder.castShadow = true;
+      group.add(gallbladder);
+
+      // 肝門靜脈入口（紫藍管）
+      const portalVein = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.25, 1.1, 14),
+        new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.45 })
+      );
+      portalVein.rotation.z = Math.PI / 2;
+      portalVein.position.set(-2.15, -0.35, 0);
+      group.add(portalVein);
+
+      return group;
+    }
+
+    // --- 擬真器官建模：雙側蠶豆狀腎臟 + 腎上腺 + 動靜脈 + 輸尿管 + 膀胱 ---
+    function createAnatomicalKidneyPair() {
+      const group = new THREE.Group();
+
+      const kidneyMat = new THREE.MeshStandardMaterial({
+        color: 0x881337,
+        roughness: 0.42,
+        metalness: 0.08
+      });
+
+      // 蠶豆輪廓（右側內凹為腎門）
+      function makeSingleKidney(isRight) {
+        const kGroup = new THREE.Group();
+        const shape = new THREE.Shape();
+        shape.moveTo(0.15, 1.25);
+        shape.bezierCurveTo(-1.05, 1.35, -1.35, 0.45, -1.3, 0);
+        shape.bezierCurveTo(-1.35, -0.45, -1.05, -1.35, 0.15, -1.25);
+        shape.bezierCurveTo(0.75, -1.18, 0.85, -0.55, 0.32, -0.32);
+        // 腎門凹槽 (Hilum)
+        shape.bezierCurveTo(0.05, -0.18, 0.05, 0.18, 0.32, 0.32);
+        shape.bezierCurveTo(0.85, 0.55, 0.75, 1.18, 0.15, 1.25);
+
+        const geo = new THREE.ExtrudeGeometry(shape, {
+          depth: 0.65,
+          bevelEnabled: true,
+          bevelThickness: 0.32,
+          bevelSize: 0.25,
+          bevelSegments: 5
+        });
+        geo.center();
+
+        const mesh = new THREE.Mesh(geo, kidneyMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        if (isRight) {
+          mesh.scale.x = -1;
+        }
+        kGroup.add(mesh);
+
+        // 腎上腺帽（淡黃褐色）
+        const adrenal = new THREE.Mesh(
+          new THREE.ConeGeometry(0.48, 0.46, 14),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 })
+        );
+        adrenal.scale.set(1.1, 0.8, 0.75);
+        adrenal.position.set(isRight ? 0.12 : -0.12, 1.48, 0);
+        adrenal.rotation.z = isRight ? -0.2 : 0.2;
+        kGroup.add(adrenal);
+
+        return kGroup;
+      }
+
+      const leftKidney = makeSingleKidney(false);
+      leftKidney.position.set(-1.65, 1.15, 0);
+      leftKidney.rotation.z = -0.12;
+      group.add(leftKidney);
+
+      const rightKidney = makeSingleKidney(true);
+      rightKidney.position.set(1.65, 0.95, 0); // 右腎略低（受肝臟壓迫的解剖特徵）
+      rightKidney.rotation.z = 0.12;
+      group.add(rightKidney);
+
+      // 中央腹主動脈（紅）與下腔靜脈（藍）主幹
+      const arteryMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+      const veinMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
+
+      const aorta = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 2.6, 14), arteryMat);
+      aorta.position.set(-0.22, 1.05, -0.15);
+      group.add(aorta);
+
+      const venaCava = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2.6, 14), veinMat);
+      venaCava.position.set(0.22, 1.05, -0.15);
+      group.add(venaCava);
+
+      // 腎動脈／腎靜脈分支
+      const renalBranchA = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 10), arteryMat);
+      renalBranchA.rotation.z = Math.PI / 2;
+      renalBranchA.position.set(0, 1.18, -0.12);
+      group.add(renalBranchA);
+
+      const renalBranchV = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.4, 10), veinMat);
+      renalBranchV.rotation.z = Math.PI / 2;
+      renalBranchV.position.set(0, 0.92, -0.05);
+      group.add(renalBranchV);
+
+      // 雙側輸尿管（米黃半透明彎管，匯入下方膀胱）
+      const ureterMat = new THREE.MeshStandardMaterial({
+        color: 0xeab308,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.3
+      });
+
+      const leftUreterCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.05, 0.85, 0.1),
+        new THREE.Vector3(-0.78, -0.15, 0.15),
+        new THREE.Vector3(-0.35, -1.25, 0.1)
+      ]);
+      const leftUreter = new THREE.Mesh(new THREE.TubeGeometry(leftUreterCurve, 18, 0.11, 10, false), ureterMat);
+      group.add(leftUreter);
+
+      const rightUreterCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.05, 0.65, 0.1),
+        new THREE.Vector3(0.78, -0.25, 0.15),
+        new THREE.Vector3(0.35, -1.25, 0.1)
+      ]);
+      const rightUreter = new THREE.Mesh(new THREE.TubeGeometry(rightUreterCurve, 18, 0.11, 10, false), ureterMat);
+      group.add(rightUreter);
+
+      // 下方膀胱（半透明囊袋，可看到尿液匯聚）
+      const bladderMat = new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.45,
+        roughness: 0.25
+      });
+      const bladder = new THREE.Mesh(new THREE.SphereGeometry(0.78, 20, 20), bladderMat);
+      bladder.scale.set(1.15, 0.88, 0.9);
+      bladder.position.set(0, -1.55, 0.1);
+      group.add(bladder);
+
+      return group;
+    }
+
+    // --- 建立代謝工廠 3D 場景 ---
+    function createMetabolismEnvironment() {
+      metabolismGroup = new THREE.Group();
+      metabolismGroup.visible = false;
+      scene.add(metabolismGroup);
+
+      function addStationPad(x, z, radius, colorHex, labelText, labelY) {
+        const pad = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius + 0.25, 0.35, 32),
+          new THREE.MeshStandardMaterial({
+            color: colorHex,
+            roughness: 0.5,
+            metalness: 0.1,
+            emissive: colorHex,
+            emissiveIntensity: 0.08
+          })
+        );
+        pad.position.set(x, -4.15, z);
+        pad.receiveShadow = true;
+        metabolismGroup.add(pad);
+        stationPads.push(pad);
+
+        const lbl = create3DLabel(labelText, '#0f172a');
+        lbl.position.set(x, labelY, z);
+        metabolismGroup.add(lbl);
+      }
+
+      addStationPad(-7.5, -0.5, 3.2, 0x3b82f6, '1. 拆掉綠色卡榫 (去胺)', 4.5);
+      addStationPad(-7.5, 4.8, 2.9, 0xf59e0b, '2. 粒線體燃燒產能 (ATP)', 2.5);
+      addStationPad(0, 0.5, 3.8, 0xef4444, '3. 血液血管安全打包', 3.4);
+      addStationPad(7.5, -0.5, 3.4, 0xb91c1c, '4. 肝臟解毒 → 尿素磚', 3.9);
+      addStationPad(7.5, 5.4, 3.2, 0x9d174d, '5. 腎臟過濾 → 尿液排出', 3.2);
+
+      // 連接管道
+      const pipeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.3 });
+      const pipe1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 4.2, 12), pipeMat);
+      pipe1.rotation.z = Math.PI / 2;
+      pipe1.position.set(-4.2, 0.5, 0);
+      metabolismGroup.add(pipe1);
+
+      const pipe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 4.2, 12), pipeMat);
+      pipe2.rotation.z = Math.PI / 2;
+      pipe2.position.set(4.2, 0.5, 0);
+      metabolismGroup.add(pipe2);
+
+      const pipe3 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 5.4, 12), pipeMat);
+      pipe3.rotation.x = Math.PI / 2;
+      pipe3.position.set(7.5, -1.8, 2.5);
+      metabolismGroup.add(pipe3);
+
+      // 主角胺基酸木塊
+      heroBrick = createAminoAcidBrick(0xd97706, 0);
+      heroBrick.scale.set(1.55, 1.55, 1.55);
+      heroBrick.position.set(-7.5, 1.1, -0.5);
+      metabolismGroup.add(heroBrick);
+
+      // --- 站點 2：粒線體風格發電爐 ---
+      powerPlantGroup = new THREE.Group();
+      powerPlantGroup.position.set(-7.5, -2.5, 4.8);
+
+      const outerShellMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.35 });
+      const furnace = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 3.2, 20), outerShellMat);
+      furnace.rotation.z = Math.PI / 2;
+      furnace.castShadow = true;
+      powerPlantGroup.add(furnace);
+
+      const endCapL = new THREE.Mesh(new THREE.SphereGeometry(1.45, 18, 18), outerShellMat);
+      endCapL.position.set(-1.55, 0, 0);
+      powerPlantGroup.add(endCapL);
+
+      const endCapR = new THREE.Mesh(new THREE.SphereGeometry(1.45, 18, 18), outerShellMat);
+      endCapR.position.set(1.55, 0, 0);
+      powerPlantGroup.add(endCapR);
+
+      const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.8, 16), outerShellMat);
+      chimney.position.set(-0.8, 1.8, -0.2);
+      chimney.castShadow = true;
+      powerPlantGroup.add(chimney);
+
+      furnaceFire = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.95, 0.22),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      );
+      furnaceFire.position.set(0, -0.1, 1.42);
+      powerPlantGroup.add(furnaceFire);
+
+      for (let i = 0; i < 8; i++) {
+        const spark = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.26, 0),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        spark.position.set((Math.random() - 0.5) * 2.4, 1.4 + Math.random() * 2.0, (Math.random() - 0.5) * 1.4);
+        powerPlantGroup.add(spark);
+        energySparks.push(spark);
+      }
+      metabolismGroup.add(powerPlantGroup);
+
+      // 毒氨氣雲 (-NH3)
+      ammoniaCloud = new THREE.Group();
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0x84cc16,
+        transparent: true,
+        opacity: 0.82,
+        roughness: 0.7
+      });
+      for (let i = 0; i < 6; i++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.42 + Math.random() * 0.22, 16, 16), cloudMat);
+        puff.position.set((Math.random() - 0.5) * 1.0, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8);
+        ammoniaCloud.add(puff);
+      }
+      const nh3Lbl = create3DLabel('毒氨 -NH₃', '#65a30d');
+      nh3Lbl.scale.set(2.4, 0.6, 1);
+      nh3Lbl.position.set(0, 1.15, 0);
+      ammoniaCloud.add(nh3Lbl);
+      ammoniaCloud.position.set(-4.8, 2.3, -0.5);
+      metabolismGroup.add(ammoniaCloud);
+
+      // --- 站點 3：血液血管 ---
+      vesselGroup = new THREE.Group();
+      vesselGroup.position.set(0, 0.5, 0.5);
+
+      const tube = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.55, 7.6, 28, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0xef4444,
+          transparent: true,
+          opacity: 0.26,
+          side: THREE.DoubleSide
+        })
+      );
+      tube.rotation.z = Math.PI / 2;
+      vesselGroup.add(tube);
+
+      // 血管兩端環狀切面
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 });
+      const ringL = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.1, 12, 28), ringMat);
+      ringL.rotation.y = Math.PI / 2;
+      ringL.position.x = -3.8;
+      vesselGroup.add(ringL);
+
+      const ringR = ringL.clone();
+      ringR.position.x = 3.8;
+      vesselGroup.add(ringR);
+
+      // 雙凹圓盤紅血球
+      const rbcGeo = new THREE.TorusGeometry(0.24, 0.11, 10, 18);
+      const rbcMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
+      for (let i = 0; i < 7; i++) {
+        const rbc = new THREE.Mesh(rbcGeo, rbcMat);
+        rbc.position.set(-3.2 + i * 1.1, (Math.random() - 0.5) * 1.3, (Math.random() - 0.5) * 1.3);
+        vesselGroup.add(rbc);
+        bloodCells.push(rbc);
+      }
+
+      // 安全打包載體（丙胺酸／麩醯胺酸）
+      packageBox = new THREE.Group();
+      const pBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 1.3, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 })
+      );
+      pBox.castShadow = true;
+      packageBox.add(pBox);
+      const pTape = new THREE.Mesh(
+        new THREE.BoxGeometry(1.56, 0.3, 1.36),
+        new THREE.MeshStandardMaterial({ color: 0x2563eb })
+      );
+      packageBox.add(pTape);
+      vesselGroup.add(packageBox);
+      metabolismGroup.add(vesselGroup);
+
+      // --- 站點 4：擬真肝臟與尿素輸送帶 ---
+      liverGroup = new THREE.Group();
+      liverGroup.position.set(7.5, 0.4, -0.5);
+
+      const anatomicalLiver = createAnatomicalLiver();
+      liverGroup.add(anatomicalLiver);
+
+      const belt = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.25, 4.4),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+      );
+      belt.position.set(0, -2.1, 2.9);
+      liverGroup.add(belt);
+
+      const ureaMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.1 });
+      for (let i = 0; i < 4; i++) {
+        const uCube = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), ureaMat);
+        uCube.castShadow = true;
+        uCube.position.set(0, -1.55, 1.8 + i * 1.15);
+        liverGroup.add(uCube);
+        ureaCubes.push(uCube);
+      }
+      metabolismGroup.add(liverGroup);
+
+      // --- 站點 5：擬真雙側腎臟與泌尿道 ---
+      kidneyGroup = new THREE.Group();
+      kidneyGroup.position.set(7.5, -1.65, 5.4);
+
+      const anatomicalKidneys = createAnatomicalKidneyPair();
+      kidneyGroup.add(anatomicalKidneys);
+
+      // 沿著輸尿管與膀胱流動的尿液滴
+      for (let i = 0; i < 6; i++) {
+        const drop = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 12, 12),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.4 })
+        );
+        const side = i % 2 === 0 ? -1 : 1;
+        drop.userData = {
+          side,
+          phase: (i / 6)
+        };
+        kidneyGroup.add(drop);
+        urineDrops.push(drop);
+      }
+      metabolismGroup.add(kidneyGroup);
+    }
+
+    // --- 模式切換 ---
+    window.setMode = function(mode) {
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.remove('is-active');
+      });
+      const activeBtn = document.getElementById('btn-' + mode);
+      if (activeBtn && mode !== 'metabolism') {
+        activeBtn.classList.add('is-active');
+      }
+
+      const info = MODE_INFO[mode];
+      document.getElementById('info-title').textContent = info.title;
+      document.getElementById('info-badge').textContent = info.badge;
+      document.getElementById('info-desc').innerHTML = info.desc;
+
+      const metaControls = document.getElementById('metabolism-controls');
+      const stepInd = document.getElementById('metabolism-step-indicator');
+
+      if (mode === 'metabolism') {
+        currentMode = mode;
+        pendingMode = null;
+        transitionPhase = 'assembled';
+        metaControls.classList.remove('hidden');
+        stepInd.classList.remove('hidden');
+        metabolismGroup.visible = true;
+        if (poolTrayGroup) poolTrayGroup.visible = false;
+        bricks.forEach(b => (b.visible = false));
+        cameraState.targetRadius = 26;
+        targetPanOffset.set(0, 0, 0);
+        setMetabolismStep(metabolismStep);
+        return;
+      } else {
+        metaControls.classList.add('hidden');
+        stepInd.classList.add('hidden');
+        metabolismGroup.visible = false;
+        if (poolTrayGroup) poolTrayGroup.visible = true;
+        bricks.forEach(b => (b.visible = true));
+      }
+
+      if (currentMode !== 'metabolism' && currentMode !== mode) {
+        pendingMode = mode;
+        transitionPhase = 'disassembling';
+        transitionTimer = 0;
+        sendAllBricksToPool();
+        return;
+      }
+
+      currentMode = mode;
+      applyProteinLayout(mode);
+    };
+
+    function sendAllBricksToPool() {
+      bricks.forEach((brick, i) => {
+        brick.visible = true;
+        const slot = getPoolSlot(i);
+        brick.userData.targetPos.copy(slot.pos);
+        brick.userData.targetRot.copy(slot.rot);
+      });
+    }
+
+    function applyProteinLayout(mode) {
+      sendAllBricksToPool();
+
+      function updateBrickAppearance(brick, aaIndex) {
+        const aa = AMINO_ACIDS[aaIndex];
+        brick.userData.carbonPart.material.color.setHex(aa.color);
+        brick.userData.aaIndex = aaIndex;
+      }
+
+      function layoutChain(blockIndices, aaTypes, getPoint) {
+        for (let k = 0; k < blockIndices.length; k++) {
+          const brick = bricks[blockIndices[k]];
+          brick.visible = true;
+          updateBrickAppearance(brick, aaTypes[k % aaTypes.length]);
+
+          const u = brick.userData;
+          const p = getPoint(k, blockIndices.length);
+          u.targetPos.copy(p);
+
+          let dir = new THREE.Vector3(1, 0, 0);
+          if (k < blockIndices.length - 1) {
+            dir.subVectors(getPoint(k + 1, blockIndices.length), p).normalize();
+          } else if (k > 0) {
+            dir.subVectors(p, getPoint(k - 1, blockIndices.length)).normalize();
+          }
+          const rotZ = Math.atan2(dir.y, dir.x);
+          const rotY = -Math.atan2(dir.z, Math.sqrt(dir.x * dir.x + dir.y * dir.y));
+          u.targetRot.set(0, rotY, rotZ);
+        }
+      }
+
+      if (mode === 'palette') {
+        for (let i = 0; i < 20; i++) {
+          const brick = bricks[i];
+          updateBrickAppearance(brick, i);
+          const u = brick.userData;
+          const col = i % 5;
+          const row = Math.floor(i / 5);
+          u.targetPos.set((col - 2) * 3.1, (1.5 - row) * 2.1 + 1.2, 0);
+          u.targetRot.set(0, 0, 0);
+        }
+        cameraState.targetRadius = 22;
+      } else if (mode === 'muscle') {
+        const muscleTypes = [3, 4, 17, 16, 1, 2];
+        const strandA = Array.from({ length: 14 }, (_, i) => i);
+        const strandB = Array.from({ length: 14 }, (_, i) => i + 14);
+        layoutChain(strandA, muscleTypes, k => new THREE.Vector3((k - 6.5) * BLOCK_SPACING, 1.85 + Math.sin(k * 0.5) * 0.2, 0.3));
+        layoutChain(strandB, muscleTypes, k => new THREE.Vector3((k - 6.5) * BLOCK_SPACING, -0.05 - Math.sin(k * 0.5) * 0.2, -0.3));
+        cameraState.targetRadius = 27;
+      } else if (mode === 'enzyme') {
+        const enzymeTypes = [0, 9, 10, 15, 16, 19, 6, 7, 11, 2, 13];
+        const all = Array.from({ length: 24 }, (_, i) => i);
+        const r = 5.0;
+        layoutChain(all, enzymeTypes, (k, n) => {
+          const angle = 0.5 + (k / (n - 1)) * (Math.PI * 2 - 1.0);
+          return new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r + 2.4, 0);
+        });
+        cameraState.targetRadius = 23;
+      } else if (mode === 'hormone') {
+        const hormoneTypes = [11, 0, 1, 2, 3, 7, 9, 16];
+        const ring = Array.from({ length: 10 }, (_, i) => i);
+        const shaft = Array.from({ length: 10 }, (_, i) => i + 10);
+        layoutChain(ring, hormoneTypes, (k, n) => {
+          const a = (k / n) * Math.PI * 2;
+          return new THREE.Vector3(-4.2 + Math.cos(a) * 2.4, Math.sin(a) * 2.4 + 1.8, 0);
+        });
+        layoutChain(shaft, hormoneTypes, k => {
+          if (k < 6) {
+            return new THREE.Vector3(-1.8 + k * BLOCK_SPACING, 1.8, 0);
+          }
+          return new THREE.Vector3(-1.8 + 5 * BLOCK_SPACING + (k - 5) * 0.2, 1.8 - (k - 5) * BLOCK_SPACING * 0.85, 0);
+        });
+        cameraState.targetRadius = 22;
+      } else if (mode === 'hemoglobin') {
+        const hbTypes = [19, 3, 2, 1, 16, 17, 6, 9, 10, 15];
+        const centers = [
+          [-2.4, 3.2, 0.8], [2.4, 3.2, -0.8],
+          [-2.4, -0.2, -0.8], [2.4, -0.2, 0.8]
+        ];
+        for (let s = 0; s < 4; s++) {
+          const sub = Array.from({ length: 6 }, (_, i) => s * 6 + i);
+          const c = centers[s];
+          layoutChain(sub, hbTypes, (k, n) => {
+            const a = (k / n) * Math.PI * 2;
+            return new THREE.Vector3(c[0] + Math.cos(a) * 1.65, c[1] + Math.sin(a) * 1.65, c[2]);
+          });
+        }
+        cameraState.targetRadius = 22;
+      } else if (mode === 'antibody') {
+        const abTypes = [11, 5, 0, 9, 10, 7, 8, 15, 16, 17, 18, 2];
+        const leftHalf = Array.from({ length: 16 }, (_, i) => i);
+        const rightHalf = Array.from({ length: 16 }, (_, i) => i + 16);
+        layoutChain(leftHalf, abTypes, k => {
+          if (k < 6) return new THREE.Vector3(-0.65, -2.5 + k * BLOCK_SPACING, 0);
+          const b = k - 5;
+          return new THREE.Vector3(-0.65 - b * 1.15, -2.5 + 5 * BLOCK_SPACING + b * 1.15, 0);
+        });
+        layoutChain(rightHalf, abTypes, k => {
+          if (k < 6) return new THREE.Vector3(0.65, -2.5 + k * BLOCK_SPACING, 0);
+          const b = k - 5;
+          return new THREE.Vector3(0.65 + b * 1.15, -2.5 + 5 * BLOCK_SPACING + b * 1.15, 0);
+        });
+        cameraState.targetRadius = 30;
+      }
+    }
+
+    window.setMetabolismStep = function(step) {
+      metabolismStep = step;
+      autoPlayTimer = 0;
+
+      const descriptions = [
+        '步驟 1：每塊胺基酸木塊都有「綠色卡榫／扣環（胺基）」用來銜接，主體則是不同形狀的「木塊（碳骨架）」。',
+        '步驟 2（去胺作用）：拆掉用來銜接的綠色卡榫／扣環，變成劇毒氨 (NH₃)；剩下的木塊主體送進粒線體燃燒產生能量 (ATP)。',
+        '步驟 3（安全打包）：為了不讓游離氨毒害大腦，裝進無毒載體（丙胺酸／麩醯胺酸）透過血液血管運送。',
+        '步驟 4（肝臟解毒）：肝臟將高毒性的氨轉化為低毒性、水溶性的「尿素磚」。',
+        '步驟 5（腎臟過濾）：雙側腎臟將尿素過濾，經由輸尿管匯入膀胱形成尿液排出體外。'
+      ];
+
+      document.getElementById('info-desc').innerHTML = descriptions[step - 1];
+      document.getElementById('step-text').textContent = `步驟 ${step} / 5`;
+      document.getElementById('step-progress').style.width = `${step * 20}%`;
+
+      document.querySelectorAll('.step-btn').forEach((btn, idx) => {
+        btn.classList.toggle('is-active', idx + 1 === step);
+      });
+    };
+
+    window.toggleAutoPlay = function() {
+      autoPlay = !autoPlay;
+      const btn = document.getElementById('btn-autoplay');
+      btn.textContent = autoPlay ? '暫停輪播' : '自動輪播';
+      btn.classList.toggle('is-paused', !autoPlay);
+    };
+
+    window.toggleLabels = function() {
+      labelsVisible = !labelsVisible;
+      labelSprites.forEach(s => {
+        s.visible = labelsVisible;
+      });
+      const btn = document.getElementById('btn-toggle-labels');
+      const txt = document.getElementById('label-btn-text');
+      btn.classList.toggle('is-toggle-on', labelsVisible);
+      txt.textContent = labelsVisible ? '標註：開' : '標註：關';
+    };
+
+    window.resetView = function() {
+      cameraState.targetTheta = DEFAULT_CAMERA.theta;
+      cameraState.targetPhi = DEFAULT_CAMERA.phi;
+      cameraState.targetRadius = currentMode === 'metabolism' ? 26 : (currentMode === 'antibody' ? 30 : 22);
+      targetPanOffset.set(0, 0, 0);
+    };
+
+    window.toggleInfoCard = function() {
+      const card = document.getElementById('info-card');
+      const btn = document.getElementById('btn-collapse-info');
+      const collapsed = card.classList.toggle('is-collapsed');
+      btn.textContent = collapsed ? '展開' : '收合';
+    };
+
+    window.toggleBottomDock = function() {
+      const dock = document.getElementById('bottom-dock');
+      const btn = document.getElementById('btn-collapse-dock');
+      const collapsed = dock.classList.toggle('is-collapsed');
+      btn.textContent = collapsed ? '展開面板' : '收合面板';
+    };
+
+    // --- 狀態更新 (Update) 與繪製 (Render) 分離 ---
+    function updateSimulation(delta, elapsed) {
+      if (currentMode !== 'metabolism') {
+        if (transitionPhase === 'disassembling') {
+          transitionTimer += delta;
+          if (transitionTimer >= 0.9) {
+            transitionPhase = 'assembled';
+            if (pendingMode) {
+              currentMode = pendingMode;
+              pendingMode = null;
+              applyProteinLayout(currentMode);
+            }
+          }
+        }
+
+        targetLookAt.lerp(new THREE.Vector3(0, 0, 0), 0.06);
+
+        bricks.forEach(brick => {
+          const u = brick.userData;
+          brick.position.lerp(u.targetPos, 0.08);
+          brick.rotation.x += (u.targetRot.x - brick.rotation.x) * 0.08;
+          brick.rotation.y += (u.targetRot.y - brick.rotation.y) * 0.08;
+          brick.rotation.z += (u.targetRot.z - brick.rotation.z) * 0.08;
+        });
+      } else {
+        if (autoPlay) {
+          autoPlayTimer += delta;
+          if (autoPlayTimer >= 4.5) {
+            autoPlayTimer = 0;
+            setMetabolismStep((metabolismStep % 5) + 1);
+          }
+        }
+
+        const padFocusMap = [
+          new THREE.Vector3(-7.5, 0.5, -0.5),
+          new THREE.Vector3(-7.5, -0.5, 3.0),
+          new THREE.Vector3(0, 0.5, 0.5),
+          new THREE.Vector3(7.5, 0.2, -0.5),
+          new THREE.Vector3(7.5, -0.8, 5.0)
+        ];
+        focusTarget.lerp(padFocusMap[metabolismStep - 1] || new THREE.Vector3(0, 0, 0), 0.04);
+        targetLookAt.lerp(focusTarget, 0.06);
+
+        stationPads.forEach((pad, idx) => {
+          const isActive = (idx + 1) === metabolismStep;
+          pad.material.emissiveIntensity = isActive ? 0.55 + Math.sin(elapsed * 5) * 0.2 : 0.06;
+        });
+
+        // 主角木塊去胺動畫
+        const aminoPart = heroBrick.userData.aminoPart;
+        if (metabolismStep === 1) {
+          heroBrick.position.lerp(new THREE.Vector3(-7.5, 1.2, -0.5), 0.1);
+          aminoPart.position.lerp(new THREE.Vector3(0.58, 0, 0), 0.1);
+          ammoniaCloud.scale.lerp(new THREE.Vector3(0.01, 0.01, 0.01), 0.1);
+        } else {
+          aminoPart.position.lerp(new THREE.Vector3(2.0, 1.7, 0), 0.08);
+          heroBrick.position.lerp(new THREE.Vector3(-7.5, -0.9, 4.2), 0.06);
+          ammoniaCloud.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
+          ammoniaCloud.position.y = 2.4 + Math.sin(elapsed * 3) * 0.22;
+        }
+
+        if (furnaceFire) {
+          furnaceFire.material.color.setHex(
+            metabolismStep === 2 ? (Math.sin(elapsed * 18) > 0 ? 0xf59e0b : 0xfef08a) : 0xd97706
+          );
+        }
+
+        bloodCells.forEach(rbc => {
+          rbc.position.x += delta * 2.2;
+          rbc.rotation.x += delta * 1.5;
+          rbc.rotation.y += delta * 1.1;
+          if (rbc.position.x > 3.6) rbc.position.x = -3.6;
+        });
+
+        energySparks.forEach(sp => {
+          sp.rotation.y += 0.05;
+          sp.position.y += delta * (metabolismStep === 2 ? 2.5 : 0.6);
+          if (sp.position.y > 4.2) sp.position.y = 1.4;
+        });
+
+        const pkgTargetX = metabolismStep >= 3 ? (metabolismStep === 3 ? ((elapsed * 2) % 6) - 3 : 3.2) : -3.5;
+        packageBox.position.x += (pkgTargetX - packageBox.position.x) * 0.08;
+        packageBox.rotation.x += 0.01;
+
+        ureaCubes.forEach(cube => {
+          const show = metabolismStep >= 4;
+          cube.scale.lerp(new THREE.Vector3(show ? 1 : 0.01, show ? 1 : 0.01, show ? 1 : 0.01), 0.1);
+          cube.rotation.y += 0.02;
+        });
+
+        // 尿液沿雙側輸尿管流入膀胱
+        urineDrops.forEach(drop => {
+          drop.visible = metabolismStep === 5;
+          drop.userData.phase = (drop.userData.phase + delta * 0.55) % 1;
+          const t = drop.userData.phase;
+          const s = drop.userData.side;
+          const x = s * (1.0 - t * 0.72);
+          const y = 0.72 - t * 2.25;
+          const z = 0.12 + Math.sin(t * Math.PI) * 0.08;
+          drop.position.set(x, y, z);
+        });
+      }
+
+      // 平滑更新相機與平移偏移
+      cameraState.theta += (cameraState.targetTheta - cameraState.theta) * 0.14;
+      cameraState.phi += (cameraState.targetPhi - cameraState.phi) * 0.14;
+      cameraState.radius += (cameraState.targetRadius - cameraState.radius) * 0.14;
+      panOffset.lerp(targetPanOffset, 0.14);
+    }
+
+    function updateCameraPosition() {
+      const look = targetLookAt.clone().add(panOffset);
+      camera.position.x = look.x + cameraState.radius * Math.sin(cameraState.phi) * Math.sin(cameraState.theta);
+      camera.position.y = look.y + cameraState.radius * Math.cos(cameraState.phi);
+      camera.position.z = look.z + cameraState.radius * Math.sin(cameraState.phi) * Math.cos(cameraState.theta);
+      camera.lookAt(look);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+      updateSimulation(delta, elapsed);
+      updateCameraPosition();
+      renderer.render(scene, camera);
+    }
+
+    // --- 統一 Pointer Events（滑鼠旋轉／平移／滾輪縮放 + 觸控單指旋轉／雙指縮放與平移） ---
+    function setupControls() {
+      const el = renderer.domElement;
+
+      el.addEventListener('contextmenu', e => e.preventDefault());
+
+      el.addEventListener('pointerdown', e => {
+        el.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          lastSinglePos = { x: e.clientX, y: e.clientY };
+          isPanningMouse = (e.button === 2 || e.shiftKey);
+          lastPinchDist = null;
+          lastPinchMid = null;
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchMid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+        }
+      });
+
+      el.addEventListener('pointermove', e => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && lastSinglePos) {
+          const dx = e.clientX - lastSinglePos.x;
+          const dy = e.clientY - lastSinglePos.y;
+          lastSinglePos = { x: e.clientX, y: e.clientY };
+
+          if (isPanningMouse) {
+            applyScreenPan(dx, dy);
+          } else {
+            cameraState.targetTheta -= dx * 0.008;
+            cameraState.targetPhi = Math.max(0.22, Math.min(Math.PI / 2 - 0.04, cameraState.targetPhi - dy * 0.008));
+          }
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
+
+          if (lastPinchDist && dist > 0) {
+            const ratio = lastPinchDist / dist;
+            cameraState.targetRadius = Math.max(9, Math.min(44, cameraState.targetRadius * ratio));
+          }
+          if (lastPinchMid) {
+            applyScreenPan(mid.x - lastPinchMid.x, mid.y - lastPinchMid.y);
+          }
+          lastPinchDist = dist;
+          lastPinchMid = mid;
+        }
+      });
+
+      function releasePointer(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          lastSinglePos = { x: remaining.x, y: remaining.y };
+          lastPinchDist = null;
+          lastPinchMid = null;
+        } else if (activePointers.size === 0) {
+          lastSinglePos = null;
+          lastPinchDist = null;
+          lastPinchMid = null;
+          isPanningMouse = false;
+        }
+      }
+
+      el.addEventListener('pointerup', releasePointer);
+      el.addEventListener('pointercancel', releasePointer);
+
+      window.addEventListener('blur', () => {
+        activePointers.clear();
+        lastSinglePos = null;
+        lastPinchDist = null;
+        lastPinchMid = null;
+        isPanningMouse = false;
+      });
+
+      el.addEventListener('wheel', e => {
+        e.preventDefault();
+        cameraState.targetRadius = Math.max(9, Math.min(44, cameraState.targetRadius + e.deltaY * 0.015));
+      }, { passive: false });
+    }
+
+    function applyScreenPan(dx, dy) {
+      const panSpeed = cameraState.radius * 0.0014;
+      const right = new THREE.Vector3();
+      const up = new THREE.Vector3();
+      camera.matrix.extractBasis(right, up, new THREE.Vector3());
+      targetPanOffset.addScaledVector(right, -dx * panSpeed);
+      targetPanOffset.addScaledVector(up, dy * panSpeed);
+      targetPanOffset.clampLength(0, 18);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    }
+  </script>
+</body>
+</html>
