@@ -108,8 +108,24 @@ function getUnitSize() {
 
 // DOM Elements
 const boardEl = document.getElementById('board');
-const hintDestEl = document.getElementById('hint-dest');
-const hintOverlayEl = document.getElementById('hint-overlay');
+let hintDestEl = document.getElementById('hint-dest');
+if (!hintDestEl && boardEl) {
+    hintDestEl = document.createElement('div');
+    hintDestEl.id = 'hint-dest';
+    hintDestEl.className = 'hint-dest';
+    hintDestEl.hidden = true;
+    hintDestEl.setAttribute('aria-hidden', 'true');
+    boardEl.appendChild(hintDestEl);
+}
+let hintOverlayEl = document.getElementById('hint-overlay');
+if (!hintOverlayEl && boardEl) {
+    hintOverlayEl = document.createElement('div');
+    hintOverlayEl.id = 'hint-overlay';
+    hintOverlayEl.className = 'hint-overlay';
+    hintOverlayEl.hidden = true;
+    hintOverlayEl.setAttribute('aria-hidden', 'true');
+    boardEl.appendChild(hintOverlayEl);
+}
 const levelSelect = document.getElementById('level-select');
 const difficultyBadge = document.getElementById('difficulty-badge');
 const missionDescEl = document.getElementById('mission-desc');
@@ -228,9 +244,9 @@ function init() {
     btnBack.addEventListener('click', undo);
     btnForward.addEventListener('click', redo);
     btnHint.addEventListener('click', requestHint);
-    btnApplyHint.addEventListener('click', applyCurrentHint);
-    btnAutoHint.addEventListener('click', toggleAutoHint);
-    btnClearHint.addEventListener('click', clearHint);
+    if (btnApplyHint) btnApplyHint.addEventListener('click', applyCurrentHint);
+    if (btnAutoHint) btnAutoHint.addEventListener('click', toggleAutoHint);
+    if (btnClearHint) btnClearHint.addEventListener('click', clearHint);
 
     btnSound.addEventListener('click', toggleSound);
     btnGuide.addEventListener('click', () => openModal(guideModal, btnGuide));
@@ -553,7 +569,7 @@ function displayNextHintStep(playAudio = true) {
 
     hintOverlayEl.innerHTML = `<div class="hint-arrow-badge dir-${step.dirName}">${getArrowSvg(step.dirName)}</div>`;
     hintOverlayEl.hidden = false;
-    hintDestEl.hidden = false;
+    if (hintDestEl) hintDestEl.hidden = false;
     updateHintOverlayPosition();
 
     const typeLabel = block.type === '2x2' ? '2x2' : block.type === '2x1' ? '橫將' : block.type === '1x2' ? '縱將' : '小兵';
@@ -569,18 +585,20 @@ function updateHintOverlayPosition() {
     hintOverlayEl.style.height = `calc(${block.h} * var(--unit-size))`;
     hintOverlayEl.style.transform = `translate3d(calc(${block.x} * var(--unit-size)), calc(${block.y} * var(--unit-size)), 0)`;
 
-    const destX = block.x + currentHint.dx;
-    const destY = block.y + currentHint.dy;
-    hintDestEl.style.width = `calc(${block.w} * var(--unit-size))`;
-    hintDestEl.style.height = `calc(${block.h} * var(--unit-size))`;
-    hintDestEl.style.transform = `translate3d(calc(${destX} * var(--unit-size)), calc(${destY} * var(--unit-size)), 0)`;
+    if (hintDestEl) {
+        const destX = block.x + currentHint.dx;
+        const destY = block.y + currentHint.dy;
+        hintDestEl.style.width = `calc(${block.w} * var(--unit-size))`;
+        hintDestEl.style.height = `calc(${block.h} * var(--unit-size))`;
+        hintDestEl.style.transform = `translate3d(calc(${destX} * var(--unit-size)), calc(${destY} * var(--unit-size)), 0)`;
+    }
 }
 
 function showHintMessage(msg, showActionBtns) {
-    hintTextEl.textContent = msg;
-    btnApplyHint.hidden = !showActionBtns;
-    btnAutoHint.hidden = !showActionBtns;
-    hintBanner.hidden = false;
+    if (hintTextEl) hintTextEl.textContent = msg;
+    if (btnApplyHint) btnApplyHint.hidden = !showActionBtns;
+    if (btnAutoHint) btnAutoHint.hidden = !showActionBtns;
+    if (hintBanner) hintBanner.hidden = false;
 }
 
 function applyCurrentHint() {
@@ -596,8 +614,10 @@ function toggleAutoHint() {
         return;
     }
     if (!currentHint || hasWonCurrentLevel) return;
-    btnAutoHint.textContent = '暫停示範';
-    btnAutoHint.classList.add('is-playing');
+    if (btnAutoHint) {
+        btnAutoHint.textContent = '暫停示範';
+        btnAutoHint.classList.add('is-playing');
+    }
 
     const stepLoop = () => {
         if (hasWonCurrentLevel || !hintModeActive || !currentHint) {
@@ -619,15 +639,19 @@ function stopAutoHint() {
         clearTimeout(autoPlayTimer);
         autoPlayTimer = null;
     }
-    btnAutoHint.textContent = '自動示範';
-    btnAutoHint.classList.remove('is-playing');
+    if (btnAutoHint) {
+        btnAutoHint.textContent = '自動示範';
+        btnAutoHint.classList.remove('is-playing');
+    }
 }
 
 function clearHintVisualOnly() {
     blockElements.forEach(el => el.classList.remove('hint-target'));
-    hintOverlayEl.hidden = true;
-    hintOverlayEl.innerHTML = '';
-    hintDestEl.hidden = true;
+    if (hintOverlayEl) {
+        hintOverlayEl.hidden = true;
+        hintOverlayEl.innerHTML = '';
+    }
+    if (hintDestEl) hintDestEl.hidden = true;
 }
 
 function clearHint() {
