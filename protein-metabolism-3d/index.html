@@ -962,83 +962,84 @@
       return sprite;
     }
 
-    // --- 擬真器官建模：肝臟 (雙葉 + 膽囊 + 血管入口) ---
+    // --- 擬真器官建模：肝臟 (正確解剖方向：畫面左側為厚大右葉、向右尖細為左葉 + 鐮狀韌帶凹痕 + 膽囊) ---
     function createAnatomicalLiver() {
       const group = new THREE.Group();
 
       const liverMat = new THREE.MeshStandardMaterial({
-        color: 0x8f2424,
-        roughness: 0.42,
-        metalness: 0.08
+        color: 0x8b2626,
+        roughness: 0.38,
+        metalness: 0.06
       });
 
-      // 右葉（較厚大的楔形圓弧）
-      const rightLobeShape = new THREE.Shape();
-      rightLobeShape.moveTo(-0.3, -1.25);
-      rightLobeShape.bezierCurveTo(1.1, -1.35, 2.05, -0.75, 2.0, 0.35);
-      rightLobeShape.bezierCurveTo(1.95, 1.25, 1.05, 1.55, -0.25, 1.35);
-      rightLobeShape.bezierCurveTo(-0.65, 1.25, -0.75, -0.95, -0.3, -1.25);
+      // 以高細分球體頂點塑形為一體成型的平滑楔形肝臟（正面視角：左大右尖、下緣斜上）
+      const geo = new THREE.SphereGeometry(1, 40, 30);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
 
-      const rightLobeGeo = new THREE.ExtrudeGeometry(rightLobeShape, {
-        depth: 1.55,
-        bevelEnabled: true,
-        bevelThickness: 0.42,
-        bevelSize: 0.36,
-        bevelSegments: 5
-      });
-      rightLobeGeo.center();
-      const rightLobe = new THREE.Mesh(rightLobeGeo, liverMat);
-      rightLobe.position.set(0.55, 0.12, 0);
-      rightLobe.castShadow = true;
-      rightLobe.receiveShadow = true;
-      group.add(rightLobe);
+        // u = 0（畫面最左：解剖右葉）→ u = 1（畫面最右：解剖左葉尖端）
+        const u = (vx + 1) * 0.5;
+        const X = vx * 2.45;
 
-      // 左葉（較扁平、向左尖細延伸）
-      const leftLobeShape = new THREE.Shape();
-      leftLobeShape.moveTo(0.2, 1.1);
-      leftLobeShape.bezierCurveTo(-0.9, 1.05, -2.15, 0.55, -2.25, 0.05);
-      leftLobeShape.bezierCurveTo(-2.2, -0.45, -1.0, -0.75, 0.2, -0.85);
-      leftLobeShape.closePath();
+        const topY = 1.38 * (1 - 0.52 * u * u);
+        const botY = -1.42 * (1 - u) + 0.38 * u;
+        const centerY = 0.5 * (topY + botY);
+        const halfH = 0.5 * (topY - botY);
 
-      const leftLobeGeo = new THREE.ExtrudeGeometry(leftLobeShape, {
-        depth: 0.95,
-        bevelEnabled: true,
-        bevelThickness: 0.3,
-        bevelSize: 0.26,
-        bevelSegments: 4
-      });
-      leftLobeGeo.center();
-      const leftLobe = new THREE.Mesh(leftLobeGeo, liverMat);
-      leftLobe.position.set(-1.05, 0.25, 0.15);
-      leftLobe.rotation.y = 0.12;
-      leftLobe.castShadow = true;
-      group.add(leftLobe);
+        // 鐮狀韌帶處（vx ≈ 0.16）微幅內凹分隔左右葉
+        const groove = Math.exp(-Math.pow((vx - 0.16) / 0.11, 2));
+        const Y = centerY + vy * halfH + (vy < 0 ? groove * 0.14 * (-vy) : 0);
 
-      // 鐮狀韌帶分隔線（淡米色薄膜）
+        // 厚度由左（右葉厚實）向右（左葉扁薄）平滑遞減
+        let Z = vz * (1.32 * (1 - 0.66 * u));
+        if (vz > 0) {
+          Z -= groove * 0.18 * vz;
+        }
+        // 背面略微內凹貼合腹腔
+        if (vz < 0) {
+          Z *= 0.82;
+        }
+
+        pos.setXYZ(i, X, Y, Z);
+      }
+      geo.computeVertexNormals();
+
+      const liverMesh = new THREE.Mesh(geo, liverMat);
+      liverMesh.castShadow = true;
+      liverMesh.receiveShadow = true;
+      group.add(liverMesh);
+
+      // 鐮狀韌帶（細緻半透明淡米色薄膜，貼合左右葉分隔溝）
+      const ligCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.42, 1.05, 0.45),
+        new THREE.Vector3(0.38, 0.35, 0.72),
+        new THREE.Vector3(0.32, -0.35, 0.55)
+      ]);
       const ligament = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 2.05, 1.35),
-        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7, transparent: true, opacity: 0.75 })
+        new THREE.TubeGeometry(ligCurve, 16, 0.055, 8, false),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, transparent: true, opacity: 0.8 })
       );
-      ligament.position.set(-0.35, 0.15, 0.45);
-      ligament.rotation.z = -0.15;
       group.add(ligament);
 
-      // 膽囊（藏在肝臟右葉下緣的梨形綠囊）
-      const gallMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.38, metalness: 0.06 });
-      const gallbladder = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 18), gallMat);
-      gallbladder.scale.set(0.85, 1.35, 0.85);
-      gallbladder.position.set(0.55, -1.05, 0.65);
-      gallbladder.rotation.z = -0.35;
+      // 膽囊（藏在畫面左下方／解剖右葉下緣的梨形橄欖綠囊）
+      const gallMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.35, metalness: 0.06 });
+      const gallbladder = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 18), gallMat);
+      gallbladder.scale.set(0.85, 1.38, 0.85);
+      gallbladder.position.set(-0.55, -0.92, 0.42);
+      gallbladder.rotation.z = 0.32;
       gallbladder.castShadow = true;
       group.add(gallbladder);
 
-      // 肝門靜脈入口（紫藍管）
+      // 肝門靜脈入口（從左側血管方向接入肝門）
       const portalVein = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.25, 1.1, 14),
+        new THREE.CylinderGeometry(0.2, 0.23, 1.05, 14),
         new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.45 })
       );
       portalVein.rotation.z = Math.PI / 2;
-      portalVein.position.set(-2.15, -0.35, 0);
+      portalVein.position.set(-2.35, -0.35, -0.05);
       group.add(portalVein);
 
       return group;
