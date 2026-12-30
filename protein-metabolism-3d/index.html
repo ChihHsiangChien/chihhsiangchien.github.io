@@ -613,12 +613,17 @@
 
     // 代謝工廠 3D 群組
     let metabolismGroup, powerPlantGroup, vesselGroup, liverGroup, kidneyGroup;
-    let heroBrick, ammoniaCloud, packageBox, furnaceFire;
+    let heroBrick, detachedTenon, ammoniaCloud, packageBox, furnaceFire;
+    let anatomicalLiverRef, bladderMeshRef;
+    const burnFlames = [];
     const ureaCubes = [];
     const urineDrops = [];
+    const exitUrineDrops = [];
     const energySparks = [];
     const stationPads = [];
     const bloodCells = [];
+    let stepElapsed = 0;
+    const STEP_DURATION = 4.8;
 
     // 胺基酸池與過場狀態
     let poolTrayGroup;
@@ -1158,6 +1163,7 @@
       const bladder = new THREE.Mesh(new THREE.SphereGeometry(0.78, 20, 20), bladderMat);
       bladder.scale.set(1.15, 0.88, 0.9);
       bladder.position.set(0, -1.55, 0.1);
+      bladderMeshRef = bladder;
       group.add(bladder);
 
       return group;
@@ -1216,8 +1222,18 @@
       // 主角胺基酸木塊
       heroBrick = createAminoAcidBrick(0xd97706, 0);
       heroBrick.scale.set(1.55, 1.55, 1.55);
-      heroBrick.position.set(-7.5, 1.1, -0.5);
+      heroBrick.position.set(-7.5, 1.2, -0.5);
       metabolismGroup.add(heroBrick);
+
+      // 拆下後的獨立綠色卡榫（用於飛出 → 化為毒氨 → 飛入打包盒）
+      detachedTenon = new THREE.Group();
+      const dtMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.3, metalness: 0.1 });
+      const dtPin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.65, 14), dtMat);
+      dtPin.rotation.z = Math.PI / 2;
+      dtPin.castShadow = true;
+      detachedTenon.add(dtPin);
+      detachedTenon.visible = false;
+      metabolismGroup.add(detachedTenon);
 
       // --- 站點 2：粒線體風格發電爐 ---
       powerPlantGroup = new THREE.Group();
@@ -1249,12 +1265,35 @@
       furnaceFire.position.set(0, -0.1, 1.42);
       powerPlantGroup.add(furnaceFire);
 
+      // 爐口與爐內動態 3D 燃燒火焰（燃燒木塊時從無到有、燒完歸零）
+      const flameColors = [0xff4500, 0xf97316, 0xfacc15];
+      for (let i = 0; i < 6; i++) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32 + (i % 3) * 0.12, 1.3 + (i % 2) * 0.5, 10),
+          new THREE.MeshBasicMaterial({
+            color: flameColors[i % flameColors.length],
+            transparent: true,
+            opacity: 0.88
+          })
+        );
+        cone.position.set((i - 2.5) * 0.42, 0.95, 0.25 + (i % 2) * 0.35);
+        cone.scale.set(0.001, 0.001, 0.001);
+        powerPlantGroup.add(cone);
+        burnFlames.push(cone);
+      }
+
       for (let i = 0; i < 8; i++) {
         const spark = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.26, 0),
           new THREE.MeshBasicMaterial({ color: 0xfef08a })
         );
-        spark.position.set((Math.random() - 0.5) * 2.4, 1.4 + Math.random() * 2.0, (Math.random() - 0.5) * 1.4);
+        spark.userData = {
+          baseX: (Math.random() - 0.5) * 2.4,
+          baseZ: (Math.random() - 0.5) * 1.4,
+          offset: i / 8
+        };
+        spark.position.set(spark.userData.baseX, 1.4, spark.userData.baseZ);
+        spark.scale.set(0.001, 0.001, 0.001);
         powerPlantGroup.add(spark);
         energySparks.push(spark);
       }
@@ -1338,6 +1377,7 @@
       liverGroup.position.set(7.5, 0.4, -0.5);
 
       const anatomicalLiver = createAnatomicalLiver();
+      anatomicalLiverRef = anatomicalLiver;
       liverGroup.add(anatomicalLiver);
 
       const belt = new THREE.Mesh(
@@ -1375,8 +1415,21 @@
           side,
           phase: (i / 6)
         };
+        drop.visible = false;
         kidneyGroup.add(drop);
         urineDrops.push(drop);
+      }
+
+      // 膀胱下方排出體外的尿液滴（到無）
+      for (let i = 0; i < 4; i++) {
+        const exitDrop = new THREE.Mesh(
+          new THREE.SphereGeometry(0.15, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.45 })
+        );
+        exitDrop.userData = { offset: i / 4 };
+        exitDrop.visible = false;
+        kidneyGroup.add(exitDrop);
+        exitUrineDrops.push(exitDrop);
       }
       metabolismGroup.add(kidneyGroup);
     }
@@ -1550,6 +1603,7 @@
     window.setMetabolismStep = function(step) {
       metabolismStep = step;
       autoPlayTimer = 0;
+      stepElapsed = 0;
 
       const descriptions = [
         '步驟 1：每塊胺基酸木塊都有「綠色卡榫／扣環（胺基）」用來銜接，主體則是不同形狀的「木塊（碳骨架）」。',
@@ -1632,20 +1686,30 @@
           brick.rotation.z += (u.targetRot.z - brick.rotation.z) * 0.08;
         });
       } else {
+        // 推進本步驟進度（暫停自動輪播時仍會循環展示本步驟的「無 → 有 → 無」完整過程）
+        stepElapsed += delta;
         if (autoPlay) {
           autoPlayTimer += delta;
-          if (autoPlayTimer >= 4.5) {
+          if (autoPlayTimer >= STEP_DURATION) {
             autoPlayTimer = 0;
             setMetabolismStep((metabolismStep % 5) + 1);
           }
+        } else if (stepElapsed >= STEP_DURATION) {
+          stepElapsed = 0;
         }
+
+        const t = Math.min(stepElapsed / (STEP_DURATION - 0.25), 1);
+        const smooth01 = (v, a, b) => {
+          const x = Math.max(0, Math.min(1, (v - a) / (b - a)));
+          return x * x * (3 - 2 * x);
+        };
 
         const padFocusMap = [
           new THREE.Vector3(-7.5, 0.5, -0.5),
-          new THREE.Vector3(-7.5, -0.5, 3.0),
-          new THREE.Vector3(0, 0.5, 0.5),
-          new THREE.Vector3(7.5, 0.2, -0.5),
-          new THREE.Vector3(7.5, -0.8, 5.0)
+          new THREE.Vector3(-7.5, -0.5, 2.8),
+          new THREE.Vector3(0.5, 0.5, 0.2),
+          new THREE.Vector3(7.5, -0.2, 1.5),
+          new THREE.Vector3(7.5, -1.2, 5.4)
         ];
         focusTarget.lerp(padFocusMap[metabolismStep - 1] || new THREE.Vector3(0, 0, 0), 0.04);
         targetLookAt.lerp(focusTarget, 0.06);
@@ -1655,25 +1719,7 @@
           pad.material.emissiveIntensity = isActive ? 0.55 + Math.sin(elapsed * 5) * 0.2 : 0.06;
         });
 
-        // 主角木塊去胺動畫
-        const aminoPart = heroBrick.userData.aminoPart;
-        if (metabolismStep === 1) {
-          heroBrick.position.lerp(new THREE.Vector3(-7.5, 1.2, -0.5), 0.1);
-          aminoPart.position.lerp(new THREE.Vector3(0.58, 0, 0), 0.1);
-          ammoniaCloud.scale.lerp(new THREE.Vector3(0.01, 0.01, 0.01), 0.1);
-        } else {
-          aminoPart.position.lerp(new THREE.Vector3(2.0, 1.7, 0), 0.08);
-          heroBrick.position.lerp(new THREE.Vector3(-7.5, -0.9, 4.2), 0.06);
-          ammoniaCloud.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
-          ammoniaCloud.position.y = 2.4 + Math.sin(elapsed * 3) * 0.22;
-        }
-
-        if (furnaceFire) {
-          furnaceFire.material.color.setHex(
-            metabolismStep === 2 ? (Math.sin(elapsed * 18) > 0 ? 0xf59e0b : 0xfef08a) : 0xd97706
-          );
-        }
-
+        // 紅血球持續流動
         bloodCells.forEach(rbc => {
           rbc.position.x += delta * 2.2;
           rbc.rotation.x += delta * 1.5;
@@ -1681,33 +1727,220 @@
           if (rbc.position.x > 3.6) rbc.position.x = -3.6;
         });
 
-        energySparks.forEach(sp => {
-          sp.rotation.y += 0.05;
-          sp.position.y += delta * (metabolismStep === 2 ? 2.5 : 0.6);
-          if (sp.position.y > 4.2) sp.position.y = 1.4;
-        });
+        // 預設先將所有動態物件歸零（確保每一步都是嚴格的「從無到有、再到無」）
+        heroBrick.visible = false;
+        heroBrick.userData.carbonPart.material.emissive.setHex(0x000000);
+        heroBrick.userData.carbonPart.material.emissiveIntensity = 0;
+        detachedTenon.visible = false;
+        ammoniaCloud.visible = false;
+        packageBox.visible = false;
+        burnFlames.forEach(f => { f.visible = false; });
+        energySparks.forEach(sp => { sp.visible = false; });
+        ureaCubes.forEach(c => { c.visible = false; });
+        urineDrops.forEach(d => { d.visible = false; });
+        exitUrineDrops.forEach(d => { d.visible = false; });
+        if (furnaceFire) furnaceFire.material.color.setHex(0x64748b);
+        if (anatomicalLiverRef) anatomicalLiverRef.scale.set(1, 1, 1);
+        if (bladderMeshRef) {
+          bladderMeshRef.scale.set(1.15, 0.88, 0.9);
+          bladderMeshRef.material.opacity = 0.32;
+        }
 
-        const pkgTargetX = metabolismStep >= 3 ? (metabolismStep === 3 ? ((elapsed * 2) % 6) - 3 : 3.2) : -3.5;
-        packageBox.position.x += (pkgTargetX - packageBox.position.x) * 0.08;
-        packageBox.rotation.x += 0.01;
+        const aminoPart = heroBrick.userData.aminoPart;
 
-        ureaCubes.forEach(cube => {
-          const show = metabolismStep >= 4;
-          cube.scale.lerp(new THREE.Vector3(show ? 1 : 0.01, show ? 1 : 0.01, show ? 1 : 0.01), 0.1);
-          cube.rotation.y += 0.02;
-        });
+        if (metabolismStep === 1) {
+          // 步驟 1：胺基酸木塊從無到有浮現並旋轉展示，綠色卡榫完整相連
+          const appear = smooth01(t, 0.0, 0.28);
+          heroBrick.visible = appear > 0.01;
+          const sc = 1.55 * appear;
+          heroBrick.scale.set(sc, sc, sc);
+          heroBrick.position.set(-7.5, 1.2 + Math.sin(elapsed * 2.5) * 0.12, -0.5);
+          heroBrick.rotation.set(0, Math.sin(elapsed * 1.4) * 0.45, 0);
+          aminoPart.visible = true;
+          aminoPart.position.set(0.58, 0, 0);
 
-        // 尿液沿雙側輸尿管流入膀胱
-        urineDrops.forEach(drop => {
-          drop.visible = metabolismStep === 5;
-          drop.userData.phase = (drop.userData.phase + delta * 0.55) % 1;
-          const t = drop.userData.phase;
-          const s = drop.userData.side;
-          const x = s * (1.0 - t * 0.72);
-          const y = 0.72 - t * 2.25;
-          const z = 0.12 + Math.sin(t * Math.PI) * 0.08;
-          drop.position.set(x, y, z);
-        });
+        } else if (metabolismStep === 2) {
+          // 步驟 2：拆卡榫 → 木塊飛入粒線體真正燃燒發紅縮成灰消失（產生火焰與 ATP）＋ 卡榫化為毒氨
+          aminoPart.visible = false;
+
+          // (A) 木塊主體：0.0~0.32 拋物線投入發電爐；0.32~0.88 爐內劇烈燃燒縮小至 0（到無）
+          const dropP = smooth01(t, 0.0, 0.32);
+          const burnP = smooth01(t, 0.32, 0.88);
+          if (burnP < 0.99) {
+            heroBrick.visible = true;
+            const bx = -7.5;
+            const by = 1.2 * (1 - dropP) + (-1.9) * dropP + Math.sin(dropP * Math.PI) * 1.6;
+            const bz = -0.5 * (1 - dropP) + 4.8 * dropP;
+            heroBrick.position.set(bx, by, bz);
+            heroBrick.rotation.set(dropP * 1.2 + burnP * 3.0, burnP * 4.0, dropP * 0.6);
+
+            const remainScale = 1.55 * (1 - burnP);
+            heroBrick.scale.set(remainScale, remainScale, remainScale);
+
+            if (burnP > 0) {
+              // 燃燒炭化發紅光
+              heroBrick.userData.carbonPart.material.emissive.setHex(0xff3b00);
+              heroBrick.userData.carbonPart.material.emissiveIntensity = 0.6 + Math.sin(elapsed * 26) * 0.4;
+            }
+          }
+
+          // (B) 火焰與 ATP 火花：隨木塊進爐從無到有、木塊燒完後熄滅歸零
+          const fireEnv = smooth01(t, 0.28, 0.45) * (1 - smooth01(t, 0.82, 0.98));
+          if (fireEnv > 0.01) {
+            if (furnaceFire) {
+              furnaceFire.material.color.setHex(Math.sin(elapsed * 22) > 0 ? 0xf97316 : 0xfef08a);
+            }
+            burnFlames.forEach((f, idx) => {
+              f.visible = true;
+              const flicker = 0.78 + Math.sin(elapsed * 18 + idx * 1.7) * 0.28;
+              f.scale.set(fireEnv * flicker, fireEnv * (1.1 + Math.cos(elapsed * 15 + idx) * 0.35), fireEnv * flicker);
+            });
+            energySparks.forEach(sp => {
+              sp.visible = true;
+              const p = (t * 2.2 + sp.userData.offset) % 1;
+              sp.position.set(
+                sp.userData.baseX + Math.sin(elapsed * 4 + sp.userData.offset * 6) * 0.25,
+                1.0 + p * 3.4,
+                sp.userData.baseZ
+              );
+              const s = fireEnv * Math.sin(p * Math.PI);
+              sp.scale.set(s, s, s);
+              sp.rotation.y += delta * 4;
+            });
+          }
+
+          // (C) 獨立綠色卡榫：0.0~0.42 拔出飛向 (-4.8, 2.2, -0.5) 並轉化為毒氨氣雲
+          const tenonFly = smooth01(t, 0.0, 0.42);
+          const toGas = smooth01(t, 0.38, 0.68);
+          if (toGas < 0.99) {
+            detachedTenon.visible = true;
+            detachedTenon.position.set(
+              -6.5 * (1 - tenonFly) + (-4.8) * tenonFly,
+              1.2 * (1 - tenonFly) + 2.2 * tenonFly + Math.sin(tenonFly * Math.PI) * 0.8,
+              -0.5
+            );
+            detachedTenon.rotation.z = tenonFly * Math.PI * 1.5;
+            const ts = 1 - toGas;
+            detachedTenon.scale.set(ts, ts, ts);
+          }
+
+          if (toGas > 0.01) {
+            ammoniaCloud.visible = true;
+            ammoniaCloud.position.set(-4.8, 2.2 + Math.sin(elapsed * 3) * 0.18, -0.5);
+            ammoniaCloud.scale.set(toGas, toGas, toGas);
+          }
+
+        } else if (metabolismStep === 3) {
+          // 步驟 3：卡榫／毒氨飛入血管入口並被裝進安全打包盒 → 通過血管 → 飛入肝臟內部消失
+          const enterPack = smooth01(t, 0.0, 0.28);
+          const boxAppear = smooth01(t, 0.20, 0.34);
+          const travel = smooth01(t, 0.32, 0.78);
+          const enterLiver = smooth01(t, 0.78, 1.0);
+
+          // (A) 毒氨氣雲 + 綠色卡榫核心從 (-4.8, 2.2, -0.5) 飛入血管入口 (-3.8, 0.5, 0.5) 並縮小進盒
+          if (enterPack < 0.99) {
+            ammoniaCloud.visible = true;
+            ammoniaCloud.position.set(
+              -4.8 * (1 - enterPack) + (-3.8) * enterPack,
+              2.2 * (1 - enterPack) + 0.5 * enterPack,
+              -0.5 * (1 - enterPack) + 0.5 * enterPack
+            );
+            const cs = 1 - smooth01(t, 0.16, 0.28);
+            ammoniaCloud.scale.set(cs, cs, cs);
+
+            detachedTenon.visible = true;
+            detachedTenon.position.copy(ammoniaCloud.position);
+            detachedTenon.rotation.y = elapsed * 4;
+            detachedTenon.scale.set(cs * 0.9, cs * 0.9, cs * 0.9);
+          }
+
+          // (B) 安全打包盒：於血管左端從無到有成型 → 通過血管 → 飛進肝臟中心 (7.5, 0.4, -0.5) 並縮小吸收
+          if (boxAppear > 0.01 && enterLiver < 0.99) {
+            packageBox.visible = true;
+            // vesselGroup 位於 (0, 0.5, 0.5)，故肝臟中心在 vesselGroup 局部座標為 (7.5, -0.1, -1.0)
+            let px, py, pz;
+            if (enterLiver <= 0) {
+              px = -3.8 + travel * 7.6; // -3.8 -> +3.8
+              py = Math.sin(travel * Math.PI * 2) * 0.12;
+              pz = 0;
+            } else {
+              px = 3.8 * (1 - enterLiver) + 7.5 * enterLiver;
+              py = 0 * (1 - enterLiver) + (-0.1) * enterLiver;
+              pz = 0 * (1 - enterLiver) + (-1.0) * enterLiver;
+            }
+            packageBox.position.set(px, py, pz);
+            packageBox.rotation.x = elapsed * 1.4;
+            packageBox.rotation.y = elapsed * 0.9;
+            const ps = boxAppear * (1 - smooth01(t, 0.86, 1.0));
+            packageBox.scale.set(ps, ps, ps);
+          }
+
+        } else if (metabolismStep === 4) {
+          // 步驟 4：肝臟脈動解毒 → 尿素磚於肝臟出口一塊塊從無到有產生 → 沿輸送帶送入腎臟消失
+          const liverPulse = smooth01(t, 0.0, 0.2) * (1 - smooth01(t, 0.7, 0.95));
+          if (anatomicalLiverRef) {
+            const lp = 1 + Math.sin(elapsed * 8) * 0.055 * liverPulse;
+            anatomicalLiverRef.scale.set(lp, lp, lp);
+          }
+
+          // 4 塊尿素磚依序誕生 (z=0.6) → 沿輸送帶移動到腎臟 (z=5.6) → 落入腎臟縮小至無
+          ureaCubes.forEach((cube, i) => {
+            const startT = 0.06 + i * 0.15;
+            const endT = Math.min(startT + 0.56, 1.0);
+            const u = (t - startT) / (endT - startT);
+            if (u > 0 && u < 1) {
+              cube.visible = true;
+              const grow = smooth01(u, 0.0, 0.18);
+              const shrink = 1 - smooth01(u, 0.82, 1.0);
+              const sc = grow * shrink;
+              cube.scale.set(sc, sc, sc);
+
+              // liverGroup 位於 (7.5, 0.4, -0.5)，腎臟位於 (7.5, -1.65, 5.4) -> 局部 z = 5.9, y = -2.05
+              const zPos = 0.6 + u * 5.2;
+              const dropIntoKidney = smooth01(u, 0.8, 1.0);
+              const yPos = -1.55 - dropIntoKidney * 0.65;
+              cube.position.set(0, yPos, zPos);
+              cube.rotation.y = elapsed * 1.6 + i;
+            }
+          });
+
+        } else if (metabolismStep === 5) {
+          // 步驟 5：腎臟過濾 → 尿液沿雙側輸尿管從無到有流入膀胱 → 膀胱充盈後排出體外（到無）
+          const flowEnv = smooth01(t, 0.02, 0.16) * (1 - smooth01(t, 0.72, 0.88));
+          if (flowEnv > 0.01) {
+            urineDrops.forEach(drop => {
+              drop.visible = true;
+              const p = (t * 1.8 + drop.userData.phase) % 1;
+              const s = drop.userData.side;
+              const x = s * (1.05 - p * 0.72);
+              const y = 0.78 - p * 2.25;
+              const z = 0.12 + Math.sin(p * Math.PI) * 0.08;
+              drop.position.set(x, y, z);
+              const ds = flowEnv * Math.sin(p * Math.PI);
+              drop.scale.set(ds, ds, ds);
+            });
+          }
+
+          // 膀胱充盈（0.15~0.72）→ 排空收縮（0.72~1.0）
+          const fill = smooth01(t, 0.15, 0.68) * (1 - smooth01(t, 0.74, 0.98));
+          if (bladderMeshRef) {
+            const bs = 1 + fill * 0.28;
+            bladderMeshRef.scale.set(1.15 * bs, 0.88 * bs, 0.9 * bs);
+            bladderMeshRef.material.opacity = 0.32 + fill * 0.48;
+          }
+
+          // 膀胱下方排出體外的水滴（0.65~1.0 從膀胱底部落下並消散）
+          const exitEnv = smooth01(t, 0.62, 0.75) * (1 - smooth01(t, 0.9, 1.0));
+          if (exitEnv > 0.01) {
+            exitUrineDrops.forEach(ed => {
+              ed.visible = true;
+              const p = ((t - 0.62) * 3.0 + ed.userData.offset) % 1;
+              ed.position.set(Math.sin(p * 6 + ed.userData.offset * 5) * 0.1, -2.0 - p * 1.4, 0.1);
+              const sc = exitEnv * (1 - p);
+              ed.scale.set(sc, sc, sc);
+            });
+          }
+        }
       }
 
       // 平滑更新相機與平移偏移
