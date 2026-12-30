@@ -357,6 +357,13 @@
       syncUI(); draw();
       if (vpState) vpState.textContent = (state.mode === 'leaf' ? '葉序' : '種子') + '｜數量 ' + state.num + '｜角度 ' + state.angle + '°' + (state.connect ? '｜連線步長 ' + state.connect : '');
     },
+    setPanel(panel) {
+      if (!panel) return;
+      const k = document.querySelector('#videoPanel .vp-kicker');
+      const t = document.querySelector('#videoPanel .vp-title');
+      if (panel.kicker && k && k.textContent !== panel.kicker) k.textContent = panel.kicker;
+      if (panel.title && t && t.textContent !== panel.title) t.textContent = panel.title;
+    },
     setText(text, keywords) {
       if (!vpText) return;
       let html = escT(String(text || ''));
