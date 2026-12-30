@@ -30,7 +30,8 @@
     startAngle: 0,
     size: 8,
     connect: 0,
-    showNumbers: false
+    showNumbers: false,
+    growth: 1
   };
 
   let width = 600;
@@ -75,7 +76,8 @@
 
     // Compute positions using Vogel's Phyllotaxis model for clean, non-overlapping spacing
     const n = Math.max(1, state.num);
-    for (let i = 0; i < n; i++) {
+    const drawCount = Math.max(0, Math.min(n, Math.round(n * (typeof state.growth === 'number' ? state.growth : 1))));
+    for (let i = 0; i < drawCount; i++) {
       const deg = state.startAngle + state.angle * i;
       const rad = (deg * Math.PI) / 180;
       const t = (i + 1) / n;
@@ -135,7 +137,7 @@
 
       if (state.showNumbers) {
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px sans-serif';
+        ctx.font = 'bold 16px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(pt.index + 1), pt.x, pt.y);
@@ -161,7 +163,7 @@
     if (animTimer) {
       clearInterval(animTimer);
       animTimer = null;
-      btnAnimate.textContent = '▶ 生長演示';
+      btnAnimate.textContent = '生長演示';
     }
   }
 
@@ -185,17 +187,23 @@
     });
   });
 
+  const fracNote = document.getElementById('fracNote');
+  function setFractionEnabled(enabled) {
+    [angleNumInput, angleDenInput, btnApplyFrac].forEach((el) => { if (el) el.disabled = !enabled; });
+    if (fracNote) fracNote.hidden = enabled;
+  }
   document.querySelectorAll('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.angle = parseFloat(btn.dataset.angle);
-      angleNumInput.value = btn.dataset.num;
-      angleDenInput.value = btn.dataset.den;
+      if (btn.dataset.golden) { setFractionEnabled(false); }
+      else { setFractionEnabled(true); angleNumInput.value = btn.dataset.num; angleDenInput.value = btn.dataset.den; }
       document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       syncUI();
       draw();
     });
   });
+  setFractionEnabled(false);
 
   numSlider.addEventListener('input', (e) => {
     stopAnim();
@@ -215,6 +223,7 @@
   });
 
   angleSlider.addEventListener('input', (e) => {
+    setFractionEnabled(true);
     state.angle = parseFloat(e.target.value);
     angleInput.value = state.angle.toFixed(2);
     document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
@@ -299,7 +308,7 @@
     state.num = 1;
     syncUI();
     draw();
-    btnAnimate.textContent = '⏸ 暫停';
+    btnAnimate.textContent = '暫停';
     animTimer = setInterval(() => {
       if (state.num >= target) {
         stopAnim();
@@ -322,9 +331,40 @@
     state.showNumbers = false;
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === 'leaf'));
     document.querySelectorAll('.preset-btn').forEach((b) => b.classList.toggle('active', b.dataset.angle === '137.508'));
+    setFractionEnabled(false);
     syncUI();
     draw();
   });
+
+  // ===== 影片模式 API（確定性 step，不靠計時器） =====
+  const isVideo = new URLSearchParams(location.search).get('video') === '1';
+  if (isVideo) document.body.classList.add('video-mode');
+  const vpText = document.getElementById('vpText');
+  const vpState = document.getElementById('vpState');
+  function escT(t){ return t.replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+  window.__golden = {
+    setState(o) {
+      if (!o) return;
+      stopAnim();
+      if (o.mode === 'leaf' || o.mode === 'seed') { state.mode = o.mode; document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === o.mode)); }
+      if (typeof o.num === 'number') state.num = Math.max(1, Math.min(400, Math.round(o.num)));
+      if (typeof o.angle === 'number') state.angle = o.angle;
+      if (typeof o.startAngle === 'number') state.startAngle = o.startAngle;
+      if (typeof o.size === 'number') state.size = o.size;
+      if (typeof o.connect === 'number') state.connect = Math.max(0, Math.min(55, Math.round(o.connect)));
+      if (typeof o.showNumbers === 'boolean') state.showNumbers = o.showNumbers;
+      if (typeof o.growth === 'number') state.growth = Math.max(0, Math.min(1, o.growth));
+      syncUI(); draw();
+      if (vpState) vpState.textContent = (state.mode === 'leaf' ? '葉序' : '種子') + '｜數量 ' + state.num + '｜角度 ' + state.angle + '°' + (state.connect ? '｜連線步長 ' + state.connect : '');
+    },
+    setText(text, keywords) {
+      if (!vpText) return;
+      let html = escT(String(text || ''));
+      (keywords || []).forEach((kw) => { html = html.split(escT(kw)).join('<span class="kw hl">' + escT(kw) + '</span>'); });
+      vpText.innerHTML = html;
+    },
+    getState() { return Object.assign({}, state); }
+  };
 
   // --- Boot ---
   syncUI();
