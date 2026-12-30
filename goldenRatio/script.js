@@ -49,8 +49,83 @@
     draw();
   }
 
+  // 影片模式並置比較（2026-12-30 ep03 耳裁修正）：多個角度的葉序圖同畫面對照，
+  // 旁白講到的角度以 active 高亮，其餘變暗。一般模式不使用。
+  function drawCompare() {
+    const cmp = state.compare;
+    const list = cmp.list || [];
+    if (!list.length) return;
+    const cols = list.length <= 2 ? list.length : 2;
+    const rows = Math.ceil(list.length / cols);
+    const cellW = width / cols;
+    const cellH = (height - 120) / rows; // 底部預留 120px 字幕區，格子標籤不被字幕壓住
+    const cellNum = cmp.cellNum || 36;
+    list.forEach((item, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x0 = col * cellW;
+      const y0 = row * cellH;
+      const active = idx === cmp.active;
+      ctx.save();
+      // 格子底框
+      ctx.fillStyle = active ? 'rgba(251, 191, 36, 0.07)' : 'rgba(255,255,255,0.02)';
+      ctx.fillRect(x0 + 6, y0 + 6, cellW - 12, cellH - 12);
+      ctx.strokeStyle = active ? '#fbbf24' : 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = active ? 4 : 1.5;
+      ctx.strokeRect(x0 + 6, y0 + 6, cellW - 12, cellH - 12);
+      if (!active) ctx.globalAlpha = 0.45;
+      const ccx = x0 + cellW / 2;
+      const ccy = y0 + cellH / 2 - 34;
+      const maxR = Math.min(cellW, cellH) * 0.38;
+      // 中心生長點
+      ctx.beginPath();
+      ctx.arc(ccx, ccy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+      const pts = [];
+      for (let i = 0; i < cellNum; i++) {
+        const rad = ((state.startAngle + item.angle * i) * Math.PI) / 180;
+        const t = (i + 1) / cellNum;
+        const dist = maxR * (0.12 + 0.85 * Math.sqrt(t));
+        pts.push({ x: ccx + dist * Math.cos(rad), y: ccy + dist * Math.sin(rad), rad, t });
+      }
+      const sz = state.size * 0.58;
+      for (const pt of pts.slice().reverse()) {
+        const rx = sz * (1.2 + pt.t * 2.1);
+        const ry = sz * (0.58 + pt.t * 0.95);
+        const hue = 132 - pt.t * 26;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y, rx, ry, pt.rad, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${hue}, 62%, ${42 + pt.t * 14}%, 0.92)`;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(6, 78, 59, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 標籤：角度大字＋分數說明
+      ctx.fillStyle = active ? '#fde68a' : '#e2e8f0';
+      ctx.font = '800 46px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(item.label || (item.angle + '°'), ccx, y0 + cellH - 78);
+      if (item.sub) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 30px sans-serif';
+        ctx.fillText(item.sub, ccx, y0 + cellH - 36);
+      }
+      ctx.restore();
+    });
+  }
+
   function draw() {
     ctx.clearRect(0, 0, width, height);
+
+    if (isVideo && state.compare && state.compare.list && state.compare.list.length) {
+      drawCompare();
+      return;
+    }
 
     const cx = width / 2;
     const cy = height / 2;
@@ -76,18 +151,38 @@
 
     // Compute positions using Vogel's Phyllotaxis model for clean, non-overlapping spacing
     const n = Math.max(1, state.num);
-    const drawCount = Math.max(0, Math.min(n, Math.round(n * (typeof state.growth === 'number' ? state.growth : 1))));
-    for (let i = 0; i < drawCount; i++) {
-      const deg = state.startAngle + state.angle * i;
-      const rad = (deg * Math.PI) / 180;
-      const t = (i + 1) / n;
-      const dist = state.mode === 'leaf'
-        ? maxR * (0.12 + 0.85 * Math.sqrt(t))
-        : maxR * 0.94 * Math.sqrt(t);
+    if (isVideo) {
+      // 影片模式生長（2026-12-30 ep03 耳裁修正）：新葉在中心（生長點）出生，
+      // 既有葉片隨年齡被往外推；半徑由「年齡」決定，不再用總數重算位置從外圈加葉。
+      // 葉片 i 的出生角固定為 startAngle + angle*i，年齡 age = 已出生總數 m - i。
+      const m = n * (typeof state.growth === 'number' ? state.growth : 1);
+      const cnt = Math.max(0, Math.min(n, Math.ceil(m - 1e-9)));
+      for (let i = 0; i < cnt; i++) {
+        const age = m - i;
+        const frac = Math.min(1, age / n);
+        const deg = state.startAngle + state.angle * i;
+        const rad = (deg * Math.PI) / 180;
+        const dist = state.mode === 'leaf'
+          ? maxR * (0.12 + 0.85 * Math.sqrt(frac))
+          : maxR * 0.94 * Math.sqrt(frac);
+        const x = cx + dist * Math.cos(rad);
+        const y = cy + dist * Math.sin(rad);
+        positions.push({ x, y, rad, index: i, t: frac, alpha: Math.min(1, Math.max(0.15, age)) });
+      }
+    } else {
+      const drawCount = Math.max(0, Math.min(n, Math.round(n * (typeof state.growth === 'number' ? state.growth : 1))));
+      for (let i = 0; i < drawCount; i++) {
+        const deg = state.startAngle + state.angle * i;
+        const rad = (deg * Math.PI) / 180;
+        const t = (i + 1) / n;
+        const dist = state.mode === 'leaf'
+          ? maxR * (0.12 + 0.85 * Math.sqrt(t))
+          : maxR * 0.94 * Math.sqrt(t);
 
-      const x = cx + dist * Math.cos(rad);
-      const y = cy + dist * Math.sin(rad);
-      positions.push({ x, y, rad, index: i, t });
+        const x = cx + dist * Math.cos(rad);
+        const y = cy + dist * Math.sin(rad);
+        positions.push({ x, y, rad, index: i, t });
+      }
     }
 
     // Draw spiral connections first (behind leaves/seeds)
@@ -115,6 +210,7 @@
         const ry = state.size * (0.58 + pt.t * 0.95);
         const hue = 132 - pt.t * 26;
         ctx.save();
+        if (typeof pt.alpha === 'number') ctx.globalAlpha = pt.alpha;
         ctx.beginPath();
         ctx.ellipse(pt.x, pt.y, rx, ry, pt.rad, 0, Math.PI * 2);
         ctx.fillStyle = `hsla(${hue}, 62%, ${42 + pt.t * 14}%, 0.92)`;
@@ -126,6 +222,8 @@
       } else {
         const r = Math.max(2.5, state.size * (0.45 + pt.t * 0.55));
         const hue = 36 + pt.t * 18;
+        ctx.save();
+        if (typeof pt.alpha === 'number') ctx.globalAlpha = pt.alpha;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.fillStyle = `hsl(${hue}, 88%, ${55 - pt.t * 12}%)`;
@@ -133,6 +231,7 @@
         ctx.strokeStyle = 'rgba(0,0,0,0.35)';
         ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.restore();
       }
 
       if (state.showNumbers) {
@@ -354,8 +453,11 @@
       if (typeof o.connect === 'number') state.connect = Math.max(0, Math.min(55, Math.round(o.connect)));
       if (typeof o.showNumbers === 'boolean') state.showNumbers = o.showNumbers;
       if (typeof o.growth === 'number') state.growth = Math.max(0, Math.min(1, o.growth));
+      state.compare = o.compare || null;
       syncUI(); draw();
-      if (vpState) vpState.textContent = (state.mode === 'leaf' ? '葉序' : '種子') + '｜數量 ' + state.num + '｜角度 ' + state.angle + '°' + (state.connect ? '｜連線步長 ' + state.connect : '');
+      if (vpState) vpState.textContent = state.compare
+        ? '並置比較｜' + state.compare.list.map((it) => it.label).join('／') + '｜高亮 ' + (state.compare.list[state.compare.active] ? state.compare.list[state.compare.active].label : '')
+        : (state.mode === 'leaf' ? '葉序' : '種子') + '｜數量 ' + state.num + '｜角度 ' + state.angle + '°' + (state.connect ? '｜連線步長 ' + state.connect : '');
     },
     setPanel(panel) {
       if (!panel) return;
