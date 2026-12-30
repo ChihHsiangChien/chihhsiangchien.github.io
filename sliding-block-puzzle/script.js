@@ -19,6 +19,9 @@ let selectedBlockId = null;
 let currentHint = null; // { id, dx, dy, dirName, dirLabel, remainingSteps }
 let cachedSolution = null; // [{ id, dx, dy, dirName, dirLabel }]
 let cachedStateSig = null;
+let hintModeActive = false; // 開啟後會持續引導下一步
+let autoPlayTimer = null;
+let isHintSolving = false;
 
 // 音效與存檔設定
 let soundEnabled = true;
@@ -105,6 +108,7 @@ function getUnitSize() {
 
 // DOM Elements
 const boardEl = document.getElementById('board');
+const hintDestEl = document.getElementById('hint-dest');
 const hintOverlayEl = document.getElementById('hint-overlay');
 const levelSelect = document.getElementById('level-select');
 const difficultyBadge = document.getElementById('difficulty-badge');
@@ -127,6 +131,7 @@ const btnCloseGuide = document.getElementById('btn-close-guide');
 const hintBanner = document.getElementById('hint-banner');
 const hintTextEl = document.getElementById('hint-text');
 const btnApplyHint = document.getElementById('btn-apply-hint');
+const btnAutoHint = document.getElementById('btn-auto-hint');
 const btnClearHint = document.getElementById('btn-clear-hint');
 
 const guideModal = document.getElementById('guide-modal');
@@ -224,6 +229,7 @@ function init() {
     btnForward.addEventListener('click', redo);
     btnHint.addEventListener('click', requestHint);
     btnApplyHint.addEventListener('click', applyCurrentHint);
+    btnAutoHint.addEventListener('click', toggleAutoHint);
     btnClearHint.addEventListener('click', clearHint);
 
     btnSound.addEventListener('click', toggleSound);
@@ -459,9 +465,20 @@ function tryMove(block, dx, dy, isFromHint = false) {
     if (prevWasHintMatch && cachedSolution && cachedSolution.length > 0) {
         cachedSolution.shift();
         cachedStateSig = getStateSignature(blocks);
+        if (hintModeActive && cachedSolution.length > 0 && !hasWonCurrentLevel) {
+            // 持續引導模式：自動推進顯示下一步
+            displayNextHintStep(false);
+        } else {
+            clearHintVisualOnly();
+            currentHint = null;
+            if (!hintModeActive) hintBanner.hidden = true;
+        }
+    } else if (hintModeActive && !isFromHint) {
+        // 玩家沒照提示走：停止自動示範並重新提示
+        stopAutoHint();
         clearHintVisualOnly();
         currentHint = null;
-        hintBanner.hidden = true;
+        showHintMessage('已偏離提示路徑，點擊「提示」可從目前盤面重新規劃。', false);
     } else {
         clearHint();
     }
@@ -491,31 +508,36 @@ function getArrowSvg(dirName) {
 }
 
 function requestHint() {
-    if (hasWonCurrentLevel) return;
+    if (hasWonCurrentLevel || isHintSolving) return;
     if (typeof solvePuzzle !== 'function') return;
 
+    hintModeActive = true;
     const sig = getStateSignature(blocks);
     if (!cachedSolution || cachedStateSig !== sig || cachedSolution.length === 0) {
+        isHintSolving = true;
         btnHint.disabled = true;
-        // 讓瀏覽器有機會更新按鈕狀態後再計算
+        showHintMessage('正在計算最佳提示路徑…', false);
+        // 讓瀏覽器先繪製提示狀態訊息再執行計算
         setTimeout(() => {
             const path = solvePuzzle(blocks, { maxIterations: 250000 });
+            isHintSolving = false;
             btnHint.disabled = false;
+            if (hasWonCurrentLevel || !hintModeActive) return;
             if (!path || path.length === 0) {
                 showHintMessage('目前盤面暫時無法算出提示，建議先退回幾步或重置。', false);
                 return;
             }
             cachedSolution = path;
             cachedStateSig = sig;
-            displayNextHintStep();
-        }, 16);
+            displayNextHintStep(true);
+        }, 24);
         return;
     }
 
-    displayNextHintStep();
+    displayNextHintStep(true);
 }
 
-function displayNextHintStep() {
+function displayNextHintStep(playAudio = true) {
     if (!cachedSolution || cachedSolution.length === 0) return;
     const step = cachedSolution[0];
     const block = blocks.find(b => b.id === step.id);
@@ -531,11 +553,12 @@ function displayNextHintStep() {
 
     hintOverlayEl.innerHTML = `<div class="hint-arrow-badge dir-${step.dirName}">${getArrowSvg(step.dirName)}</div>`;
     hintOverlayEl.hidden = false;
+    hintDestEl.hidden = false;
     updateHintOverlayPosition();
 
     const typeLabel = block.type === '2x2' ? '2x2' : block.type === '2x1' ? '橫將' : block.type === '1x2' ? '縱將' : '小兵';
-    showHintMessage(`建議：將「${block.text}」（${typeLabel}）向${step.dirLabel}移動 1 格（預計還需 ${cachedSolution.length} 步）`, true);
-    playHintSound();
+    showHintMessage(`提示引導：將「${block.text}」（${typeLabel}）向${step.dirLabel}移 1 格（剩餘 ${cachedSolution.length} 步）`, true);
+    if (playAudio) playHintSound();
 }
 
 function updateHintOverlayPosition() {
@@ -545,11 +568,18 @@ function updateHintOverlayPosition() {
     hintOverlayEl.style.width = `calc(${block.w} * var(--unit-size))`;
     hintOverlayEl.style.height = `calc(${block.h} * var(--unit-size))`;
     hintOverlayEl.style.transform = `translate3d(calc(${block.x} * var(--unit-size)), calc(${block.y} * var(--unit-size)), 0)`;
+
+    const destX = block.x + currentHint.dx;
+    const destY = block.y + currentHint.dy;
+    hintDestEl.style.width = `calc(${block.w} * var(--unit-size))`;
+    hintDestEl.style.height = `calc(${block.h} * var(--unit-size))`;
+    hintDestEl.style.transform = `translate3d(calc(${destX} * var(--unit-size)), calc(${destY} * var(--unit-size)), 0)`;
 }
 
-function showHintMessage(msg, showApplyBtn) {
+function showHintMessage(msg, showActionBtns) {
     hintTextEl.textContent = msg;
-    btnApplyHint.hidden = !showApplyBtn;
+    btnApplyHint.hidden = !showActionBtns;
+    btnAutoHint.hidden = !showActionBtns;
     hintBanner.hidden = false;
 }
 
@@ -560,13 +590,49 @@ function applyCurrentHint() {
     tryMove(block, currentHint.dx, currentHint.dy, true);
 }
 
+function toggleAutoHint() {
+    if (autoPlayTimer) {
+        stopAutoHint();
+        return;
+    }
+    if (!currentHint || hasWonCurrentLevel) return;
+    btnAutoHint.textContent = '暫停示範';
+    btnAutoHint.classList.add('is-playing');
+
+    const stepLoop = () => {
+        if (hasWonCurrentLevel || !hintModeActive || !currentHint) {
+            stopAutoHint();
+            return;
+        }
+        applyCurrentHint();
+        if (hasWonCurrentLevel || !currentHint) {
+            stopAutoHint();
+            return;
+        }
+        autoPlayTimer = setTimeout(stepLoop, 520);
+    };
+    autoPlayTimer = setTimeout(stepLoop, 180);
+}
+
+function stopAutoHint() {
+    if (autoPlayTimer) {
+        clearTimeout(autoPlayTimer);
+        autoPlayTimer = null;
+    }
+    btnAutoHint.textContent = '自動示範';
+    btnAutoHint.classList.remove('is-playing');
+}
+
 function clearHintVisualOnly() {
     blockElements.forEach(el => el.classList.remove('hint-target'));
     hintOverlayEl.hidden = true;
     hintOverlayEl.innerHTML = '';
+    hintDestEl.hidden = true;
 }
 
 function clearHint() {
+    stopAutoHint();
+    hintModeActive = false;
     currentHint = null;
     clearHintVisualOnly();
     hintBanner.hidden = true;
